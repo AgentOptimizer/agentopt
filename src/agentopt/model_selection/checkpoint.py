@@ -151,7 +151,7 @@ def workflow_identity(agent, evaluator):
         bindings = inspect.getclosurevars(target)
         captures = {k: v for k, v in bindings.nonlocals.items() if k != "__class__"}
         constants = {k: v for k, v in bindings.globals.items()
-                     if type(v) in (str, bool, int, float, type(None))}
+                     if type(v) in (str, bool, int, float, list, tuple, dict, type(None))}
         description = [target.__module__, target.__qualname__, definition, target.__defaults__,
                        target.__kwdefaults__, captures, constants]
         if scoring:

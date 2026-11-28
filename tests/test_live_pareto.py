@@ -412,3 +412,133 @@ def test_ui_start_failure_leaves_other_tracker_hooks_owned_by_caller(tmp_path, m
         assert selector.select_best().total_evaluations == len(tracker.records)
     assert httpx.Client.send is original
     assert (interceptor._install_refcount, interceptor._subprocess_install_refcount) == refs
+
+
+def test_dense_frontier_keeps_unlabelled_markers_selectable_and_reuses_chart():
+    from types import SimpleNamespace
+    from matplotlib.backend_bases import MouseEvent
+
+    rows = [SimpleNamespace(model_name=str(i), combo={"solver": str(i)}, observed_samples=1,
+                            conservative_cost_usd=i / 1000, conservative_accuracy=i / 128)
+            for i in range(128)]
+    snapshot = SimpleNamespace(total_evaluations=128, selection_cost=0, is_final=False,
+                               stop_reason="running", get_recommendations=lambda: rows)
+    plot = LiveParetoPlot(total_questions=1, show_window=False)
+    try:
+        plot.update(snapshot)
+        markers = plot._markers
+        assert len(markers.get_offsets()) == len(rows)
+        labelled = {name for _, _, name in plot._chart_labels}
+        assert len(labelled) < len(rows)
+        i = next(i for i, row in enumerate(rows) if row.model_name not in labelled)
+        x, y = plot.axis.transData.transform(markers.get_offsets()[i])
+        event = MouseEvent("button_press_event", plot.figure.canvas, x, y, button=1)
+        assert plot._chart_combination_at(event) == rows[i].model_name
+        snapshot.selection_cost = .05
+        plot.update(snapshot)
+        assert plot._markers is markers
+        assert plot.metric_values[1].get_text() == "$0.0500"
+    finally:
+        plot.plt.close(plot.figure)
+
+
+def test_narrow_card_wraps_metrics_and_draws_literal_model_name():
+    from types import SimpleNamespace
+
+    model = r"vendor/$\unknowncommand$/preview"
+    row = SimpleNamespace(model_name=model, combo={"solver": model}, observed_samples=37,
+                          conservative_accuracy=.3, conservative_cost_usd=.001)
+    snapshot = SimpleNamespace(total_evaluations=37, selection_cost=1, is_final=False,
+                               stop_reason="running", get_recommendations=lambda: [row])
+    plot = LiveParetoPlot(total_questions=200, show_window=False)
+    try:
+        plot.figure.set_size_inches(8, 4.8)
+        plot.update(snapshot)
+        plot.figure.canvas.draw()
+        texts = plot.recommendation_axis.texts[1:]
+        assert any(model in text.get_text() for text in texts)
+        assert "tested" in " ".join(text.get_text() for text in texts)
+        _, viewport, _ = plot._card_regions[0]
+        for text in texts:
+            assert text.get_window_extent().x1 <= viewport.get_window_extent().x1 + 1
+    finally:
+        plot.plt.close(plot.figure)
+
+
+def test_reject_unknown_plot_extension_before_opening_window(tmp_path):
+    import matplotlib.pyplot as plt
+    figures = plt.get_fignums()
+    try:
+        with pytest.raises(ValueError, match="format"):
+            LiveParetoPlot(total_questions=1, output=tmp_path / "chart.zzzz", show_window=False)
+        assert plt.get_fignums() == figures
+    finally:
+        for fig in set(plt.get_fignums()) - set(figures):
+            plt.close(fig)
+
+
+def test_interrupted_png_export_preserves_previous_chart(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pathlib import Path
+    path = tmp_path / "chart.png"
+    plot = LiveParetoPlot(total_questions=1, output=path, show_window=False)
+    snapshot = SimpleNamespace(total_evaluations=0, selection_cost=0., stop_reason="user_stopped",
+                               is_final=True, get_recommendations=lambda: [])
+    canvas = plot.figure.canvas
+    size = tuple(plot.figure.get_size_inches())
+    try:
+        plot.update(snapshot)
+        previous = path.read_bytes()
+        def interrupted(filename, **kwargs):
+            Path(filename).write_bytes(b"partial PNG")
+            raise OSError("simulated disk full")
+        with monkeypatch.context() as m:
+            m.setattr(plot.figure, "savefig", interrupted)
+            with pytest.raises(OSError, match="disk full"):
+                plot.update(snapshot)
+        assert path.read_bytes() == previous
+        assert list(tmp_path.iterdir()) == [path]
+        assert plot.figure.canvas is canvas and tuple(plot.figure.get_size_inches()) == size
+        plot.update(snapshot)
+        assert path.read_bytes().startswith(b"\x89PNG")
+    finally:
+        plot.plt.close(plot.figure)
+
+
+def test_saved_filename_is_literal_unicode(tmp_path):
+    plot = LiveParetoPlot(total_questions=1, show_window=False)
+    path = tmp_path / "结果-$a_{x$.json"
+    path.write_text("{}", encoding="utf8")
+    try:
+        plot.show_saved_results(path)
+        plot.figure.canvas.draw()
+        assert path.name in plot.detail_text.get_text()
+        assert not plot.detail_text.get_parse_math()
+    finally:
+        plot.plt.close(plot.figure)
+
+
+def test_open_results_retry_clears_old_error(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    plot = LiveParetoPlot(total_questions=1, show_window=False)
+    path = tmp_path / "result.json"
+    path.write_text("{}", encoding="utf8")
+    calls = []
+    def opener(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise OSError("no association")
+    if sys.platform == "win32":
+        monkeypatch.setattr(os, "startfile", opener)
+    else:
+        monkeypatch.setattr(subprocess, "Popen", opener)
+    try:
+        plot.show_saved_results(path)
+        plot._open_results(None)
+        assert "Could not open" in plot.detail_text.get_text()
+        plot._open_results(None)
+        assert len(calls) == 2
+        assert "Saved: result.json" in plot.detail_text.get_text()
+    finally:
+        plot.plt.close(plot.figure)

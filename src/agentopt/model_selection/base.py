@@ -1022,9 +1022,21 @@ class BaseModelSelector(ABC):
     # Token tracking via agentopt.proxy
     # ------------------------------------------------------------------
 
-    def _fetch_tokens(self, combo_id: str) -> Tuple[Dict[str, int], Dict[str, int]]:
+    def _fetch_tokens(self, combo_id: str, *, allow_missing_usage=False) -> Tuple[Dict[str, int], Dict[str, int]]:
         """Return (input_tokens, output_tokens) dicts for a combo."""
-        usage = self._tracker.get_usage(combo_id=combo_id)
+        from ..proxy.usage import UsageExtractionError
+
+        try:
+            usage = self._tracker.get_usage(combo_id=combo_id)
+        except UsageExtractionError:
+            if not allow_missing_usage:
+                raise
+            usage = {}
+            for record in self._tracker.get_records():
+                if record.combo_id != combo_id or getattr(record, "usage_unavailable", False):
+                    continue
+                inp, out = usage.get(record.model, (0, 0))
+                usage[record.model] = inp + record.prompt_tokens, out + record.completion_tokens
         return self._split_tokens(usage)
 
     def _fetch_tokens_by_datapoint(
@@ -1211,6 +1223,7 @@ class BaseModelSelector(ABC):
         combo: Optional[Dict[str, ModelCandidate]] = None,
         *,
         datapoint_indices: Optional[List[int]] = None,
+        allow_missing_usage: bool = False,
     ) -> ModelResult:
         """Build a :class:`ModelResult` and absorb the samples into the normalizer.
 
@@ -1222,7 +1235,7 @@ class BaseModelSelector(ABC):
         ``costs`` may be passed if the selector already cached per-sample costs
         during search; otherwise they are looked up from the tracker.
         """
-        input_tokens, output_tokens = self._fetch_tokens(combo_name)
+        input_tokens, output_tokens = self._fetch_tokens(combo_name, allow_missing_usage=allow_missing_usage)
         accuracy, _ = self._compute_stats(scores)
         avg_latency = sum(latencies) / len(latencies) if latencies else 0.0
         dp_results = (

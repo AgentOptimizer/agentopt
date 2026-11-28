@@ -233,6 +233,21 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             r for r in records if not self._charge_unknown(r) and not getattr(r, "request_not_sent", False)
         )
 
+    def _bo_evaluation_result(self, combo_name, scores, latencies, dp_ids):
+        records = ([r for r in self._tracker.get_records() if r.combo_id == combo_name]
+                   if self._search_cost_limit is not None else [])
+        missing_usage = {r.data_id for r in records if getattr(r, "usage_unavailable", False)}
+        if missing_usage:
+            valid = [(score, latency, dp_id) for score, latency, dp_id in zip(scores, latencies, dp_ids)
+                     if dp_id not in missing_usage]
+            scores, latencies, dp_ids = map(list, zip(*valid)) if valid else ([], [], [])
+        input_tokens, output_tokens = self._fetch_tokens(combo_name,
+                                                        allow_missing_usage=self._search_cost_limit is not None)
+        self._observe_combo(scores, latencies, dp_ids)
+        accuracy, _ = self._compute_stats(scores)
+        latency = sum(latencies) / len(latencies) if latencies else 0.0
+        return accuracy, latency, input_tokens, output_tokens, self._bo_datapoints(scores, latencies, dp_ids)
+
     def _bo_datapoints(self, scores, latencies, dp_ids):
         # The evaluation helpers retain the original one-based ID even when a
         # preceding question fails. Result indices are zero-based.
@@ -374,12 +389,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             scores, latencies, dp_ids = self._evaluate_agent(
                 self.agent(combo_dict), self.dataset, label=combo_name, stop_before_cell=self._unknown_cost_stop
             )
-            self._observe_combo(scores, latencies, dp_ids)
-            input_tokens, output_tokens = self._fetch_tokens(combo_name)
-            accuracy, _ = self._compute_stats(scores)
-            latency = sum(latencies) / len(latencies) if latencies else 0.0
-            dp_results = self._bo_datapoints(scores, latencies, dp_ids)
-            return accuracy, latency, input_tokens, output_tokens, dp_results
+            return self._bo_evaluation_result(combo_name, scores, latencies, dp_ids)
 
         print(f"\n{'='*60}")
         print(
@@ -530,12 +540,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
                 max_concurrent=dp_concurrent,
                 stop_before_cell=self._unknown_cost_stop,
             )
-            self._observe_combo(scores, latencies, dp_ids)
-            input_tokens, output_tokens = self._fetch_tokens(combo_name)
-            accuracy, _ = self._compute_stats(scores)
-            latency = sum(latencies) / len(latencies) if latencies else 0.0
-            dp_results = self._bo_datapoints(scores, latencies, dp_ids)
-            return accuracy, latency, input_tokens, output_tokens, dp_results
+            return self._bo_evaluation_result(combo_name, scores, latencies, dp_ids)
 
         async def eval_and_record(combo: Tuple[int, ...], label: str,) -> bool:
             combo_dict = self._bo_index_combo_to_dict(

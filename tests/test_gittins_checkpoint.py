@@ -508,3 +508,33 @@ def test_indirect_score_dependency_and_mutual_recursion():
     assert identity() == before
     exec("def second(n): return first(n-1) if n else 0", module.__dict__)
     assert identity() != before
+
+
+def test_auto_checkpoint_versions_nested_agent_globals(tmp_path, monkeypatch):
+    from agentopt import ModelSelector
+    from tests.test_gittins import RecordingTracker
+
+    monkeypatch.chdir(tmp_path)
+    namespace = {"__name__": __name__, "settings": {"weights": [.2]}}
+    exec("""
+class Agent:
+    def __init__(self, models):
+        self.model = models["solver"]
+
+    def run(self, question):
+        tracker.record(self.model, 100)
+        return settings["weights"][0]
+""", namespace)
+
+    def run():
+        tracker = namespace["tracker"] = RecordingTracker()
+        selector = ModelSelector(method="gittins", agent=namespace["Agent"], dataset=[(0, None), (1, None)],
+                                 models={"solver": ["metered"]}, eval_fn=lambda _, actual: actual, tracker=tracker,
+                                 model_prices={"metered": {"input_price": 1, "output_price": 0}})
+        result = selector.select_best(show_ui=False)
+        return result.results[0].accuracy, selector.restored_cells, len(tracker.records)
+
+    assert run() == (.2, 0, 2)
+    assert run() == (.2, 2, 0)
+    namespace["settings"]["weights"][0] = .9
+    assert run() == (.9, 0, 2)

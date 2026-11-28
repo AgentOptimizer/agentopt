@@ -115,7 +115,7 @@ def _build_model_results(
     all_combos: List[Dict[str, ModelCandidate]],
     cell_data: Dict[Tuple[int, int], Tuple[float, float, Optional[float], str]],
     n_datapoints: int,
-    *, preserve_cell_indices: bool = False,
+    *, preserve_cell_indices: bool = False, allow_missing_usage: bool = False,
 ) -> List[ModelResult]:
     all_results: List[ModelResult] = []
     for combo_idx, combo in enumerate(all_combos):
@@ -138,6 +138,7 @@ def _build_model_results(
                 selector._build_combo_result(
                     combo_name, scores, latencies, dp_ids, costs=costs, combo=combo,
                     datapoint_indices=indices if preserve_cell_indices else None,
+                    allow_missing_usage=allow_missing_usage,
                 )
             )
 
@@ -278,7 +279,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
         records = self._tracker.get_records()[self._selection_record_offset:]
         return self._cost_of_selection_records(
             r for r in records if not getattr(r, "request_not_sent", False)
-            and not getattr(r, "transport_charge_unknown", False)
+            and not self._charge_unknown(r)
         )
 
     async def _select_async(self, max_concurrent: int = 20) -> SelectionResults:
@@ -313,7 +314,8 @@ class MatrixUCBModelSelector(BaseModelSelector):
 
         def snapshot():
             return UCBSelectionResults(
-                results=_build_model_results(self, all_combos, cell_data, n_datapoints, preserve_cell_indices=True),
+                results=_build_model_results(self, all_combos, cell_data, n_datapoints, preserve_cell_indices=True,
+                                             allow_missing_usage=self._search_cost_limit is not None),
                 unmeasured_failed_attempts=unmeasured_attempts,
             )
 
@@ -363,16 +365,17 @@ class MatrixUCBModelSelector(BaseModelSelector):
             # Each scheduled cell occurs once per batch. Count SDK retries
             # together, but count a fresh attempt in a later batch separately.
             records = self._tracker.get_records()
-            unmeasured_attempts += len({
-                r.data_id for r in records[record_cursor:]
-                if not r.cached and getattr(r, "transport_charge_unknown", False)
-            })
+            new_records = records[record_cursor:]
+            unmeasured_attempts += len({r.data_id for r in new_records if self._charge_unknown(r)})
+            unmeasured_usage = {r.data_id for r in new_records if getattr(r, "usage_unavailable", False)}
             record_cursor = len(records)
             for res in outs:
                 if isinstance(res, Exception):
                     logger.warning("Matrix UCB async cell error: %s", res)
                     continue
                 combo_i, dp_i, sc, lat, ids = res
+                if ids and ids[0] in unmeasured_usage and self._search_cost_limit is not None:
+                    continue
                 costs = self._observe_combo(sc, lat, ids) if sc else []
                 _record_cells(cell_data, combo_i, dp_i, sc, lat, costs, ids)
                 if sc:

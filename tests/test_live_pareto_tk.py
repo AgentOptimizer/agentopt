@@ -30,6 +30,78 @@ def test_same_process_window_objects_collected_in_later_worker(tmp_path):
     assert not child.stderr.strip(), child.stderr
 
 
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_TK") != "1", reason="Requires a desktop; set AGENTOPT_TEST_TK=1")
+def test_native_keyboard_controls(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(repo / "src"), str(repo)))}
+    child = subprocess.run([sys.executable, str(Path(__file__).resolve()), str(tmp_path), "keys"],
+                           capture_output=True, text=True, timeout=45, env=env)
+    assert child.returncode == 0, child.stdout + child.stderr
+
+
+def keyboard_worker(directory):
+    from types import SimpleNamespace
+    import matplotlib
+    matplotlib.use("TkAgg", force=True)
+    from agentopt.visualization import LiveParetoPlot
+
+    root = Path(directory)
+    plot = LiveParetoPlot(total_questions=2, show_window=True)
+    manager = plot.figure.canvas.manager
+    widget = plot.figure.canvas.get_tk_widget()
+    opened = []
+    errors = []
+    manager.window.report_callback_exception = lambda *args: errors.append(str(args))
+    plot._open_path = opened.append
+
+    def key(name, state=0):
+        widget.event_generate("<KeyPress>", keysym=name, state=state)
+        manager.window.update()
+        assert not errors, errors
+
+    rows = [SimpleNamespace(model_name=name, combo={"solver": name}, observed_samples=1,
+                            conservative_cost_usd=.001 * i, conservative_accuracy=.5 + .1 * i)
+            for i, name in enumerate(("small", "large"), 1)]
+    snapshot = SimpleNamespace(total_evaluations=2, selection_cost=.003, is_final=False,
+                               stop_reason="running", get_recommendations=lambda: rows)
+    try:
+        plot.update(snapshot)
+        manager.window.update()
+        widget.focus_force()
+        manager.window.update()
+        key("Tab")
+        assert plot._keyboard_focus == "recommendations" and plot._focus_outline.get_visible()
+        key("Down")
+        key("End")
+        assert plot._selected_combination == "large"
+        key("Tab")
+        assert plot._keyboard_focus == "pause"
+        key("Return")
+        assert plot.paused
+        key("space")
+        assert not plot.paused
+        key("Tab")
+        assert plot._keyboard_focus == "finish"
+        key("Return")
+        assert plot.finish_requested
+        snapshot.is_final = True
+        plot.update(snapshot)
+        path = root / "result.json"
+        path.write_text("{}", encoding="utf8")
+        plot.show_saved_results(path)
+        key("Tab")
+        key("Tab", state=1)
+        assert plot._keyboard_focus == "results" and plot._focus_outline.get_visible()
+        key("Return")
+        key("Tab", state=1)
+        assert plot._keyboard_focus == "folder"
+        key("Return")
+        assert opened == [path, root]
+        print("Tk keyboard: selection, focus, pause, continue, finish, results and folder passed")
+    finally:
+        plot.plt.close(plot.figure)
+
+
 def gc_worker():
     import gc
     import matplotlib
@@ -122,5 +194,7 @@ def worker(directory, phase):
 if __name__ == "__main__":
     if sys.argv[2] == "gc":
         gc_worker()
+    elif sys.argv[2] == "keys":
+        keyboard_worker(sys.argv[1])
     else:
         worker(sys.argv[1], sys.argv[2])

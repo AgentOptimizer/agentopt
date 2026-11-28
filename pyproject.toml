@@ -50,7 +50,7 @@ examples = [
     "openai-agents",
     "python-dotenv",
 ]
-plot = ["matplotlib>=3.5"]
+plot = ["matplotlib>=3.6"]
 dev = ["pytest>=8.0", "openai"]
 docs = ["mkdocs-material", "mkdocstrings[python]"]
 

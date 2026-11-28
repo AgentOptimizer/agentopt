@@ -154,6 +154,34 @@ def test_final_export_survives_closed_window_dimensions(tmp_path, reason, messag
     assert not plot.finish_button.active
 
 
+def test_export_layout_is_independent_of_window_size(tmp_path):
+    from types import SimpleNamespace
+    from PIL import Image, ImageChops
+
+    model = "customer-model-with-a-long-name"
+    row = SimpleNamespace(model_name=model, combo={"solver": model}, observed_samples=1,
+                          conservative_accuracy=.75, conservative_cost_usd=.001)
+    snapshot = SimpleNamespace(total_evaluations=1, selection_cost=.001, is_final=True,
+                               stop_reason="direction_eta_numerical_floor", get_recommendations=lambda: [row])
+    plot = LiveParetoPlot(total_questions=1, show_window=False, output=tmp_path / "result.png")
+    try:
+        plot.update(snapshot)
+        standard_detail = plot.detail_text.get_text()
+        with Image.open(plot.output) as image:
+            standard_image = image.convert("RGB")
+        for size in ((8, 4.8), (0, 0)):
+            plot.figure.set_size_inches(size, forward=False)
+            plot.update(snapshot)
+            assert tuple(plot.figure.get_size_inches()) == size
+            with Image.open(plot.output) as image:
+                assert ImageChops.difference(standard_image, image.convert("RGB")).getbbox() is None
+            if size[0]:
+                assert plot.detail_text.get_text() != standard_detail
+                assert plot.detail_text.get_text().split() == standard_detail.split()
+    finally:
+        plot.plt.close(plot.figure)
+
+
 @pytest.mark.parametrize("finish_while_paused", [False, True])
 def test_pause_freezes_work_and_spend_then_resume_or_finish(tmp_path, finish_while_paused):
     selector, tracker = make_selector(count=8)

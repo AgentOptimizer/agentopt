@@ -188,7 +188,7 @@ class LiveParetoPlot:
                                         visible=False)
         self.figure.add_artist(self._focus_outline)
         self.figure.canvas.mpl_connect("key_press_event", self._on_key_press)
-        self.figure.canvas.mpl_connect("resize_event", self._layout_chart_labels)
+        self.figure.canvas.mpl_connect("resize_event", self._on_resize)
         self.figure.canvas.mpl_connect("scroll_event", self._on_scroll)
         self.figure.canvas.mpl_connect("button_press_event", self._start_drag)
         self.figure.canvas.mpl_connect("motion_notify_event", self._drag)
@@ -461,7 +461,12 @@ class LiveParetoPlot:
         if self._active_group in self._group_labels:
             self._group_labels[self._active_group].set_color(MINT)
 
-    def _layout_chart_labels(self, _event=None, *, prioritize_selected=False):
+    def _on_resize(self, _event):
+        self._layout_chart_labels()
+        self._render_legend()
+        self._render_status()
+
+    def _layout_chart_labels(self, *, prioritize_selected=False):
         """Keep numbers near their own markers, with room to click each target."""
         from matplotlib.path import Path
         from matplotlib.transforms import Bbox
@@ -477,8 +482,6 @@ class LiveParetoPlot:
         occupied = [Bbox.from_bounds(x-6*scale, y-6*scale, 12*scale, 12*scale)
                     for x, y in set(map(tuple, marker_positions))]
         self._place_groups(scale, occupied)
-        if _event is not None:
-            self._render_legend()
         order = range(len(labels))
         if prioritize_selected:
             order = sorted(order, key=lambda i: labels[i][2] != self._selected_combination)
@@ -541,7 +544,8 @@ class LiveParetoPlot:
         phase = ("Finished" if self.finished else "Finishing…" if self.finish_requested
                  else "Paused" if self._pause_active else "Pausing…" if self.paused
                  else "Initial sampling" if self._warming_up else "Searching")
-        status = (phase, self.total_cells, self._last_evaluations, self._last_spent, len(self._recommendations), self._stop_reason, self._saved_results, self._pending_batch_evaluations)
+        detail_width = max(12, min(54, int(self.recommendation_axis.bbox.width * 72 / (self.figure.dpi * FONT_MEDIUM * .55))))
+        status = (phase, self.total_cells, self._last_evaluations, self._last_spent, len(self._recommendations), self._stop_reason, self._saved_results, self._pending_batch_evaluations, detail_width)
         if status == self._last_status:
             return
         self._last_status = status
@@ -570,7 +574,6 @@ class LiveParetoPlot:
                       "Sampling each model combination before estimating the first frontier.")
         if self._pending_batch_evaluations:
             detail += f" Interrupted batch: {self._pending_batch_evaluations} evaluations pending."
-        detail_width = max(12, min(54, int(self.recommendation_axis.bbox.width * 72 / (self.figure.dpi * FONT_MEDIUM * .55))))
         lines = wrap(detail, width=detail_width)
         if self._saved_results is not None:
             filename = self._saved_results.name
@@ -865,27 +868,40 @@ class LiveParetoPlot:
         if self.finished:
             self.paused = False
             self._pause_active = False
-        if redraw_legend or not recommendations:
+        if not self.finished or self.output is None:
+            self._render_snapshot(redraw_legend)
+            self._request_draw()
+            return
+
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+        self.output.parent.mkdir(parents=True, exist_ok=True)
+        window_canvas = self.figure.canvas
+        window_size = tuple(self.figure.get_size_inches())
+        scroll_offset = self._legend_offset
+        export_size = (11.8, 7.2)
+        try:
+            # A closed Tk window can report zero dimensions. Lay out every
+            # artist on the export canvas before measuring text or placing labels.
+            FigureCanvasAgg(self.figure)
+            self.figure.set_size_inches(export_size, forward=False)
+            self._render_snapshot(True)
+            self._save_plot()
+        finally:
+            self.figure.set_size_inches(window_size, forward=False)
+            self.figure.set_canvas(window_canvas)
+            if min(window_size) > 0:
+                if window_size != export_size:
+                    self._legend_offset = scroll_offset
+                    self._render_snapshot(True)
+                self._request_draw()
+
+    def _render_snapshot(self, redraw_legend):
+        if redraw_legend or not self._recommendations:
             self._render_chart()
         if redraw_legend:
             self._render_legend()
         self._render_status()
-        self._request_draw()
-        if self.finished and self.output is not None:
-            self.output.parent.mkdir(parents=True, exist_ok=True)
-            # Export through an off-screen canvas. A closed/minimized Tk window
-            # can report a zero-sized drawable during its final callback.
-            from matplotlib.backends.backend_agg import FigureCanvasAgg
-
-            window_canvas = self.figure.canvas
-            size = self.figure.get_size_inches().copy()
-            try:
-                FigureCanvasAgg(self.figure)
-                self.figure.set_size_inches(11.8, 7.2, forward=False)
-                self._save_plot()
-            finally:
-                self.figure.set_size_inches(size, forward=False)
-                self.figure.set_canvas(window_canvas)
 
     def _save_plot(self):
         options = dict(format=self._output_format, dpi=160, facecolor=BG)

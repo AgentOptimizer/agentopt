@@ -134,7 +134,7 @@ def test_pause_continue_and_finish_control_real_selection(tmp_path):
 
 @pytest.mark.parametrize(("reason", "message"), [
     ("user_stopped", "Stopped by user"),
-    ("direction_eta_numerical_floor", "CC-Gittins met its early stopping criterion."),
+    ("direction_eta_numerical_floor", "CC-Gittins reached its stopping criterion.\nRecommendations are ready."),
 ])
 def test_final_export_survives_closed_window_dimensions(tmp_path, reason, message):
     from types import SimpleNamespace

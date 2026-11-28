@@ -465,7 +465,7 @@ class LiveParetoPlot:
         if self.finished:
             detail = {
                 "user_stopped": "Stopped by user",
-                "direction_eta_numerical_floor": "CC-Gittins met its early stopping criterion.",
+                "direction_eta_numerical_floor": "CC-Gittins reached its stopping criterion. Recommendations are ready.",
             }.get(self._stop_reason, (self._stop_reason or "completed").replace("_", " ").capitalize())
         elif self.finish_requested:
             detail = "Finishing scheduled evaluations. Results will be saved when they complete."

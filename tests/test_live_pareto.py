@@ -132,16 +132,22 @@ def test_pause_continue_and_finish_control_real_selection(tmp_path):
     assert (tmp_path / "stopped.png").read_bytes().startswith(b"\x89PNG")
 
 
-def test_final_export_survives_closed_window_dimensions(tmp_path):
+@pytest.mark.parametrize(("reason", "message"), [
+    ("user_stopped", "Stopped by user"),
+    ("direction_eta_numerical_floor", "CC-Gittins met its early stopping criterion."),
+])
+def test_final_export_survives_closed_window_dimensions(tmp_path, reason, message):
     from types import SimpleNamespace
     from PIL import Image
 
     plot = LiveParetoPlot(total_questions=4, warm_total=8, show_window=False,
                           output=tmp_path / "closed.png")
     plot.figure.set_size_inches(0, 0, forward=False)
-    plot.update(SimpleNamespace(stop_reason="user_stopped", total_evaluations=2,
+    plot.update(SimpleNamespace(stop_reason=reason, total_evaluations=2,
                                 selection_cost=0.01, is_final=True,
                                 get_recommendations=lambda: []))
+    assert plot.status_text.get_text() == "Finished"
+    assert plot.detail_text.get_text() == message
     with Image.open(plot.output) as image:
         assert image.size == (1888, 1152)
     assert not plot.pause_button.active

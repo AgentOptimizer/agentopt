@@ -463,7 +463,10 @@ class LiveParetoPlot:
             artist.set_text(value)
         detail = "Recommendations update after each completed evaluation batch."
         if self.finished:
-            detail = "Stopped by user" if self._stop_reason == "user_stopped" else (self._stop_reason or "completed").replace("_", " ").capitalize()
+            detail = {
+                "user_stopped": "Stopped by user",
+                "direction_eta_numerical_floor": "CC-Gittins met its early stopping criterion.",
+            }.get(self._stop_reason, (self._stop_reason or "completed").replace("_", " ").capitalize())
         elif self.finish_requested:
             detail = "Finishing scheduled evaluations. Results will be saved when they complete."
         elif self._pause_active:

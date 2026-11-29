@@ -1,6 +1,8 @@
 # Router
 
-A `Router` is a policy that decides — **per individual LLM call** — which model to send the request to. The swap happens transparently at the HTTP layer, so it works with any framework (OpenAI SDK, Anthropic, LangChain, LangGraph, CrewAI) and any subprocess agent (Claude Code, Gemini CLI, etc.) — no integration code.
+**Under development.** Routing is not currently a supported user workflow. This page documents the current interfaces and implementation for development and experimentation; the examples do not establish compatibility across frameworks or providers.
+
+A `Router` represents a policy for choosing a model for each LLM call. The implementation applies model substitutions at the HTTP layer; see [current limitations](#v1-limits).
 
 ```python
 from agentopt import LLMTracker, RandomRouter

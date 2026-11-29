@@ -36,7 +36,9 @@ Choosing models for an agent means balancing quality and deployment cost across 
 - **Cost-efficient evaluation** — allocate evaluation effort using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
 - **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
 
-AgentOpt also supports **single-objective selection**, **per-call model routing**, and **usage tracking**. Recommendation compares configurations before deployment; routing chooses a model for each call during execution. See the [routing guide](docs/api/router.md) and [tracking guide](docs/api/tracker.md).
+AgentOpt also supports **single-objective selection** and **usage tracking**. Recommendation compares configurations before deployment. See the [tracking guide](docs/api/tracker.md) for token usage, latency, and cost records.
+
+**Routing (under development)** aims to choose a model for each LLM call during execution. See the [routing development reference](docs/api/router.md) for the current interfaces and limitations.
 
 ### Quality and cost in practice
 
@@ -169,7 +171,7 @@ Examples cover OpenAI Agents SDK, LangChain, LangGraph, CrewAI, LlamaIndex, AG2,
 | What you want to do | Start here |
 |---|---|
 | Recommend models for a Python or command-line agent | [Selection examples](examples/selection/README.md) |
-| Choose models per call with a routing policy | [Routing examples and compatibility notes](examples/routing/README.md) |
+| Explore per-call routing (under development) | [Routing examples and development notes](examples/routing/README.md) |
 | Share a backend across clients with `agentopt serve` | [Deployment examples](examples/README.md) and [daemon setup](docs/api/proxy.md#local-vs-daemon-mode-where-the-proxy-lives) |
 | Track token usage, latency, and cost | [Tracker guide](docs/api/tracker.md#quick-patterns) |
 
@@ -183,7 +185,7 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 | Algorithms, objective modes, and evaluation strategy | [Selection Algorithms](docs/concepts/algorithms.md) |
 | Budgets, concurrency, custom pricing, and algorithm parameters | [Selectors](docs/api/selectors.md) and [Parallel Evaluation](docs/concepts/parallelism.md) |
 | Recommendation fields, choosing a configuration, and exports | [Results API](docs/api/results.md) |
-| Custom routing policies and shared deployment | [Router API](docs/api/router.md) |
+| Routing interfaces and policies (under development) | [Router development reference](docs/api/router.md) |
 | Response reuse and cache settings | [Response Caching](docs/concepts/caching.md) |
 | Framework model objects such as `ChatOpenAI` | [LangChain example](docs/examples/langchain.md) |
 | Evaluation flow, HTTP interception, proxy setup, and certificates | [How It Works](docs/concepts/how-it-works.md) and [Interception Architecture](docs/api/proxy.md) |

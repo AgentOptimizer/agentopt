@@ -1,11 +1,11 @@
 # Examples
 
-Two orthogonal features, two deployment modes — four quadrants.
+Model recommendation examples cover local and daemon backends. Routing examples are under development.
 
 | | Local backend (in-process proxy) | Daemon backend (`agentopt serve`) |
 |---|---|---|
 | **Model recommendation** | [`selection/local/`](selection/local/) | [`selection/daemon/`](selection/daemon/) |
-| **Online per-call routing** | [`routing/local/`](routing/local/) | [`routing/daemon/`](routing/daemon/) |
+| **Routing (under development)** | [`routing/local/`](routing/local/) | [`routing/daemon/`](routing/daemon/) |
 
 The user-facing API is identical between local and daemon mode — setting `AGENTOPT_GATEWAY_URL` is the entire switch. See [`docs/api/router.md`](../docs/api/router.md) and [`docs/api/proxy.md`](../docs/api/proxy.md).
 
@@ -14,9 +14,9 @@ The user-facing API is identical between local and daemon mode — setting `AGEN
 ## Selection vs. routing — when to use which
 
 - **Model recommendation** evaluates candidate model assignments for your workflow's roles against a benchmark before deployment. `ModelSelector` returns one recommendation in single-objective mode or a quality–cost recommendation set in multi-objective mode.
-- **Routing** picks a model **per individual LLM call** at request time, based on prompt content, session history, or a fixed policy.
+- **Routing (under development)** explores choosing a model **per individual LLM call** at request time, based on prompt content, session history, or a policy. See the [development notes and limitations](routing/README.md).
 
-They're orthogonal and compose: a `ModelSelector` could evaluate combinations that each include a router.
+The routing interfaces and examples are for development and experimentation; routing is not currently a supported user workflow.
 
 ## Prerequisites
 

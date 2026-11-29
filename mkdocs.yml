@@ -67,7 +67,7 @@ nav:
     - Selectors: api/selectors.md
     - Results: api/results.md
     - Tracker: api/tracker.md
-    - Router: api/router.md
+    - Router (under development): api/router.md
   - Blog: blog/index.md
 
 extra:

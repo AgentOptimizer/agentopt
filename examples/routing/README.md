@@ -1,6 +1,8 @@
 # Routing examples
 
-A `Router` decides which model to send each LLM call to, at request time. The whole user-facing API is one pattern:
+**Under development.** These examples are for development and experimentation. Routing is not currently a supported user workflow, and the examples do not establish compatibility across frameworks or providers. See the [routing development reference](../../docs/api/router.md).
+
+A `Router` represents a policy for choosing a model for each LLM call. The examples use this pattern:
 
 ```python
 from agentopt import LLMTracker, RandomRouter

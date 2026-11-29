@@ -827,6 +827,7 @@ class BaseModelSelector(ABC):
         run_method = getattr(agent, "run", None)
         self._is_async_run = inspect.iscoroutinefunction(run_method)
 
+        self._selection_record_offset = 0
         self._tracker = tracker
         self._stop_requested = Event()
         self._selection_lock = Lock()
@@ -895,6 +896,11 @@ class BaseModelSelector(ABC):
         agent = self.agent(combo)
         return self._evaluate_agent(agent, evaluation_tasks, label, dp_offset=dp_offset)
 
+    def _tracking_datapoint(self, label: str, number: int) -> str:
+        # A caller may reuse its tracker across selections with the same model and questions.
+        prefix = f"{label}::run_{self._selection_record_offset}" if self._selection_record_offset else label
+        return f"{prefix}::dp_{number}"
+
     def _evaluate_agent(
         self,
         agent: Any,
@@ -916,7 +922,7 @@ class BaseModelSelector(ABC):
         for i, (input_data, expected_answer) in enumerate(evaluation_tasks, 1):
             if stop_before_cell is not None and stop_before_cell():
                 break
-            dp_id = f"{label}::dp_{dp_offset + i}"
+            dp_id = self._tracking_datapoint(label, dp_offset + i)
             try:
                 with self._tracker.track(data_id=dp_id, combo_id=label) as session:
                     start_time = time.monotonic()
@@ -975,7 +981,7 @@ class BaseModelSelector(ABC):
         is_async = self._is_async_run
 
         async def _eval_single(idx: int, input_data: Any, expected_answer: Any) -> None:
-            dp_id = f"{label}::dp_{dp_offset + idx + 1}"
+            dp_id = self._tracking_datapoint(label, dp_offset + idx + 1)
             async with semaphore:
                 if stop_before_cell is not None and stop_before_cell():
                     return
@@ -1022,9 +1028,27 @@ class BaseModelSelector(ABC):
     # Token tracking via agentopt.proxy
     # ------------------------------------------------------------------
 
-    def _fetch_tokens(self, combo_id: str) -> Tuple[Dict[str, int], Dict[str, int]]:
+    def _fetch_tokens(self, combo_id: str, *, allow_missing_usage=False) -> Tuple[Dict[str, int], Dict[str, int]]:
         """Return (input_tokens, output_tokens) dicts for a combo."""
-        usage = self._tracker.get_usage(combo_id=combo_id)
+        from ..proxy.usage import UsageExtractionError
+
+        if not self._selection_record_offset:
+            try:
+                return self._split_tokens(self._tracker.get_usage(combo_id=combo_id))
+            except UsageExtractionError:
+                if not allow_missing_usage:
+                    raise
+
+        usage = {}
+        for record in self._tracker.get_records()[self._selection_record_offset:]:
+            if record.combo_id != combo_id:
+                continue
+            if getattr(record, "usage_unavailable", False):
+                if not allow_missing_usage:
+                    raise UsageExtractionError(f"Token usage unavailable for {record.data_id}")
+                continue
+            inp, out = usage.get(record.model, (0, 0))
+            usage[record.model] = inp + record.prompt_tokens, out + record.completion_tokens
         return self._split_tokens(usage)
 
     def _fetch_tokens_by_datapoint(
@@ -1211,6 +1235,7 @@ class BaseModelSelector(ABC):
         combo: Optional[Dict[str, ModelCandidate]] = None,
         *,
         datapoint_indices: Optional[List[int]] = None,
+        allow_missing_usage: bool = False,
     ) -> ModelResult:
         """Build a :class:`ModelResult` and absorb the samples into the normalizer.
 
@@ -1222,7 +1247,7 @@ class BaseModelSelector(ABC):
         ``costs`` may be passed if the selector already cached per-sample costs
         during search; otherwise they are looked up from the tracker.
         """
-        input_tokens, output_tokens = self._fetch_tokens(combo_name)
+        input_tokens, output_tokens = self._fetch_tokens(combo_name, allow_missing_usage=allow_missing_usage)
         accuracy, _ = self._compute_stats(scores)
         avg_latency = sum(latencies) / len(latencies) if latencies else 0.0
         dp_results = (

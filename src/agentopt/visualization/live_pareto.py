@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from queue import Empty, Queue
 from threading import Event, Thread, current_thread, main_thread
 from textwrap import wrap
@@ -81,6 +82,10 @@ class LiveParetoPlot:
         if self.output is not None and not self.output.suffix:
             self.output = self.output.with_suffix(".png")
         self._output_format = self.output.suffix[1:].lower() if self.output is not None else None
+        if self.output is not None:
+            from matplotlib.backends.backend_agg import FigureCanvasAgg
+            if self._output_format not in FigureCanvasAgg.get_supported_filetypes():
+                raise ValueError(f"Unsupported plot format: {self._output_format}")
         self.show_window = show_window
         self.stop_event = stop_event if stop_event is not None else Event()
         self._resume = Event()
@@ -755,26 +760,54 @@ class LiveParetoPlot:
         if self.finished:
             self.paused = False
             self._pause_active = False
+        if not self.finished or self.output is None:
+            self._render_snapshot(redraw_legend)
+            self._request_draw()
+            return
+
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+        self.output.parent.mkdir(parents=True, exist_ok=True)
+        window_canvas = self.figure.canvas
+        window_size = tuple(self.figure.get_size_inches())
+        scroll_offset = self._legend_offset
+        export_size = (11.8, 7.2)
+        try:
+            # A closed Tk window can report zero dimensions. Lay out every
+            # artist on the export canvas before measuring text or placing labels.
+            FigureCanvasAgg(self.figure)
+            self.figure.set_size_inches(export_size, forward=False)
+            self._render_snapshot(True)
+            self._save_plot()
+        finally:
+            self.figure.set_size_inches(window_size, forward=False)
+            self.figure.set_canvas(window_canvas)
+            if min(window_size) > 0:
+                if window_size != export_size:
+                    self._legend_offset = scroll_offset
+                    self._render_snapshot(True)
+                self._request_draw()
+
+    def _render_snapshot(self, redraw_legend):
         self._render_chart()
         if redraw_legend:
             self._render_legend()
         self._render_status()
-        self._request_draw()
-        if self.finished and self.output is not None:
-            self.output.parent.mkdir(parents=True, exist_ok=True)
-            # Export through an off-screen canvas. A closed/minimized Tk window
-            # can report a zero-sized drawable during its final callback.
-            from matplotlib.backends.backend_agg import FigureCanvasAgg
 
-            window_canvas = self.figure.canvas
-            size = self.figure.get_size_inches().copy()
-            try:
-                FigureCanvasAgg(self.figure)
-                self.figure.set_size_inches(11.8, 7.2, forward=False)
-                self.figure.savefig(self.output, format=self._output_format, dpi=160, facecolor=BG)
-            finally:
-                self.figure.set_size_inches(size, forward=False)
-                self.figure.set_canvas(window_canvas)
+    def _save_plot(self):
+        options = dict(format=self._output_format, dpi=160, facecolor=BG)
+        # Backends such as PGF can write companion files relative to the final name.
+        if self._output_format not in {"png", "jpg", "jpeg", "tif", "tiff", "webp", "pdf"}:
+            self.figure.savefig(self.output, **options)
+            return
+        target = self.output.resolve()
+        with NamedTemporaryFile(dir=target.parent, suffix=target.suffix, delete=False) as handle:
+            temporary = Path(handle.name)
+        try:
+            self.figure.savefig(temporary, **options)
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def pump_events(self):
         if not self._closed and self.show_window and self.plt.fignum_exists(self.figure.number):

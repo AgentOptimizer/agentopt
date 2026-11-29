@@ -491,7 +491,7 @@ class GittinsModelSelector(BaseModelSelector):
         return self._token_charge(record.model, record.prompt_tokens, record.completion_tokens)
 
     def _record_failed_attempt(self, arm, question):
-        attempt_id = f"{self._names[arm]}::gittins_{self._run_id}::dp_{question + 1}"
+        attempt_id = self._tracking_datapoint(f"{self._names[arm]}::gittins_{self._run_id}", question + 1)
         charge = Fraction(0)
         unmeasured = False
         for record in self._tracker.get_records():
@@ -545,6 +545,12 @@ class GittinsModelSelector(BaseModelSelector):
             # a time while keeping its tracking context in the worker thread.
             outcome = await asyncio.to_thread(self._evaluate_agent, agent, tasks, label, dp_offset=question)
         scores, latencies, dp_ids = outcome
+        attempt_id = self._tracking_datapoint(label, question + 1)
+        records = [record for record in self._tracker.get_records()
+                   if record.data_id == attempt_id and not record.cached]
+        if self.max_spend is not None and any(getattr(r, "usage_unavailable", False) for r in records):
+            self._record_failed_attempt(arm, question)
+            return None
         if len(scores) != 1:
             raise RuntimeError(f"Evaluation failed for {self._names[arm]} at dataset index {question}")
         cost = self._per_sample_costs(dp_ids)[0]
@@ -559,8 +565,6 @@ class GittinsModelSelector(BaseModelSelector):
         if not dp.input_tokens and not dp.output_tokens:
             raise ValueError("No LLM token usage was recorded; Gittins requires tracked evaluations")
         dp.datapoint_index = question
-        records = [record for record in self._tracker.get_records()
-                   if record.data_id in dp_ids and not record.cached]
         charge = float(sum(self._record_charge(record) for record in records
                            if not getattr(record, "request_not_sent", False)
                            and not self._charge_unknown(record)))
@@ -598,7 +602,7 @@ class GittinsModelSelector(BaseModelSelector):
             if self._unknown_cost_stop():
                 return None
             observation = await self._evaluate_cell(arm, question, agent, parallel)
-            if self._journal:
+            if self._journal and observation is not None:
                 self._journal.save_cell(question, self._cell_data(observation))
             return observation
 
@@ -786,7 +790,7 @@ class GittinsModelSelector(BaseModelSelector):
             combo = self._combos[arm]
             agent = self.agent(deepcopy(combo) if journal else combo)
             observation = await self._evaluate_cell(arm, question, agent, width > 1)
-            if journal:
+            if journal and observation is not None:
                 data = self._cell_data(observation)
                 journal.save_cell_at(slot + 1, question, data)
             return observation
@@ -839,7 +843,10 @@ class GittinsModelSelector(BaseModelSelector):
                         observation = task.result()
                         slot, estimate = active.pop(task)
                         reserved -= estimate
-                        record(slot, observation)
+                        if observation is None:
+                            reason = "search_cost_unknown"
+                        else:
+                            record(slot, observation)
                 self._warm_inflight = len(active)
                 # Coalesce progress snapshots independently of dispatch: a slow
                 # cell holds just its own slot. Pause drains active work before

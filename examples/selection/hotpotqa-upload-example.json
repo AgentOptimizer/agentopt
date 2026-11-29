@@ -1,0 +1,130 @@
+{
+  "schema_version": "0.1-draft",
+  "run_id": "5322ee45-444c-4a6f-840c-0cc66be5704f",
+  "run_type": "offline_matrix_replay",
+  "sharing": {
+    "numerical_results": true,
+    "questions_and_responses": false
+  },
+  "benchmark": {
+    "name": "HotpotQA",
+    "source_url": "https://github.com/AgentOptimizer/agentopt-research/tree/9be395d59558c9612e7707010b6600134ca345c4/data/hotpotqa",
+    "source_matrix_shape": {
+      "configurations": 100,
+      "questions": 200
+    },
+    "configuration_axis": [
+      {
+        "id": "cfg-1",
+        "roles": {
+          "planner": "Claude Haiku 4.5",
+          "solver": "Claude Haiku 4.5"
+        }
+      },
+      {
+        "id": "cfg-2",
+        "roles": {
+          "planner": "Claude Haiku 4.5",
+          "solver": "Claude Opus 4.6"
+        }
+      }
+    ],
+    "question_axis": [
+      "question_0",
+      "question_6",
+      "question_1"
+    ]
+  },
+  "metrics": {
+    "score": "HotpotQA answer F1 (0 to 1, higher is better)",
+    "deployment_cost_usd": "Historical deployment cost for this configuration and question, in USD per query. Multiply the per-configuration mean by 1000 for USD per 1000 queries.",
+    "latency_seconds": "Sum of successful model calls' server-reported latencies within this workflow evaluation (seconds).",
+    "input_tokens": "Historical input tokens across all workflow calls.",
+    "output_tokens": "Historical output tokens across all workflow calls."
+  },
+  "selection": {
+    "package_commit": "1111782c59f43f191a296245efdc26bebbf99c43",
+    "method": "gittins",
+    "objective_mode": "multi",
+    "objectives": [
+      "score",
+      "deployment_cost_usd"
+    ],
+    "seed": 42,
+    "batch_size": 2,
+    "cell_budget": 4,
+    "stop_reason": "question_budget",
+    "is_final": true,
+    "replay_api_spend_usd": 0,
+    "historical_cost_of_observed_cells_usd": 0.041282
+  },
+  "coverage": {
+    "total_cells": 6,
+    "observed_cells": 4,
+    "matrix_complete": false,
+    "missing_cell_encoding": "Pairs absent from observations were not evaluated in this replay."
+  },
+  "observations": [
+    {
+      "configuration_id": "cfg-1",
+      "question_id": "question_0",
+      "score": 0.041237113402061855,
+      "deployment_cost_usd": 0.006399,
+      "latency_seconds": 4.083,
+      "input_tokens": 5289,
+      "output_tokens": 222
+    },
+    {
+      "configuration_id": "cfg-1",
+      "question_id": "question_6",
+      "score": 0.0,
+      "deployment_cost_usd": 0.0039889999999999995,
+      "latency_seconds": 3.197,
+      "input_tokens": 3479,
+      "output_tokens": 102
+    },
+    {
+      "configuration_id": "cfg-2",
+      "question_id": "question_0",
+      "score": 0.6666666666666666,
+      "deployment_cost_usd": 0.017984,
+      "latency_seconds": 4.207,
+      "input_tokens": 5290,
+      "output_tokens": 46
+    },
+    {
+      "configuration_id": "cfg-2",
+      "question_id": "question_6",
+      "score": 0.0,
+      "deployment_cost_usd": 0.012910000000000001,
+      "latency_seconds": 3.597,
+      "input_tokens": 3480,
+      "output_tokens": 102
+    }
+  ],
+  "frontier": {
+    "kind": "partial_run_estimate",
+    "objectives": [
+      "score",
+      "deployment_cost_usd"
+    ],
+    "recommendations": [
+      {
+        "configuration_id": "cfg-1",
+        "observed_samples": 2,
+        "estimated_mean_score": 0.06010274566975598,
+        "estimated_mean_cost_usd_per_query": 0.005313278506215523,
+        "conservative_score": -0.11637609483182126,
+        "conservative_cost_usd_per_query": 0.0064464785754728485
+      },
+      {
+        "configuration_id": "cfg-2",
+        "observed_samples": 2,
+        "estimated_mean_score": 0.29384914436460824,
+        "estimated_mean_cost_usd_per_query": 0.015327721493784476,
+        "conservative_score": 0.11737030386303099,
+        "conservative_cost_usd_per_query": 0.0164609215630418
+      }
+    ]
+  }
+}

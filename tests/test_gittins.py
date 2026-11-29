@@ -381,10 +381,13 @@ def test_unmeasured_attempts_across_retry_and_resume(tmp_path, failure, retry_in
             )
 
         if not retry_in_agent:
-            error = ValueError if failure == "missing_usage" else RuntimeError
-            message = "Token usage is unavailable" if failure == "missing_usage" else "Evaluation failed"
-            with pytest.raises(error, match=message):
-                selector().select_best()
+            if failure == "missing_usage":
+                initial = selector().select_best()
+                assert initial.stop_reason == "search_cost_unknown"
+                assert initial.total_evaluations == 0 and initial.unmeasured_failed_attempts == 1
+            else:
+                with pytest.raises(RuntimeError, match="Evaluation failed"):
+                    selector().select_best()
             assert len(requests) == 1
             with sqlite3.connect(checkpoint) as db:
                 assert db.execute("SELECT count(*) FROM cells").fetchone()[0] == 0

@@ -412,3 +412,67 @@ def test_ui_start_failure_leaves_other_tracker_hooks_owned_by_caller(tmp_path, m
         assert selector.select_best().total_evaluations == len(tracker.records)
     assert httpx.Client.send is original
     assert (interceptor._install_refcount, interceptor._subprocess_install_refcount) == refs
+
+
+def test_export_layout_is_independent_of_window_size(tmp_path):
+    from types import SimpleNamespace
+    from PIL import Image, ImageChops
+
+    model = "customer-model-with-a-long-name"
+    row = SimpleNamespace(model_name=model, combo={"solver": model}, observed_samples=1,
+                          conservative_accuracy=.75, conservative_cost_usd=.001)
+    snapshot = SimpleNamespace(total_evaluations=1, selection_cost=.001, is_final=True,
+                               stop_reason="direction_eta_numerical_floor", get_recommendations=lambda: [row])
+    plot = LiveParetoPlot(total_questions=1, show_window=False, output=tmp_path / "result.png")
+    try:
+        plot.update(snapshot)
+        with Image.open(plot.output) as image:
+            standard_image = image.convert("RGB")
+        for size in ((8, 4.8), (0, 0)):
+            plot.figure.set_size_inches(size, forward=False)
+            plot.update(snapshot)
+            assert tuple(plot.figure.get_size_inches()) == size
+            with Image.open(plot.output) as image:
+                assert ImageChops.difference(standard_image, image.convert("RGB")).getbbox() is None
+    finally:
+        plot.plt.close(plot.figure)
+
+
+def test_reject_unknown_plot_extension_before_opening_window(tmp_path):
+    import matplotlib.pyplot as plt
+    figures = plt.get_fignums()
+    try:
+        with pytest.raises(ValueError, match="format"):
+            LiveParetoPlot(total_questions=1, output=tmp_path / "chart.zzzz", show_window=False)
+        assert plt.get_fignums() == figures
+    finally:
+        for fig in set(plt.get_fignums()) - set(figures):
+            plt.close(fig)
+
+
+def test_interrupted_png_export_preserves_previous_chart(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pathlib import Path
+    path = tmp_path / "chart.png"
+    plot = LiveParetoPlot(total_questions=1, output=path, show_window=False)
+    snapshot = SimpleNamespace(total_evaluations=0, selection_cost=0., stop_reason="user_stopped",
+                               is_final=True, get_recommendations=lambda: [])
+    canvas = plot.figure.canvas
+    size = tuple(plot.figure.get_size_inches())
+    try:
+        plot.update(snapshot)
+        previous = path.read_bytes()
+        def interrupted(filename, **kwargs):
+            Path(filename).write_bytes(b"partial PNG")
+            raise OSError("simulated disk full")
+        with monkeypatch.context() as m:
+            m.setattr(plot.figure, "savefig", interrupted)
+            with pytest.raises(OSError, match="disk full"):
+                plot.update(snapshot)
+        assert path.read_bytes() == previous
+        assert list(tmp_path.iterdir()) == [path]
+        assert plot.figure.canvas is canvas and tuple(plot.figure.get_size_inches()) == size
+        plot.update(snapshot)
+        assert path.read_bytes().startswith(b"\x89PNG")
+    finally:
+        plot.plt.close(plot.figure)

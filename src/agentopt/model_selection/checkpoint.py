@@ -109,6 +109,17 @@ def workflow_identity(agent, evaluator):
             if isinstance(nested, CodeType):
                 yield from scoring_bindings(nested, namespace)
 
+    def append_only_global(code, name):
+        # A plain list used solely as a log does not supply input to the workflow.
+        # If the same name is ever read in another way, include its contents.
+        instructions = list(dis.get_instructions(code))
+        for index, op in enumerate(instructions):
+            if op.argval == name and op.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
+                following = instructions[index + 1]
+                if following.opname not in ("LOAD_ATTR", "LOAD_METHOD") or following.argval != "append":
+                    return False
+        return all(append_only_global(child, name) for child in code.co_consts if isinstance(child, CodeType))
+
     def describe(target, scoring=False):
         if isinstance(target, partial):
             return ["partial", describe(target.func, scoring), target.args, target.keywords]
@@ -150,8 +161,10 @@ def workflow_identity(agent, evaluator):
         definition = hashlib.sha256(marshal.dumps(bytecode(target.__code__))).hexdigest()
         bindings = inspect.getclosurevars(target)
         captures = {k: v for k, v in bindings.nonlocals.items() if k != "__class__"}
+        log_names = {name for name, value in bindings.globals.items()
+                     if type(value) is list and append_only_global(target.__code__, name)}
         constants = {k: v for k, v in bindings.globals.items()
-                     if type(v) in (str, bool, int, float, type(None))}
+                     if k not in log_names and type(v) in (str, bool, int, float, list, tuple, dict, type(None))}
         description = [target.__module__, target.__qualname__, definition, target.__defaults__,
                        target.__kwdefaults__, captures, constants]
         if scoring:
@@ -165,7 +178,7 @@ def workflow_identity(agent, evaluator):
                     constants[name] = (value.__name__ if isinstance(value, ModuleType)
                                        else [value.__module__, value.__qualname__])
                     captures.pop(name, None)
-                elif name not in captures:
+                elif name not in captures and name not in log_names:
                     # Plain values are fingerprinted; opaque runtime state falls back
                     # to the documented explicit-ID/fresh-checkpoint behavior.
                     constants[name] = value

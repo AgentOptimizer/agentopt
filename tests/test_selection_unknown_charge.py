@@ -11,7 +11,7 @@ from agentopt.proxy import LLMTracker
 
 
 def run_case(method, *, count=6, cap=.02, parallel=False, slots=1, timeout_at=None,
-             fail_first=False, checkpoint=None, rendezvous=False, mode="single", batch_size=2):
+             fail_first=False, checkpoint=None, rendezvous=False, missing_usage_at=None, plot=None, mode="single", batch_size=2, tracker=None):
     calls = []
     questions = []
     lock = Lock()
@@ -34,6 +34,8 @@ def run_case(method, *, count=6, cap=.02, parallel=False, slots=1, timeout_at=No
             if attempt <= 2:
                 raise httpx.ReadTimeout("mock response lost after dispatch", request=req)
             retried.set()
+        if position == missing_usage_at:
+            return httpx.Response(200, json={"model": "metered"})
         return httpx.Response(200, json={"model": "metered",
             "usage": {"prompt_tokens": 100 + q, "completion_tokens": 0}})
 
@@ -58,11 +60,14 @@ def run_case(method, *, count=6, cap=.02, parallel=False, slots=1, timeout_at=No
         options = {"sample_fraction": 1} if method == "bayesian" else {
             "objective_mode": mode, "batch_size": batch_size, "checkpoint_path": checkpoint,
             "checkpoint_id": "unknown-cost-fixture" if checkpoint else None}
+        if method == "ucb":
+            options = {}
         selector = ModelSelector(method=method, agent=Agent, models={"solver": ["metered"]},
             dataset=[(i, None) for i in range(count)], eval_fn=lambda _, actual: actual,
-            max_search_cost_usd=cap, tracker=LLMTracker(cache=False),
+            max_search_cost_usd=cap, tracker=tracker if tracker is not None else LLMTracker(cache=False),
             model_prices={"metered": {"input_price": 1, "output_price": 0}}, **options)
-        result = selector.select_best(parallel=parallel, max_concurrent=slots)
+        view = {"show_ui": plot} if plot is not None else {}
+        result = selector.select_best(parallel=parallel, max_concurrent=slots, **view)
     return result, calls
 
 
@@ -130,3 +135,68 @@ def test_gittins_drains_inflight_search_without_refilling_slots(tmp_path):
     assert restored.total_evaluations == 6 and restored.pending_batch_evaluations == 2
     assert restored.selection_cost == result.selection_cost
     assert restored.stop_reason == "search_cost_unknown"
+
+
+@pytest.mark.parametrize("method,mode,at,parallel", [
+    ("gittins", "single", 2, False), ("gittins", "multi", 3, False),
+    ("ucb", "single", 2, True),
+    ("bayesian", "single", 2, False), ("bayesian", "single", 2, True),
+])
+def test_missing_usage_stops_with_measured_cells(tmp_path, method, mode, at, parallel):
+    if method == "bayesian":
+        pytest.importorskip("botorch")
+    checkpoint = tmp_path / "usage.db" if method == "gittins" else None
+    options = dict(mode=mode, checkpoint=checkpoint, parallel=parallel)
+    result, calls = run_case(method, missing_usage_at=at, **options)
+    assert len(calls) == at
+    assert result.stop_reason == "search_cost_unknown"
+    assert result.unmeasured_failed_attempts == 1
+    assert result.total_evaluations == at - 1
+    assert result.selection_cost == pytest.approx(sum(100 + q for q in calls[:-1]) / 1e6)
+    payload = json.loads(result.model_dump_json())
+    assert payload["total_evaluations"] == at - 1
+    cells = [cell for row in payload["results"] for cell in row["datapoint_results"]]
+    assert sorted(cell["datapoint_index"] for cell in cells) == sorted(calls[:-1])
+    if checkpoint:
+        restored, calls = run_case(method, **options)
+        assert not calls
+        assert restored.stop_reason == "search_cost_unknown"
+        assert restored.total_evaluations == result.total_evaluations
+        assert restored.selection_cost == result.selection_cost
+
+
+def test_gittins_plot_shows_known_amount_and_final_result_reports_unknown(tmp_path, capsys):
+    from examples.selection.benchmark_runner import show_progress
+    from agentopt.visualization import LiveParetoPlot
+
+    plot = LiveParetoPlot(total_questions=6, output=tmp_path / "partial.png", show_window=False)
+    try:
+        result, calls = run_case("gittins", mode="multi", missing_usage_at=2, plot=plot)
+        assert result.is_final and result.total_evaluations == 1 and len(calls) == 2
+        assert plot.metric_values[1].get_text() == f"${result.selection_cost:.4f}"
+        assert json.loads(result.model_dump_json())["unmeasured_failed_attempts"] == 1
+        capsys.readouterr()
+        show_progress(result.model_copy(update={"is_final": False}), total_questions=6)
+        assert "at least" not in capsys.readouterr().out
+        show_progress(result, total_questions=6)
+        assert f"at least ${result.selection_cost:.6f} (some requests have unknown charges)" in capsys.readouterr().out
+        assert plot.output.is_file()
+    finally:
+        plot.plt.close(plot.figure)
+
+
+@pytest.mark.parametrize("method", ["bayesian", "ucb"])
+def test_previous_unknown_charge_does_not_affect_next_selection(method):
+    if method == "bayesian":
+        pytest.importorskip("botorch")
+    tracker = LLMTracker(cache=False)
+    first, _ = run_case(method, count=2, missing_usage_at=2, tracker=tracker)
+    assert first.unmeasured_failed_attempts == 1
+    second, calls = run_case(method, count=2, tracker=tracker)
+    assert sorted(calls) == [0, 1]
+    assert second.total_evaluations == 2 and second.unmeasured_failed_attempts == 0
+    assert second.selection_cost == pytest.approx(.000201)
+    row = second.results[0]
+    assert row.input_tokens == {"metered": 201}
+    assert sorted((dp.datapoint_index, dp.input_tokens["metered"])
+                  for dp in row.datapoint_results) == [(0, 100), (1, 101)]

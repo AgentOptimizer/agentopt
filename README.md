@@ -30,7 +30,7 @@
 
 ## Why AgentOpt
 
-Choosing models for an agent means balancing quality and deployment cost across its workflow. With 10 candidate models for each of two roles, there are already **100 configurations** to compare. AgentOpt helps you explore those choices using your own benchmark.
+Choosing models for an agent means balancing quality and deployment cost across its workflow. For example, with 10 candidate models for each of three roles, there are already **1,000 configurations** to compare. AgentOpt helps you explore those choices using your own benchmark.
 
 - **Multi-objective model recommendation** — get a set of configurations representing estimated quality–cost trade-offs, then choose one that fits your deployment budget. A configuration assigns a model to each role in your workflow.
 - **Cost-efficient evaluation** — allocate evaluation effort using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.

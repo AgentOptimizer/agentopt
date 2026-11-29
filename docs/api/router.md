@@ -1,6 +1,8 @@
 # Router
 
-A `Router` is a policy that decides — **per individual LLM call** — which model to send the request to. The swap happens transparently at the HTTP layer, so it works with any framework (OpenAI SDK, Anthropic, LangChain, LangGraph, CrewAI) and any subprocess agent (Claude Code, Gemini CLI, etc.) — no integration code.
+**Under development.** Routing is not currently a supported user workflow. This page documents the current interfaces and implementation for development and experimentation; the examples do not establish compatibility across frameworks or providers.
+
+A `Router` represents a policy for choosing a model for each LLM call. The implementation applies model substitutions at the HTTP layer; see [current limitations](#v1-limits).
 
 ```python
 from agentopt import LLMTracker, RandomRouter
@@ -21,12 +23,12 @@ The same code works whether the proxy runs in-process (default) or through a lon
 
 ## Why routing (vs. selection)
 
-A [model selector](selectors.md) picks **one combination** of models and evaluates it on the whole dataset. A router is orthogonal: given a pool of candidate models, it decides at runtime, **for every LLM call**, which one to use — based on the prompt, session metadata, or prior calls in the same workflow.
+A [model selector](selectors.md) evaluates candidate model assignments for a workflow's roles against a benchmark before deployment. It returns one recommendation in single-objective mode or a quality–cost recommendation set in multi-objective mode. A router chooses a model **for each LLM call** at runtime, based on the prompt, session metadata, or prior calls in the same workflow.
 
 | | ModelSelector | Router |
 |:---|:---|:---|
-| Grain | One combo per experiment | One model per call |
-| Decision time | Before the run | At each HTTP request |
+| Output | One configuration or a quality–cost recommendation set | One model per call |
+| Decision time | Benchmark evaluation before deployment | At each HTTP request |
 | Natural algorithm | Gittins, random, UCB, Bayesian | Rule-based, classifier, bandit |
 | Activation | `selector.select_best()` | `with LLMTracker(router=...)` |
 

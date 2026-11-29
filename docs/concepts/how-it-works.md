@@ -2,6 +2,8 @@
 
 ## Architecture Overview
 
+AgentOpt observes LLM requests to track usage, reuse responses, and apply routing policies. Model recommendation uses those records while evaluating candidate workflow configurations. The diagram shows the in-process Python path:
+
 ```mermaid
 graph TD
     subgraph "Your Code (unchanged)"
@@ -22,7 +24,7 @@ graph TD
 
 ## The Interception Layer
 
-Every major LLM SDK uses `httpx` for HTTP requests. AgentOpt patches `httpx.Client.send()` and `httpx.AsyncClient.send()` at the class level, intercepting every LLM API call transparently:
+For in-process SDKs that use `httpx`, AgentOpt patches `httpx.Client.send()` and `httpx.AsyncClient.send()` to observe supported LLM API requests:
 
 ```
 your_agent(input)
@@ -31,14 +33,14 @@ your_agent(input)
               +-- LLM API (OpenAI, Anthropic, etc.)
 ```
 
-This means:
+Subprocess agents run outside that Python process. AgentOpt directs supported CLI requests through a session proxy and supplies the proxy and certificate settings to child processes.
 
-- **Zero code changes** to your agent or framework
-- **No proxy server** to configure
-- **Works with any framework** that uses httpx (OpenAI, Anthropic, LangChain, CrewAI, LlamaIndex, AG2, ...)
+| Agent shape | Interception point | Setup |
+|---|---|---|
+| In-process Python agent | HTTP client before encryption | `httpx` patch during tracking |
+| Subprocess or CLI agent | HTTPS traffic through a session proxy | Child-process proxy and certificate settings |
 
-!!! note "Supported providers"
-    Any LLM provider whose SDK uses `httpx` is automatically supported. This includes OpenAI, Anthropic, Google (Gemini), Mistral, Cohere, and any OpenAI-compatible API endpoint.
+Both paths share tracking, caching, and routing. They can use a local backend or a shared `agentopt serve` daemon selected with `AGENTOPT_GATEWAY_URL`. See [Interception Architecture](../api/proxy.md) for proxy setup, certificate trust, supported API hosts, Docker handling, and the complete local/daemon flow. Framework-specific constraints are documented in the [selection examples](https://github.com/AgentOptimizer/agentopt/tree/main/examples/selection) and [routing examples](https://github.com/AgentOptimizer/agentopt/tree/main/examples/routing).
 
 ## What Gets Tracked
 
@@ -56,7 +58,7 @@ For each intercepted call, AgentOpt records:
 
 ## Attribution with ContextVars
 
-AgentOpt uses Python's `contextvars` to attribute LLM calls to the correct datapoint and model combination. Each thread and async task gets its own context, so **parallel evaluations never interfere**:
+AgentOpt uses Python's `contextvars` to attribute in-process LLM calls to the active datapoint and model configuration:
 
 ```python
 with tracker.track(data_id="dp_1", combo_id="gpt4o+haiku"):
@@ -64,7 +66,7 @@ with tracker.track(data_id="dp_1", combo_id="gpt4o+haiku"):
     # All LLM calls in this block are tagged with dp_1 + gpt4o+haiku
 ```
 
-This is what makes `parallel=True` safe — concurrent evaluations are fully isolated.
+Parallel evaluations use separate tracking sessions. Custom thread or task creation must preserve the active context; see [context propagation limits](../api/proxy.md#contextvar-propagation-limits).
 
 ## Response Caching
 
@@ -72,7 +74,7 @@ AgentOpt caches at the HTTP level:
 
 | Property | Detail |
 |:---------|:-------|
-| **Cache key** | SHA-256 of request body (model + messages + params), excluding `stream` |
+| **Cache key** | SHA-256 of the full URL, routed request body (including response format), and selected provider and content-negotiation headers |
 | **In-memory** | Thread-safe dict, always active |
 | **On disk** | Optional SQLite database, flushed by background thread |
 
@@ -83,13 +85,13 @@ When the same prompt hits the same model, the cached response is returned instan
 
 ## The Selection Loop
 
-For each model combination:
+The selector repeats these steps within the evaluation allowance:
 
-1. **Build** — Instantiate the agent class with the candidate models via `agent(models)`
-2. **Run** — Execute the agent on every datapoint in the evaluation dataset
+1. **Choose work** — Select configurations and benchmark examples using the requested algorithm
+2. **Run** — Instantiate the agent with a candidate model assignment and evaluate the selected examples
 3. **Track** — Record token usage, latency, and cost via the interception layer
 4. **Score** — Evaluate each output using `eval_fn(expected, actual)`
-5. **Aggregate** — Compute mean accuracy, latency, and estimated cost
-6. **Rank** — By default, sort by accuracy (ties broken by latency, then price). If you pass optional `lambda_cost` / `lambda_latency` on the selector, rank by the scalar [combined objective](../api/selectors.md#combined-objective-optional-costlatency-weights) instead.
+5. **Recommend** — Use the observations to produce one configuration in single-objective mode or a quality–cost recommendation set in multi-objective mode
+6. **Continue or stop** — Publish progress and apply budget, user-stop, and algorithm-specific stopping rules
 
-Different [selection algorithms](algorithms.md) vary in how they choose *which* combinations to evaluate, but steps 1-6 are the same for all of them.
+The default Gittins algorithm allocates further evaluations using their expected information value and cost; it can recommend configurations before every example has been evaluated. Other methods use different sampling and recommendation rules. See [Selection Algorithms](algorithms.md), [deployment preferences](../api/selectors.md#combined-objective-optional-costlatency-weights), and [live recommendations](../api/selectors.md#live-recommendations-and-user-stopping).

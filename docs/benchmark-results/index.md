@@ -4,6 +4,10 @@ HotpotQA and MathQA evaluate **10 candidates in each of two roles**, giving **10
 
 GPQA Diamond and BFCL are separate single-role benchmarks with nine candidates. Their model tables report mean server LLM latency and invocation cost per complete sample; their selector comparisons use 50 random seeds. Measurement definitions and fixed data-source links accompany the benchmark sections below.
 
+## Single-objective evaluation scope
+
+The configuration tables rank model assignments by a single quality metric and report cost and latency as additional measurements. The selector comparisons evaluate **single-objective model selection**. These results do not evaluate CC-Gittins' multi-objective Pareto recommendation sets or measure frontier recovery.
+
 ## Models
 
 The table lists the token rates used for cost accounting in the recorded experiments, in USD per million input or output tokens. These are experiment accounting rates, not a live pricing quote. The **All four** rows appear in both candidate sets; DeepSeek R1 and GPT-5.6 Luna are used by HotpotQA/MathQA, while Claude 3 Haiku is used by GPQA/BFCL.

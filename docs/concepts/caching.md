@@ -15,13 +15,16 @@ graph LR
 
 | Property | Detail |
 |:---------|:-------|
-| **Cache key** | SHA-256 of the request path and body (model + messages + params), excluding `stream` |
+| **Cache key** | SHA-256 of the full URL, routed request body (including response format), and selected provider and content-negotiation headers |
 | **In-memory** | Thread-safe dict — always active when caching is on |
 | **On disk** | Optional SQLite database (`cache.db`), flushed every 10 seconds by a background thread |
 
 Cached responses retain their original token usage and latency measurement.
 Selection results use these to estimate deployment cost and latency, while
 `selection_cost` excludes cache hits because they incur no new provider charge.
+After upgrading from path-only cache keys, the first request for each entry
+contacts the provider again and may incur a charge. Successful calls with
+unmeasurable token usage are recorded and omitted from the response cache.
 
 ## Why It Matters
 
@@ -34,7 +37,7 @@ During model selection, many LLM calls are identical:
     A new run can reuse matching requests from an earlier run, including when only the scoring function changes. New requests or changed prompts can incur charges; scoring and selection still take time.
 
 !!! info "Stopping and restarting"
-    A user stop ends the selection run after the currently scheduled work completes. AgentOpt does not save or resume a selection checkpoint. Create a new selector to run again, using the same cache directory to reuse saved responses. Cache entries already flushed to disk survive process restarts; an abrupt exit can lose more recent entries.
+    A user stop ends the selection run after the currently scheduled work completes. Gittins can restore saved evaluations and selection progress from its separate checkpoint; see [continuation settings and limits](../getting-started/your-benchmark.md#continue-after-closing-the-window). Response caching reuses matching LLM responses independently of checkpointing. For other algorithms, or with checkpointing disabled, a new selector starts selection again while reusing available cached responses. Cache entries already flushed to disk survive process restarts; an abrupt exit can lose more recent entries.
 
 ## Choosing a Cache Directory
 

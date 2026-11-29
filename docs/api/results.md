@@ -44,7 +44,7 @@ Gittins returns a `SelectionResults` subclass with these additional fields:
 |:---|:---|
 | `objective_mode` | `"single"` or `"multi"`. |
 | `recommendations` / `get_recommendations()` | Recommended configurations at the snapshot, with predicted accuracy/cost, standard deviations, conservative coordinates, node-to-model `combo`, and observed sample count. Single mode defaults to zero uncertainty penalty; multi mode defaults to one standard deviation. |
-| `stop_reason` | Final reasons include `user_stopped`, `question_budget`, `search_cost_budget`, `warm_start_budget`, `all_arms_completed`, `gittins_stop` (single with automatic stopping enabled), and `direction_eta_numerical_floor` (multi). Live snapshots can report `warming_up` or `running`. |
+| `stop_reason` | Final reasons include `user_stopped`, `question_budget`, `search_cost_budget`, `warm_start_budget`, `all_arms_completed`, and `gittins_stop` (single with automatic stopping enabled). Live snapshots can report `warming_up` or `running`. |
 | `stop_recommended` | Single-objective Gittins' model-based advice to stop. Advice can change with subsequent observations. Advice alone does not end the run: the default `stop_on_recommendation=False` continues evaluating. Check `is_final` and `stop_reason` for actual termination. |
 | `total_evaluations` | Successful configuration–question evaluations, including warm start. |
 | `search_cost_overshoot_usd` | Actual non-cached spend above the optional soft dollar cap. |

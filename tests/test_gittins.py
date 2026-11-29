@@ -109,6 +109,30 @@ def test_complete_multi_frontier_and_explicit_preference():
     assert result.selection_cost == pytest.approx(0.036)
 
 
+@pytest.mark.parametrize(("limits", "reason", "evaluations"), [
+    ({}, "all_arms_completed", 24),
+    ({"max_total_question_evaluations": 22}, "question_budget", 22),
+    ({"max_search_cost_usd": 0.106}, "search_cost_budget", 22),
+])
+def test_multi_continues_with_frozen_eta_until_budget_or_completion(caplog, limits, reason, evaluations):
+    selector, tracker = make_selector(count=8, outcomes={"cheap": 1.0, "middle": 0.2, "expensive": 0.1},
+                                      eta_decay=0.01, **limits)
+    with caplog.at_level("DEBUG", logger="agentopt.model_selection.gittins"):
+        result = selector.select_best(parallel=False)
+
+    milestone, = [record for record in caplog.records if record.msg.startswith("CC-Gittins froze eta")]
+    eta, count, spend, recommendations = milestone.args
+    assert count < result.total_evaluations
+    assert spend < result.selection_cost
+    assert recommendations == ["solver=cheap"]
+    assert result.direction_eta == list(eta)
+    assert result.stop_reason == reason
+    assert result.total_evaluations == len(tracker.records) == evaluations
+    for record in result:
+        ids = [dp.datapoint_index for dp in record.datapoint_results]
+        assert len(set(ids)) == len(ids)
+
+
 def test_two_node_workflow_cost_and_combination_recommendations():
     tracker = RecordingTracker()
     tokens = {"p-cheap": 1000, "p-strong": 2000, "s-cheap": 1000, "s-strong": 4000}

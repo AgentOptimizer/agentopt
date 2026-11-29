@@ -48,7 +48,7 @@ The HotpotQA segment visualizes a recorded CC-Gittins run using real evaluation 
 
 On top of that one primitive, AgentOpt gives you three capabilities that share the same proxy, the same record schema, and the same cache:
 
-- **Selection** — search a combinatorial model space to find the best fixed combination for an agent.
+- **Model recommendation** — explore quality–cost trade-offs across model configurations and recommend deployment options for your agent.
 - **Routing** — swap models *per call* at runtime based on prompt, history, or any policy you write.
 - **Tracking** — just record token usage, latency, and per-query cost across an agent run.
 
@@ -58,12 +58,12 @@ AgentOpt uses Gittins selection by default to allocate evaluation effort using e
 
 ## Use Cases
 
-### Offline model selection — find the best fixed combination
+### Multi-objective model recommendation — explore quality–cost trade-offs
 
-Give AgentOpt your agent, candidate models, benchmark questions and a scorer. It runs the agent on those questions before deployment. Choose the result you need:
+Give AgentOpt your agent, candidate models, benchmark questions and a scorer. A configuration assigns a model to each role in your workflow. AgentOpt evaluates these configurations before deployment and recommends options based on your benchmark. Choose the result you need:
 
+- **Multi-objective Pareto recommendations** provide a set of configurations representing estimated quality–cost trade-offs. Set `objective_mode="multi"` to inspect the recommendations and choose a configuration within your deployment budget per question.
 - **Single-objective selection** recommends one combination for your scoring objective. This is the default.
-- **Offline Pareto recommendations** compare estimated quality and deployment cost. Set `objective_mode="multi"` to see the frontier and choose a combination within your budget per question.
 
 For example, these benchmark runs found combinations with similar accuracy at very different costs:
 
@@ -77,7 +77,7 @@ Read more about these benchmarks in our [blog post](https://agentoptimizer.githu
 
 ### Online model routing — pick a different model per call
 
-For workloads where one fixed combination isn't optimal — easy prompts shouldn't pay GPT-4o prices, hard ones shouldn't suffer on Haiku — a `Router` decides at every LLM call which model to use, based on the prompt, prior calls in the session, or any feature you can compute. Common policies:
+A `Router` chooses a model for each LLM call during execution, based on the prompt, prior calls in the session, or any feature you can compute. This lets you adapt model choices to each request's complexity and context. Common policies:
 
 - **Length/complexity-based** — short prompts → small model, long context or tool-call-heavy → big model.
 - **First-call-big** — a strong model for the planning hop, cheap models for the follow-ups.
@@ -102,12 +102,12 @@ python -m pip install -e ".[plot]" openai
 
 Two axes determine which entry point you reach for:
 
-- **Selection vs routing** — evaluate fixed model combinations before deployment (selection), or pick a model *per LLM call* at runtime (routing).
+- **Recommendation vs routing** — compare model assignments for your workflow's roles before deployment with `ModelSelector`, or choose a model *per LLM call* at runtime with `Router`.
 - **In-process vs subprocess** — does your agent live in the same Python process as your script (LangChain, OpenAI SDK, …), or run as an external CLI / Docker container (Gemini CLI, Terminal Bench, Claude Code, …)?
 
 A third deployment axis — **local proxy vs `agentopt serve` daemon** — is just an env-var flip; the code below is byte-identical between modes. The four canonical setups follow.
 
-### 1. In-process agent + offline model selection
+### 1. In-process agent + model recommendation
 
 This example uses the OpenAI SDK and makes model API calls. Set `OPENAI_API_KEY` before running it. Each combination assigns one model to the planner and one to the solver.
 
@@ -168,7 +168,7 @@ Example summary (scores, costs and latency depend on the run):
     ...
 ```
 
-To explore **quality and cost** on the same agent and dataset, keep the same `models` dictionary and replace the lines starting at `selector = ModelSelector(...)` with the following:
+To obtain **multi-objective Pareto recommendations** for quality and deployment cost on the same agent and dataset, keep the same `models` dictionary and replace the lines starting at `selector = ModelSelector(...)` with the following:
 
 ```python
 selector = ModelSelector(
@@ -180,11 +180,11 @@ if chosen is not None:
     print(chosen.combo)
 ```
 
-At a local interactive Python prompt with a graphical Matplotlib backend, multi-objective Gittins opens the live Pareto chart automatically. A Python script runs without a window by default, even when launched from a terminal. In a desktop script, use `selector.select_best(show_ui=True)` to open the chart. Use `show_ui=False` for a terminal-only run.
+Use `results.get_recommendations()` to inspect the full recommendation set before choosing a configuration. At a local interactive Python prompt with a graphical Matplotlib backend, multi-objective Gittins opens the live Pareto chart automatically. A Python script runs without a window by default, even when launched from a terminal. In a desktop script, use `selector.select_best(show_ui=True)` to open the chart. Use `show_ui=False` for a terminal-only run.
 
 The three-question example fits entirely within the warm-up. To watch adaptive search, use a larger [benchmark dataset](docs/getting-started/your-benchmark.md). LLM-as-judge is supported — call your judge LLM inside `eval_fn`; tracked judge calls count toward search spending.
 
-### 2. Subprocess agent + offline model selection
+### 2. Subprocess agent + model recommendation
 
 When the agent is an external CLI (Gemini CLI, Claude Code, Terminal Bench, OpenHarness, …), `run()` shells out via `subprocess.run`. **You write zero env-var plumbing** — while a selection is in flight, AgentOpt patches `subprocess.Popen` to inject `HTTPS_PROXY` + the CA bundle into every child, so the CLI's LLM calls are intercepted and tracked the same way as in-process ones.
 
@@ -481,7 +481,7 @@ The mitmproxy CA is generated once and merged with `certifi`'s system CAs into a
 | **Caching** | Hash request body → look up SQLite/in-memory cache → short-circuit on hit | Replays of cached responses, with original latency preserved |
 | **Routing** | Run the active `Router.route(ctx)` to swap `body["model"]` before forwarding | Per-call model overrides |
 
-Selection orchestrates the same primitive: for each combination it instantiates `MyAgent(combo)`, runs `run()` over the dataset inside a tracking session, and ranks by aggregated accuracy / latency / cost. The default Gittins algorithm allocates additional evaluations using their expected information value and cost; budget limits can stop the search before every configuration has been fully evaluated.
+Model recommendation uses the same primitive: for each configuration, `ModelSelector` instantiates `MyAgent(combo)`, runs `run()` on benchmark examples inside a tracking session, and collects scores, latency, and cost. Single-objective mode recommends one configuration; multi-objective mode returns a quality–cost recommendation set. The default Gittins algorithm allocates additional evaluations using their expected information value and cost; budget limits can stop the search before every configuration has been fully evaluated.
 
 ### Two backends, one API
 
@@ -500,7 +500,7 @@ The user-facing API is byte-identical: `ModelSelector(...).select_best()`, `trac
 - **Subprocess agents are first-class.** Claude Code, Gemini CLI, Terminal Bench, Docker-bound agents — all intercepted with no env-var plumbing in the agent's `run()`.
 - **Caching saves real money during iteration.** Identical request bodies are deduplicated across runs.
 - **State outlives a single experiment** (daemon mode). Cache, providers, and (optionally) a default routing policy survive across runs and clients.
-- **Routing and selection compose.** Today selection picks a winning combination; tomorrow routing decides per call. Future versions can feed selection results into a learned router.
+- **Model recommendation and routing compose.** Use benchmark recommendations to choose an initial model assignment for your agent, then use a routing policy to adapt model choices per call.
 
 For the full architecture — `_active_session_var` ContextVar attribution, per-session masters, CA bundle plumbing, daemon control plane — see [docs/api/proxy.md](docs/api/proxy.md).
 

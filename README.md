@@ -40,18 +40,6 @@ AgentOpt also supports **single-objective selection** and **usage tracking**. Re
 
 **Routing (under development)** aims to choose a model for each LLM call during execution. See the [routing development reference](docs/api/router.md) for the current interfaces and limitations.
 
-### Quality and cost in practice
-
-These benchmark runs found combinations with similar accuracy at very different costs:
-
-| Benchmark | Expensive Combo | Acc | Cost | Budget Combo | Acc | Cost | Savings |
-|-----------|----------------|-----|------|-------------|-----|------|---------|
-| BFCL | Opus | 72% | $60.78 | Qwen3 Next | 71% | $1.87 | **32x** |
-| HotpotQA | Opus + Opus | ~73% | $2.71 | Qwen3 Next + gpt-oss-120b | 71.3% | $0.13 | **21x** |
-| MathQA | Opus + Opus | ~98.5% | $5.89 | Ministral + C3 Haiku | 94.0% | $0.05 | **118x** |
-
-See the [benchmark walkthrough](https://agentoptimizer.github.io/agentopt/blog/2026/03/22/why-your-agent-needs-a-model-combo-optimizer-not-just-a-model/) for context and evaluation details.
-
 ## Watch the demo
 
 [![AgentOpt demo: explore the Pareto frontier and choose a model assignment](docs/assets/video/agentopt-cover.png)](https://agentoptimizer.github.io/agentopt/demo/)
@@ -151,6 +139,8 @@ else:
 - **Benchmark quality:** these three questions illustrate the API and fit entirely within initialization. Use representative examples and a task-appropriate scorer for a deployment decision. Estimates do not guarantee future performance or the complete true Pareto frontier.
 
 For one recommendation based on your scoring objective, use `objective_mode="single"` and `results.get_best_combo()`. Single-objective mode is the API default. See the [step-by-step tutorial](docs/getting-started/quickstart.md) for the agent, dataset, and scorer contracts.
+
+For quality-ranked configurations and selector comparisons, see the [single-objective benchmark results](docs/benchmark-results/index.md#single-objective-evaluation-scope).
 
 ### Watch and resume your search
 

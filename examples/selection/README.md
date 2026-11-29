@@ -1,6 +1,6 @@
 # Selection examples
 
-`ModelSelector` picks the best combination of models for a multi-step agent over a dataset. Same script runs in either mode:
+`ModelSelector` evaluates candidate model assignments for a multi-step agent against your dataset. Single-objective mode recommends one configuration; multi-objective mode returns estimated quality–cost trade-offs. The same script runs with either backend:
 
 - [`local/`](local/) — default; in-process mitmproxy per session.
 - [`daemon/`](daemon/) — set `AGENTOPT_GATEWAY_URL` and let a shared `agentopt serve` process do the work.

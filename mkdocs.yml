@@ -52,6 +52,7 @@ nav:
     - Run Your Benchmark: getting-started/your-benchmark.md
   - Concepts:
     - How It Works: concepts/how-it-works.md
+    - Interception Architecture: api/proxy.md
     - Selection Algorithms: concepts/algorithms.md
     - Parallel Evaluation: concepts/parallelism.md
     - Response Caching: concepts/caching.md

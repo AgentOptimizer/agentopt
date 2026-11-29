@@ -4,7 +4,7 @@ Two orthogonal features, two deployment modes — four quadrants.
 
 | | Local backend (in-process proxy) | Daemon backend (`agentopt serve`) |
 |---|---|---|
-| **Offline model selection** | [`selection/local/`](selection/local/) | [`selection/daemon/`](selection/daemon/) |
+| **Model recommendation** | [`selection/local/`](selection/local/) | [`selection/daemon/`](selection/daemon/) |
 | **Online per-call routing** | [`routing/local/`](routing/local/) | [`routing/daemon/`](routing/daemon/) |
 
 The user-facing API is identical between local and daemon mode — setting `AGENTOPT_GATEWAY_URL` is the entire switch. See [`docs/api/router.md`](../docs/api/router.md) and [`docs/api/proxy.md`](../docs/api/proxy.md).
@@ -13,7 +13,7 @@ The user-facing API is identical between local and daemon mode — setting `AGEN
 
 ## Selection vs. routing — when to use which
 
-- **Selection** picks **one** combination of models and evaluates it over a whole dataset. The decision is made once, before the run.
+- **Model recommendation** evaluates candidate model assignments for your workflow's roles against a benchmark before deployment. `ModelSelector` returns one recommendation in single-objective mode or a quality–cost recommendation set in multi-objective mode.
 - **Routing** picks a model **per individual LLM call** at request time, based on prompt content, session history, or a fixed policy.
 
 They're orthogonal and compose: a `ModelSelector` could evaluate combinations that each include a router.

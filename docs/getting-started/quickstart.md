@@ -181,7 +181,7 @@ selector = ModelSelector(
 ```
 
 !!! info "Re-running after a stop"
-    Create a new selector to start another run. Identical requests already saved in the cache can reuse responses without another provider call. New or changed requests can still incur charges, and scoring and selection still take time. Stopping does not save a resumable selection checkpoint; disk caching preserves responses, not the selector's progress. A forced process exit can lose entries not yet flushed to disk. See [Response Caching](../concepts/caching.md).
+    Gittins saves successful evaluations and selection progress in a separate checkpoint by default when the workflow supports persistence. Re-running the same setup from the same working directory restores saved evaluations without calling the agent or scorer for them. See [continuation settings and limits](your-benchmark.md#continue-after-closing-the-window). Response caching independently reuses matching LLM responses; it does not restore selection progress. Other algorithms, or Gittins with checkpointing disabled, start selection again while reusing available cached responses. See [Response Caching](../concepts/caching.md).
 
 ---
 

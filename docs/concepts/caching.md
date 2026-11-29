@@ -37,7 +37,7 @@ During model selection, many LLM calls are identical:
     A new run can reuse matching requests from an earlier run, including when only the scoring function changes. New requests or changed prompts can incur charges; scoring and selection still take time.
 
 !!! info "Stopping and restarting"
-    A user stop ends the selection run after the currently scheduled work completes. AgentOpt does not save or resume a selection checkpoint. Create a new selector to run again, using the same cache directory to reuse saved responses. Cache entries already flushed to disk survive process restarts; an abrupt exit can lose more recent entries.
+    A user stop ends the selection run after the currently scheduled work completes. Gittins can restore saved evaluations and selection progress from its separate checkpoint; see [continuation settings and limits](../getting-started/your-benchmark.md#continue-after-closing-the-window). Response caching reuses matching LLM responses independently of checkpointing. For other algorithms, or with checkpointing disabled, a new selector starts selection again while reusing available cached responses. Cache entries already flushed to disk survive process restarts; an abrupt exit can lose more recent entries.
 
 ## Choosing a Cache Directory
 

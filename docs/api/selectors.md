@@ -28,6 +28,21 @@ print(results.get_best_combo())
 | `tracker` | Optional `LLMTracker`; otherwise one is created. Tracking starts in the constructor and stops when `select_best()` returns or raises. |
 | `lambda_cost`, `lambda_latency` | Optional deployment penalties for single mode, both default `0.0`. See below. |
 
+### Custom model pricing
+
+For self-hosted or custom models, supply input and output prices in USD per million tokens:
+
+```python
+selector = ModelSelector(
+    agent=MyAgent, models=models, eval_fn=eval_fn, dataset=dataset,
+    model_prices={
+        "my-custom-model": {"input_price": 2.50, "output_price": 10.00},
+    },
+)
+```
+
+The mapping keys must match the model names used by your workflow. For framework model instances instead of strings, see the [LangChain example](../examples/langchain.md).
+
 ## Methods
 
 | `method` | Single | Multi |

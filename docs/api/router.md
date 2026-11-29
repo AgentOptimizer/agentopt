@@ -21,12 +21,12 @@ The same code works whether the proxy runs in-process (default) or through a lon
 
 ## Why routing (vs. selection)
 
-A [model selector](selectors.md) picks **one combination** of models and evaluates it on the whole dataset. A router is orthogonal: given a pool of candidate models, it decides at runtime, **for every LLM call**, which one to use — based on the prompt, session metadata, or prior calls in the same workflow.
+A [model selector](selectors.md) evaluates candidate model assignments for a workflow's roles against a benchmark before deployment. It returns one recommendation in single-objective mode or a quality–cost recommendation set in multi-objective mode. A router chooses a model **for each LLM call** at runtime, based on the prompt, session metadata, or prior calls in the same workflow.
 
 | | ModelSelector | Router |
 |:---|:---|:---|
-| Grain | One combo per experiment | One model per call |
-| Decision time | Before the run | At each HTTP request |
+| Output | One configuration or a quality–cost recommendation set | One model per call |
+| Decision time | Benchmark evaluation before deployment | At each HTTP request |
 | Natural algorithm | Gittins, random, UCB, Bayesian | Rule-based, classifier, bandit |
 | Activation | `selector.select_best()` | `with LLMTracker(router=...)` |
 

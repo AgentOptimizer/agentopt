@@ -341,8 +341,8 @@
     var fullView = h('button', 'full-view', '↺');
     fullView.type = 'button';
     fullView.disabled = !views[k];
-    fullView.setAttribute('aria-label', '恢复当前图的全图视图');
-    fullView.title = '恢复当前图的全图视图';
+    fullView.setAttribute('aria-label', 'Reset zoom for this plot');
+    fullView.title = 'Reset zoom for this plot';
     fullView.addEventListener('click', function () { restorePanel(wr, spec, k); });
     wr.appendChild(fullView);
     var p = { svg: svg, P: P, fset: fset, selG: selG, hovG: hovG, tip: tip, w: w, h: hgt };

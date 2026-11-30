@@ -56,9 +56,9 @@ def test_run_links_and_nearby_point_selection():
             from math import dist
             near, front = positions()
             original_ticks = page.locator("#plot .tick").all_text_contents()
-            reset = page.get_by_role("button", name="恢复当前图的全图视图")
+            reset = page.get_by_role("button", name="Reset zoom for this plot")
             assert reset.inner_text() == "↺"
-            assert page.get_by_role("button", name="Reset zoom").count() == 0
+            assert reset.get_attribute("title") == "Reset zoom for this plot"
             assert reset.is_disabled()
             # Convert the actual plot bounds into viewport pixels for native input.
             left, top, width, height = chart.evaluate("""s => {

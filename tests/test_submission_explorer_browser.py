@@ -45,6 +45,52 @@ def test_run_links_and_nearby_point_selection():
             }""")
             page.mouse.click(*xy)
             assert page.locator("#sel dd").inner_text() == "neighbor"
+            def positions():
+                return page.locator("#plot svg.chart").evaluate("""s => {
+                    const line = s.querySelector('.dots').getAttribute('d');
+                    const match = /M([-.0-9]+) ([-.0-9]+)h0/.exec(line);
+                    const fp = s.querySelector('.fp');
+                    return [[+match[1], +match[2]], [+fp.getAttribute('cx'), +fp.getAttribute('cy')]];
+                }""")
+
+            from math import dist
+            near, front = positions()
+            original_ticks = page.locator("#plot .tick").all_text_contents()
+            reset = page.get_by_role("button", name="Reset zoom")
+            assert reset.is_disabled()
+            # Convert the actual plot bounds into viewport pixels for native input.
+            left, top, width, height = chart.evaluate("""s => {
+                const r=s.querySelector('clipPath rect').getBBox();
+                const point=(x,y)=>new DOMPoint(x,y).matrixTransform(s.getScreenCTM());
+                const a=point(r.x,r.y), b=point(r.x+r.width,r.y+r.height);
+                return [a.x,a.y,b.x-a.x,b.y-a.y];
+            }""")
+            page.mouse.move(left + width * .48, top + height * .42)
+            page.mouse.down()
+            page.mouse.move(left + width * .12, top + height * .88)
+            assert page.locator(".zoom-box").is_visible()
+            page.keyboard.press("Escape")
+            page.mouse.up()
+            assert reset.is_disabled() and positions() == [near, front]
+
+            # Right to left; release beyond the plot edges to exercise clamping.
+            page.mouse.move(left + width * .48, top + height * .42)
+            page.mouse.down()
+            page.mouse.move(left - 8, top + height + 8, steps=6)
+            page.mouse.up()
+            assert reset.is_enabled()
+            zoomed, zoom_front = positions()
+            assert dist(zoomed, zoom_front) > 1.5 * dist(near, front)
+            assert page.locator("#plot .tick").all_text_contents() != original_ticks
+            assert page.locator("#sel dd").inner_text() == "neighbor"
+            coords = chart.evaluate("(s,xy)=>{let p=new DOMPoint(...xy).matrixTransform(s.getScreenCTM());return [p.x,p.y]}", zoomed)
+            page.mouse.click(*coords)
+            assert page.locator("#sel dd").inner_text() == "neighbor"
+            assert chart.evaluate("""s => s.dispatchEvent(new WheelEvent('wheel',
+                {bubbles:true,cancelable:true,deltaY:120}))""")
+            reset.click()
+            assert positions() == [near, front]
+            assert page.locator("#plot .tick").all_text_contents() == original_ticks
             data["submitted_runs_unavailable"] = True
             page.reload()
             notice.wait_for()

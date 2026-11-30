@@ -180,6 +180,14 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             page.route(origin + "/data", lambda r: r.fulfill(content_type="application/json", path=docs / "assets/frontiers/data.json"))
             page.goto(origin + "/page#hotpotqa")
             chart = page.locator("#plot svg.chart").first
+            current = page.locator(".fi[aria-current=true] .n")
+            current.wait_for()
+            assert current.inner_text() == "#15" and page.evaluate("window.scrollY") == 0
+            page.keyboard.press("ArrowDown")
+            page.wait_for_function("window.scrollY > 0")
+            assert current.inner_text() == "#15"
+            page.keyboard.press("Control+Home")
+            page.wait_for_function("window.scrollY === 0")
             chart.scroll_into_view_if_needed()
             scrolls = []
             page_y = page.evaluate("window.scrollY")
@@ -225,18 +233,16 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             page.locator("button[data-sort='quality']").click()
             rows = page.locator("#fl .fi")
             rows.nth(1).click()
-            last = rows.count()
-            for key, rank in (("ArrowDown", 3), ("End", last), ("ArrowRight", last),
-                              ("ArrowLeft", last - 1), ("Home", 1), ("ArrowUp", 1)):
+            for key in ("ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"):
                 page.keyboard.press(key)
-                active = page.locator(".fi[aria-current=true]")
-                assert active.locator(".n").inner_text() == f"#{rank}"
-                assert active.evaluate("el => el === document.activeElement")
-                assert page.locator("#plot .sel-label").all_text_contents() == [f"#{rank}"] * 3
+                assert page.locator("#plot .sel-label").all_text_contents() == ["#2"] * 3
+            page.keyboard.press("Tab")
+            page.keyboard.press("Enter")
+            assert page.locator("#plot .sel-label").all_text_contents() == ["#3"] * 3
             chart.first.focus()
-            page.keyboard.press("ArrowRight")
+            page.keyboard.press("ArrowDown")
             assert chart.first.evaluate("s => getComputedStyle(s).outlineStyle") == "none"
-            assert page.locator("#plot .sel-label").all_text_contents() == ["#2"] * 3
+            assert page.locator("#plot .sel-label").all_text_contents() == ["#3"] * 3
         finally:
             browser.close()
 
@@ -261,7 +267,16 @@ def test_small_metrics_and_narrow_three_objective_plots():
             page.route("http://explorer.test/data", lambda route: route.fulfill(json=data))
             page.goto("http://explorer.test/page")
             page.add_style_tag(path=docs / "stylesheets/frontiers.css")
+            page.evaluate("""() => {
+                const input = document.createElement('input');
+                input.value = 'abc'; document.body.prepend(input); input.focus(); input.setSelectionRange(2,2);
+            }""")
             page.add_script_tag(path=docs / "javascripts/frontiers.js")
+            page.locator("#fl .fi").first.wait_for()
+            selected = page.locator(".fi[aria-current=true]").get_attribute("data-i")
+            page.keyboard.press("ArrowLeft")
+            assert page.evaluate("document.activeElement.tagName === 'INPUT' && document.activeElement.selectionStart === 1")
+            assert page.locator(".fi[aria-current=true]").get_attribute("data-i") == selected
             page.locator("button[data-mode='3d']").click()
             for width in (320, 768, 375, 320):
                 page.set_viewport_size({"width": width, "height": 900})

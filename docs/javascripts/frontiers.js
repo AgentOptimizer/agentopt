@@ -5,7 +5,7 @@
    [id, model index per role, quality, cost per 1k queries, latency in seconds (HotpotQA and MathQA only)]. */
 (function () {
   'use strict';
-  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above. Use the arrow keys in a chart or the frontier list to step through the numbers.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
+  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
 
   function mount(root) {
     root.innerHTML = TEMPLATE;
@@ -301,8 +301,8 @@
     var m = { l: big ? 58 : 52, r: 16, t: 38, b: big ? 50 : 46 };
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
-      width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: k === 0 ? '0' : '-1',
-      'aria-label': b.name + ': ' + spec.y + ' against ' + spec.x + ' for ' + n + ' model assignments, ' + fset.size + ' on the frontier. Use the arrow keys to step through the numbered frontier.'
+      width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: '-1',
+      'aria-label': b.name + ': ' + spec.y + ' against ' + spec.x + ' for ' + n + ' model assignments, ' + fset.size + ' on the frontier.'
     });
     var t, v;
     var yTicks = ticksFor(mp.y, mp.ih, 30);
@@ -364,7 +364,6 @@
     svg.addEventListener('pointermove', function (ev) { setHover(nearest(ev), p); });
     svg.addEventListener('pointerleave', function () { setHover(-1, p); });
     svg.addEventListener('click', function (ev) { var j = nearest(ev); if (j >= 0) selectConfig(j); });
-    svg.addEventListener('keydown', onKey);
     updateSelMarker(p);
   }
 
@@ -412,22 +411,6 @@
     var x = q.x + 14; if (x + tw > p.w - 4) x = q.x - tw - 14; if (x < 4) x = 4;
     var y = Math.min(Math.max(q.y - th / 2, 4), p.h - th - 4);
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
-  }
-
-  function onKey(ev) {
-    var keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'];
-    if (keys.indexOf(ev.key) < 0 || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-    var row = ev.target.closest('.fi');
-    ev.preventDefault();
-    var ord = ORD(), pos = ord.indexOf(row ? Number(row.dataset.i) : sel), np = pos < 0 ? 0 : pos;
-    if (pos >= 0) {
-      if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') np = Math.min(ord.length - 1, pos + 1);
-      else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') np = Math.max(0, pos - 1);
-    }
-    if (ev.key === 'Home') np = 0;
-    if (ev.key === 'End') np = ord.length - 1;
-    selectConfig(ord[np], true);
-    if (row) ev.currentTarget.querySelector('.fi[aria-current="true"]').focus({preventScroll: true});
   }
 
   /* ---------- selection panel ---------- */
@@ -482,7 +465,6 @@
     var cnt = h('p', 'kicker', ord.length + ' points'); cnt.style.whiteSpace = 'nowrap'; head.appendChild(cnt); box.appendChild(head);
     if (mode === '3d') box.appendChild(h('p', 'fl-sub', 'Not beaten on quality, cost and latency together.'));
     var list = h('div', 'fl-list'); list.setAttribute('role', 'list');
-    list.addEventListener('keydown', onKey);
     var hd = h('div', 'fi-h'); hd.setAttribute('aria-hidden', 'true');
     ['#', 'Quality', 'Cost / 1k', mode === '3d' ? 'Latency' : ''].forEach(function (t) { hd.appendChild(h('span', null, t)); });
     list.appendChild(hd);

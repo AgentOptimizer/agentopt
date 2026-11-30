@@ -76,6 +76,7 @@ def get_current_session_proxy() -> Optional[SessionProxy]:
 
 from .base_models import AgentFn, Dataset, EvalFn, ModelsConfig
 from .routing import RandomRouter, Router
+from .model_selection.base import SharingOptions
 from .model_selection import (
     BaseModelSelector,
     DatapointResult,
@@ -153,6 +154,7 @@ __all__ = [
     "__version__",
     # Core API
     "ModelSelector",
+    "SharingOptions",
     "BaseModelSelector",
     "LLMTracker",
     "CallRecord",

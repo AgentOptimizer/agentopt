@@ -56,6 +56,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
         lambda_cost: float = 0.0,
         lambda_latency: float = 0.0,
         max_search_cost_usd: Optional[float] = None,
+        sharing=None,
     ) -> None:
         _require_botorch()
         super().__init__(
@@ -67,7 +68,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             tracker=tracker,
             lambda_cost=lambda_cost,
             lambda_latency=lambda_latency,
-            max_search_cost_usd=max_search_cost_usd,
+            max_search_cost_usd=max_search_cost_usd, sharing=sharing,
         )
         self.batch_size = max(1, int(batch_size))
         if not 0 < float(sample_fraction) <= 1:

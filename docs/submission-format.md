@@ -45,6 +45,36 @@ Rules that follow from this:
 
 `consent.notice_version` is optional and records which wording the user saw.
 
+### Prepare a local submission from an evaluation
+
+To opt in, pass `sharing=SharingOptions()` when creating a `ModelSelector`.
+Both categories then default to enabled. Set either option to `False` for that run.
+
+```python
+from agentopt import ModelSelector, SharingOptions
+
+selector = ModelSelector(agent=Agent, models=models, dataset=dataset, eval_fn=score,
+                         sharing=SharingOptions(numerical_results=True, questions_and_responses=False))
+result = selector.select_best()
+submission = result.build_submission(name="My benchmark")  # dict, or None if neither category was enabled
+```
+
+The benchmark runner accepts `--submission-output submission.json` alongside its usual arguments.
+Use `--no-share-text` or `--no-share-numerical-results` to disable either category.
+Without a submission path the runner prepares no submission. These controls prepare a local file.
+
+Text capture pairs the input question with the final return value of `agent.run` for each successfully
+evaluated cell. The standard results JSON contains metrics only. For structured inputs or outputs,
+pass field selectors such as `SharingOptions(question_text=lambda x: x["question"], response_text=lambda x: x["answer"])`.
+Only string selections are eligible. The exporter reports incomplete text coverage when text is unavailable.
+Text-only submissions retain benchmark identifiers and coverage counts but omit scores, costs and timing.
+
+With text enabled, a Gittins checkpoint also saves the selected question and answer for each new cell.
+Resuming with text disabled excludes saved text from the submission. Earlier checkpoints and cells
+recorded with text disabled have no answers to recover. Changing settings affects future exports;
+previously saved files keep their original contents. The tracker’s local API response cache has its own setting,
+`LLMTracker(cache=False)`.
+
 ## Structure
 
 ```json

@@ -447,6 +447,39 @@
           "required": [
             "numerical_results"
           ]
+        },
+        "properties": {
+          "run": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "selection_cost_usd"
+                  ]
+                },
+                {
+                  "required": [
+                    "selection_wall_time_seconds"
+                  ]
+                }
+              ]
+            }
+          },
+          "questions_and_responses": {
+            "items": {
+              "properties": {
+                "responses": {
+                  "items": {
+                    "not": {
+                      "required": [
+                        "score"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

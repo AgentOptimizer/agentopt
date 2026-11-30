@@ -12,6 +12,7 @@ import os
 import tempfile
 import time
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Lock
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
@@ -48,9 +49,24 @@ def save_json(path, payload):
             temporary.unlink()
 
 
+@dataclass(frozen=True)
+class SharingOptions:
+    """Opt into a local submission. For structured values, select the public text field."""
+
+    numerical_results: bool = True
+    questions_and_responses: bool = True
+    question_text: Optional[Callable[[Any], str]] = None
+    response_text: Optional[Callable[[Any], str]] = None
+
+    def __post_init__(self):
+        if type(self.numerical_results) is not bool or type(self.questions_and_responses) is not bool:
+            raise TypeError("Sharing choices must be booleans")
+
+
 class DatapointResult(BaseModel):
     """Metrics for a single datapoint evaluation."""
 
+    _shared_text: Optional[Tuple[str, str]] = PrivateAttr(default=None)
     datapoint_index: int
     score: float
     latency_seconds: float
@@ -150,6 +166,43 @@ class SelectionResults(BaseModel):
     selection_cost: Optional[float] = Field(
         default=None, description="Total selection cost in USD.",
     )
+
+    _share_numbers: bool = PrivateAttr(default=False)
+    _share_text: bool = PrivateAttr(default=False)
+
+    def build_submission(self, *, name: str) -> Optional[dict]:
+        """Build the local sharing payload using the choices made before evaluation."""
+        from ..submission_format import build, validate
+
+        if not (self._share_numbers or self._share_text):
+            return None
+        records = None
+        if self._share_text:
+            by_question = {}
+            captured = 0
+            for row in self.results:
+                for dp in row.datapoint_results:
+                    if dp._shared_text is None:
+                        continue
+                    question, response = dp._shared_text
+                    record = by_question.setdefault(dp.datapoint_index, {
+                        "datapoint_index": dp.datapoint_index, "question": question, "responses": [],
+                    })
+                    if record["question"] != question:
+                        raise ValueError(f"Inconsistent shared question text at dataset index {dp.datapoint_index}")
+                    record["responses"].append({"config": row.combo, "response": response})
+                    captured += 1
+            records = [by_question[i] for i in sorted(by_question)]
+            if captured < self.total_evaluations:
+                logger.warning("Captured text for %d of %d completed cells. Check text extractors "
+                               "and whether resumed cells were recorded with text sharing enabled.",
+                               captured, self.total_evaluations)
+        doc = build(self.model_dump(mode="json"), name=name, num_questions=len(self.matrix.question_ids),
+                    share_numbers=self._share_numbers, text_records=records)
+        problems = validate(doc)
+        if problems:
+            raise ValueError("Invalid submission: " + " | ".join(problems))
+        return doc
 
     def __iter__(self):
         return iter(self.results)
@@ -770,6 +823,7 @@ class BaseModelSelector(ABC):
         lambda_cost: float = 0.0,
         lambda_latency: float = 0.0,
         max_search_cost_usd: Optional[float] = None,
+        sharing: Optional[SharingOptions] = None,
     ) -> None:
         """
         Initialize the model selector.
@@ -808,6 +862,10 @@ class BaseModelSelector(ABC):
         if float(lambda_cost) < 0 or float(lambda_latency) < 0:
             raise ValueError("lambda_cost and lambda_latency must be non-negative")
 
+        if sharing is not None and not isinstance(sharing, SharingOptions):
+            raise TypeError("sharing must be SharingOptions or None")
+        self._sharing = sharing or SharingOptions(False, False)
+        self._pending_text = {}
         validate_dataset(dataset)
         self._search_cost_limit = None
         if max_search_cost_usd is not None:
@@ -913,6 +971,23 @@ class BaseModelSelector(ABC):
         agent = self.agent(combo)
         return self._evaluate_agent(agent, evaluation_tasks, label, dp_offset=dp_offset)
 
+    def _sharing_text(self, value, extractor):
+        if not self._sharing.questions_and_responses:
+            return None
+        if extractor is not None:
+            try:
+                value = extractor(value)
+            except Exception:
+                # Extraction cannot change the score or expose the input in an error message.
+                return None
+        return value if isinstance(value, str) else None
+
+    def _capture_response(self, dp_id, question, actual):
+        if question:
+            response = self._sharing_text(actual, self._sharing.response_text)
+            if response is not None:
+                self._pending_text[dp_id] = (question, response)
+
     def _tracking_datapoint(self, label: str, number: int) -> str:
         # A caller may reuse its tracker across selections with the same model and questions.
         prefix = f"{label}::run_{self._selection_record_offset}" if self._selection_record_offset else label
@@ -941,6 +1016,7 @@ class BaseModelSelector(ABC):
                 break
             dp_id = self._tracking_datapoint(label, dp_offset + i)
             try:
+                question = self._sharing_text(input_data, self._sharing.question_text)
                 with self._tracker.track(data_id=dp_id, combo_id=label) as session:
                     start_time = time.monotonic()
                     actual_result = self._invoke_agent(agent, input_data)
@@ -949,6 +1025,7 @@ class BaseModelSelector(ABC):
                     # reflects what a real (uncached) run would cost.
                     cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
                     latency = wall_clock + cached_latency
+                self._capture_response(dp_id, question, actual_result)
                 score = float(self.eval_fn(expected_answer, actual_result))
                 scores.append(score)
                 latencies.append(latency)
@@ -1003,6 +1080,7 @@ class BaseModelSelector(ABC):
                 if stop_before_cell is not None and stop_before_cell():
                     return
                 try:
+                    question = self._sharing_text(input_data, self._sharing.question_text)
                     with self._tracker.track(data_id=dp_id, combo_id=label) as session:
                         start_time = time.monotonic()
                         if is_async:
@@ -1018,6 +1096,7 @@ class BaseModelSelector(ABC):
                         # reflects what a real (uncached) run would cost.
                         cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
                         latency = wall_clock + cached_latency
+                    self._capture_response(dp_id, question, actual_result)
                     score = float(self.eval_fn(expected_answer, actual_result))
                     results[idx] = {"score": score, "latency": latency, "dp_id": dp_id}
                 except Exception as e:
@@ -1298,19 +1377,20 @@ class BaseModelSelector(ABC):
         results: List[DatapointResult] = []
         for j, dp_id in enumerate(datapoint_ids):
             inp_tok, out_tok = dp_tokens.get(dp_id, ({}, {}))
-            results.append(
-                DatapointResult(
-                    datapoint_index=j if datapoint_indices is None else datapoint_indices[j],
-                    score=scores[j],
-                    latency_seconds=latencies[j],
-                    deployment_cost_usd=(
-                        compute_price(inp_tok, out_tok, custom_prices=self._custom_prices)
-                        if inp_tok or out_tok else None
-                    ),
-                    input_tokens=inp_tok,
-                    output_tokens=out_tok,
-                )
+            point = DatapointResult(
+                datapoint_index=j if datapoint_indices is None else datapoint_indices[j],
+                score=scores[j],
+                latency_seconds=latencies[j],
+                deployment_cost_usd=(
+                    compute_price(inp_tok, out_tok, custom_prices=self._custom_prices)
+                    if inp_tok or out_tok else None
+                ),
+                input_tokens=inp_tok,
+                output_tokens=out_tok,
             )
+            if self._sharing.questions_and_responses:
+                point._shared_text = self._pending_text.get(dp_id)
+            results.append(point)
         return results
 
     @staticmethod
@@ -1485,6 +1565,8 @@ class BaseModelSelector(ABC):
         snapshot = result.model_copy(deep=True)
         snapshot.is_final = final
         if final:
+            snapshot._share_numbers = self._sharing.numerical_results
+            snapshot._share_text = self._sharing.questions_and_responses
             # Gittins freezes its inputs when checkpointing. Use the axes that
             # were actually evaluated even if the caller later mutated its data.
             candidates = getattr(self, "_run_combos", None)
@@ -1559,6 +1641,7 @@ class BaseModelSelector(ABC):
                 self._on_update = None
                 self._external_stop_event = None
                 self._stop_requested.clear()
+                self._pending_text.clear()
                 self._selection_lock.release()
 
     @abstractmethod

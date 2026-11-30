@@ -211,6 +211,12 @@ def make_parser():
     parser.add_argument("--max-concurrent", type=int,
                         help="Shared concurrency limit (optional for Gittins; other methods default to 4)")
     parser.add_argument("--output", type=Path, default=Path("results.json"), help="Result JSON path (default results.json)")
+    parser.add_argument("--submission-output", type=Path,
+                        help="Opt in to writing a separate local sharing JSON (nothing is sent)")
+    parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction, default=True,
+                        help="Include scores, costs and latency when creating a submission")
+    parser.add_argument("--share-text", action=argparse.BooleanOptionalAction, default=True,
+                        help="Record questions and actual final answers for the submission and resumable checkpoint")
     parser.add_argument("--checkpoint", type=Path,
                         help="Gittins checkpoint to create or resume (default: output path + .checkpoint.sqlite3)")
     parser.add_argument("--no-checkpoint", action="store_true",
@@ -392,6 +398,10 @@ def validate_output_paths(args):
     output = args.output
     paths = {"dataset": args.dataset, "output": output,
              "partial results": output.with_name(f"{output.stem}.partial{output.suffix or '.json'}")}
+    if args.submission_output is not None:
+        paths["submission output"] = args.submission_output
+        if not args.submission_output.parent.is_dir() or args.submission_output.is_dir():
+            raise ValueError("--submission-output must name a file in an existing directory")
     if args.plot_output is not None:
         if not args.plot_output.suffix:
             args.plot_output = args.plot_output.with_suffix(".png")
@@ -424,7 +434,16 @@ def main(argv=None):
         import openai  # noqa: F401 -- fail before starting the tracker if the SDK is absent
     except ImportError:
         parser.error("This example requires the OpenAI SDK: pip install openai")
-    from agentopt import ModelSelector
+    from agentopt import ModelSelector, SharingOptions
+
+    if args.submission_output is not None:
+        options["sharing"] = SharingOptions(numerical_results=args.share_numerical_results,
+                                            questions_and_responses=args.share_text)
+        print(f"Local sharing choices: numerical results {'on' if args.share_numerical_results else 'off'}; "
+              f"questions and actual agent answers {'on' if args.share_text else 'off'}.", flush=True)
+        if args.share_text:
+            print("Questions and final answers will be recorded for the local submission and in any "
+                  "Gittins checkpoint. Use --no-share-text to turn this off.", flush=True)
 
     if args.method in ("auto", "gittins") and not args.no_checkpoint:
         checkpoint = args.checkpoint or Path(str(args.output) + ".checkpoint.sqlite3")
@@ -464,10 +483,21 @@ def main(argv=None):
         except (RuntimeError, ValueError) as error:
             parser.error(str(error))
     try:
-        return run_selection(selector, max_concurrent=args.max_concurrent, output=args.output,
+        result = run_selection(selector, max_concurrent=args.max_concurrent, output=args.output,
                              failures=failures, plot=plot, warm_start_max_concurrent=args.warm_start_max_concurrent)
     except BenchmarkRunError:
         raise SystemExit(1) from None
+    if args.submission_output is not None:
+        try:
+            submission = result.build_submission(name=args.dataset.stem)
+            if submission is not None:
+                save_json(args.submission_output, submission)
+                print(f"Saved local submission to {args.submission_output}", flush=True)
+            else:
+                print("Both sharing options are off. No submission written.", flush=True)
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Results saved, but the submission could not be written: {error}\n")
+    return result
 
 
 if __name__ == "__main__":

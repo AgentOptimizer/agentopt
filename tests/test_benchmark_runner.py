@@ -403,3 +403,40 @@ def test_sdk_guide_records_each_cell_once_on_reopen(tmp_path, mock_upstream, mon
     resumed = runner.main(args)
     assert resumed.selection_cost == first.selection_cost
     assert resumed.total_evaluations == mock_upstream.request_count == 2
+
+
+@pytest.mark.parametrize("flags,numbers,text", [
+    ([], True, True),
+    (["--no-share-text"], True, False),
+    (["--no-share-numerical-results"], False, True),
+    (["--no-share-text", "--no-share-numerical-results"], False, False),
+])
+def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, flags, numbers, text):
+    tracker = RecordingTracker()
+    source, output, share = [tmp_path / name for name in ("qa.jsonl", "results.json", "share.json")]
+    source.write_text('{"input":"input marker","expected":"reference marker"}\n')
+    factory = agentopt.ModelSelector
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace())
+    monkeypatch.setattr(agentopt, "ModelSelector", lambda **kw: factory(**kw, tracker=tracker,
+                        model_prices={"local": {"input_price": 1, "output_price": 0}}))
+
+    class LocalAgent:
+        def __init__(self, models):
+            self.model = models["answer"]
+
+        def run(self, item):
+            tracker.record(self.model, 5)
+            return "answer marker"
+
+    monkeypatch.setattr(runner, "AnswerAgent", LocalAgent)
+    runner.main(["--dataset", str(source), "--output", str(output), "--models", "local",
+                 "--submission-output", str(share), "--no-checkpoint", *flags])
+    assert "input marker" not in output.read_text() and "answer marker" not in output.read_text()
+    assert share.exists() == (numbers or text)
+    if share.exists():
+        payload = share.read_text(encoding="utf-8")
+        doc = json.loads(payload)
+        assert doc["consent"] == {"numerical_results": numbers, "questions_and_responses": text}
+        assert ("numerical_results" in doc) == numbers
+        assert ("input marker" in payload) == ("answer marker" in payload) == text
+        assert "reference marker" not in payload

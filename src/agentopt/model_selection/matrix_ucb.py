@@ -237,6 +237,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
         lambda_cost: float = 0.0,
         lambda_latency: float = 0.0,
         max_search_cost_usd: Optional[float] = None,
+        sharing=None,
     ) -> None:
         super().__init__(
             agent=agent,
@@ -247,7 +248,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
             tracker=tracker,
             lambda_cost=lambda_cost,
             lambda_latency=lambda_latency,
-            max_search_cost_usd=max_search_cost_usd,
+            max_search_cost_usd=max_search_cost_usd, sharing=sharing,
         )
         self.a = float(a)
         self.observation_budget_fraction = _resolve_observation_budget_fraction(

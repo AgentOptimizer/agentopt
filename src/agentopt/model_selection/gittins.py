@@ -213,7 +213,7 @@ class GittinsModelSelector(BaseModelSelector):
                  effective_cost_bin_anchor=1e-4, grid_size=129, stop_tolerance=1e-9,
                  seed=42, model_prices=None, tracker=None,
                  lambda_cost=0.0, lambda_latency=0.0,
-                 checkpoint_path=AUTO_CHECKPOINT, checkpoint_id=None):
+                 checkpoint_path=AUTO_CHECKPOINT, checkpoint_id=None, sharing=None):
         try:
             import scipy  # noqa: F401
         except ImportError as error:
@@ -341,7 +341,7 @@ class GittinsModelSelector(BaseModelSelector):
             self._checkpoint_settings_identity = fingerprint(settings)
         self._inferred_workflow = inferred_workflow
         super().__init__(agent=agent, models=models, eval_fn=eval_fn, dataset=dataset,
-                         model_prices=model_prices, tracker=tracker,
+                         model_prices=model_prices, tracker=tracker, sharing=sharing,
                          lambda_cost=lambda_cost, lambda_latency=lambda_latency)
         if checkpoint_path is not None:
             self._frozen_checkpoint_settings = deepcopy({key: getattr(self, key)
@@ -519,6 +519,9 @@ class GittinsModelSelector(BaseModelSelector):
 
     def _restored_cell(self, item):
         dp = DatapointResult.model_validate(item["datapoint"])
+        if self._sharing.questions_and_responses and "shared_text" in item:
+            question, response = item["shared_text"]
+            dp._shared_text = (question, response)
         dp.deployment_cost_usd = item["cost"]
         return dp, item["cost"], item["charge"]
 
@@ -579,7 +582,10 @@ class GittinsModelSelector(BaseModelSelector):
     @staticmethod
     def _cell_data(observation):
         dp, cost, charge = observation
-        return {"datapoint": dp.model_dump(mode="json"), "cost": cost, "charge": charge}
+        cell = {"datapoint": dp.model_dump(mode="json"), "cost": cost, "charge": charge}
+        if dp._shared_text is not None:
+            cell["shared_text"] = dp._shared_text
+        return cell
 
     def _record_cell(self, arm, observation, position):
         dp, cost, charge = observation

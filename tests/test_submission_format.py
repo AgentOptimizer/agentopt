@@ -147,3 +147,16 @@ def test_cli_roundtrip(tmp_path, capsys):
     broken["consent"]["numerical_results"] = False
     out.write_text(json.dumps(broken))
     assert vs.main(["validate", str(out)]) == 1
+
+
+def test_text_only_omits_metrics_and_validators_reject_leaked_metrics():
+    jsonschema = pytest.importorskip("jsonschema")
+    validator = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas" / "submission.schema.json").read_text()))
+    doc = vs.build(RESULTS, name="QA", num_questions=3, share_numbers=False,
+                   text_records=FULL["questions_and_responses"])
+    assert vs.validate(doc) == [] and validator.is_valid(doc)
+    for field in ["selection_cost_usd", "selection_wall_time_seconds", "score"]:
+        invalid = copy.deepcopy(doc)
+        target = invalid["questions_and_responses"][0]["responses"][0] if field == "score" else invalid["run"]
+        target[field] = 0
+        assert vs.validate(invalid) and not validator.is_valid(invalid)

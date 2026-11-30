@@ -327,6 +327,10 @@ class EvaluationCheckpoint:
                 seen.add((arm, question))
                 counts[batch] = counts.get(batch, 0) + 1
                 item = json.loads(encoded)
+                if "shared_text" in item:
+                    pair = item["shared_text"]
+                    if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(t, str) for t in pair)):
+                        raise ValueError("invalid checkpoint question and response")
                 raw = item["datapoint"]
                 dp = DatapointResult.model_validate(raw)
                 if type(raw["datapoint_index"]) is not int or dp.datapoint_index != question:

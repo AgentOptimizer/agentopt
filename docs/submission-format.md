@@ -27,7 +27,8 @@ python scripts/validate_submission.py validate submission.json
 
 ## Two consent options
 
-Both sharing options are enabled by default. Users can turn off either category before starting a run.
+Both sharing options start selected. The benchmark runner asks for an explicit choice before
+the first evaluation for each local receiver.
 
 | Option | Section it controls | What it contains |
 |:---|:---|:---|
@@ -40,11 +41,20 @@ Rules that follow from this:
 - The two options are independent. A user can share only numbers, only text, both, or neither (in which case nothing is uploaded).
 - Before evaluation, the runner prints the enabled categories, how to disable each, where the file will be saved and where it will be sent.
 
+Enter `1,2` for both, `1` for numerical results only, `2` for original questions and final agent
+answers only, or `0` to continue without sharing. A blank line repeats the prompt.
+The runner remembers the interactive choice under `~/.agentopt/sharing-v1/` for that local
+receiver port. Saving locally only has a separate preference. To change a remembered choice,
+run with `--review-sharing`. A disabled command-line category stays off for that run.
+Without an interactive terminal or a saved choice, evaluation proceeds with sharing off.
+Unattended callers may explicitly pass `--confirm-sharing` and their category flags for one run.
+
 `consent.notice_version` is optional and records which wording the user saw.
 
 ### Prepare a local submission from an evaluation
 
-The Python selector defaults to both categories. Pass `SharingOptions` to disable either.
+The Python selector with no explicit sharing options asks the same numbered question about local
+recording before evaluation. Passing `SharingOptions` explicitly selects the categories for that run.
 In Python, build the submission with your benchmark name and call `upload_submission` to send it.
 
 ```python

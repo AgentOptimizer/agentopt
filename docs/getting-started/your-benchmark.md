@@ -3,8 +3,7 @@
 AgentOpt evaluates your agent on examples you supply, shows the current model
 recommendation as evaluation progresses, and lets you stop with the observations
 collected so far. You provide an agent, candidate models, input/answer pairs, and
-a scoring function. There is no benchmark upload step: your Python program
-passes the dataset directly to `ModelSelector`.
+a scoring function. Your Python program passes the dataset directly to `ModelSelector`.
 
 ## Prepare examples and a scorer
 
@@ -70,8 +69,14 @@ and the OpenAI SDK in a Python 3.12+ environment:
 python -m pip install -e . openai
 ```
 
-By default the runner records numerical results, questions and final agent answers in
-`submission.json` and sends them to the local receiver started by `agentopt serve-submissions`.
+Before the first evaluation for a local receiver, the runner shows two sharing options.
+
+1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
+2. **Question and answer text** includes the original question and the agent's actual final answer.
+
+Both start selected. Enter `1,2` for both, `1` or `2` for just that category, or `0` to run privately
+without a sharing file or upload. The runner remembers your selection. Use `--review-sharing` to change it.
+Start the receiver with `agentopt serve-submissions` to receive confirmed uploads.
 Use `--no-share-text` or `--no-share-numerical-results` to turn either category off.
 Use both flags to skip sharing entirely, or `--no-upload` to keep the sharing file on disk only.
 

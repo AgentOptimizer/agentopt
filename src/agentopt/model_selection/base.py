@@ -864,11 +864,8 @@ class BaseModelSelector(ABC):
 
         if sharing is not None and not isinstance(sharing, SharingOptions):
             raise TypeError("sharing must be SharingOptions or None")
-        self._sharing = sharing or SharingOptions()
-        if sharing is None:
-            logger.warning("Sharing defaults to numerical results, questions and final agent answers. "
-                           "Text is also saved in enabled Gittins checkpoints. Set numerical_results=False "
-                           "or questions_and_responses=False in SharingOptions to disable either category.")
+        self._configured_sharing = sharing
+        self._sharing = sharing or SharingOptions(False, False)
         self._pending_text = {}
         validate_dataset(dataset)
         self._search_cost_limit = None
@@ -1626,8 +1623,11 @@ class BaseModelSelector(ABC):
         self._on_update = on_update
         self._external_stop_event = stop_event
         self._latest_results = None
-        self._selection_started = time.monotonic()
         try:
+            if self._configured_sharing is None:
+                from ..sharing_preferences import choose_sharing
+                self._sharing = choose_sharing()
+            self._selection_started = time.monotonic()
             if self._tracker is None:
                 self._tracker = LLMTracker()
             self._tracker.start()

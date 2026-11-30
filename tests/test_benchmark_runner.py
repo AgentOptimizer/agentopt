@@ -429,15 +429,17 @@ def submission_receiver(tmp_path):
     loop.close()
 
 
-@pytest.mark.parametrize("flags,numbers,text,delivery", [
-    ([], True, True, "stored"),
-    (["--no-share-text"], True, False, "stored"),
-    (["--no-share-numerical-results"], False, True, "stored"),
-    (["--no-share-text", "--no-share-numerical-results"], False, False, "off"),
-    (["--no-upload", "--submission-output", "custom.json"], True, True, "off"),
-    ([], True, True, "offline"),
+@pytest.mark.parametrize("answer,flags,numbers,text,delivery", [
+    ("1,2", [], True, True, "stored"),
+    ("1", [], True, False, "stored"),
+    ("2", [], False, True, "stored"),
+    ("0", [], False, False, "off"),
+    (None, [], False, False, "off"),
+    (None, ["--confirm-sharing", "--no-share-text"], True, False, "stored"),
+    ("1,2", ["--no-upload", "--submission-output", "custom.json"], True, True, "off"),
+    ("1,2", [], True, True, "offline"),
 ])
-def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys, flags, numbers, text,
+def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys, answer, flags, numbers, text,
                                                   delivery, submission_receiver, request):
     db, port = submission_receiver
     monkeypatch.chdir(tmp_path)
@@ -450,6 +452,22 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
     elif delivery == "off":
         monkeypatch.setattr(runner, "upload_submission", lambda *a, **kw: pytest.fail("Unexpected upload"))
     tracker = RecordingTracker()
+    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: answer is not None)
+    replies = iter([answer])
+
+    def confirm(prompt):
+        displayed = capsys.readouterr().out
+        assert "1. Numerical evaluation results [on]" in displayed
+        assert "2. Question and answer text [on]" in displayed
+        assert "actual final answer" in displayed and "original question" in displayed
+        if "--no-upload" not in flags:
+            assert f"127.0.0.1:{port}" in displayed
+        assert "0 = neither" in prompt and "1,2 = both" in prompt
+        assert not tracker.started and not tracker.records
+        return next(replies)
+
+    monkeypatch.setattr("builtins.input", confirm)
     source, output = tmp_path / "qa.jsonl", tmp_path / "results.json"
     share = tmp_path / ("custom.json" if "--submission-output" in flags else "submission.json")
     source.write_text('{"input":"input marker","expected":"reference marker"}\n')
@@ -467,10 +485,11 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
             return "answer marker"
 
     monkeypatch.setattr(runner, "AnswerAgent", LocalAgent)
-    runner.main(["--dataset", str(source), "--output", str(output), "--models", "local",
-                 "--submission-port", str(port), "--no-checkpoint", *flags])
+    args = ["--dataset", str(source), "--output", str(output), "--models", "local",
+            "--submission-port", str(port), "--no-checkpoint", *flags]
+    runner.main(args)
     displayed = capsys.readouterr()
-    assert displayed.out.index("Sharing:") < displayed.out.index("Each evaluation runs")
+    assert "Each evaluation runs" in displayed.out
     assert ("Upload unconfirmed" in displayed.err) == (delivery == "offline")
     with closing(sqlite3.connect(db)) as conn:
         rows = conn.execute("SELECT result_json FROM submissions").fetchall()
@@ -491,3 +510,11 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
             if texts:
                 stored["questions_and_responses"] = json.loads(texts[0][0])
             assert stored == doc
+    if delivery == "stored" or answer == "0":
+        monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked again for an unchanged choice"))
+        runner.main(args)
+        with closing(sqlite3.connect(db)) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM submissions").fetchone()[0] == 2 * int(numbers or text)
+            assert conn.execute("SELECT COUNT(*) FROM submission_text").fetchone()[0] == 2 * int(text)
+        if numbers or text:
+            assert json.loads(share.read_text())["consent"] == doc["consent"]

@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import Event, Lock
 
 from agentopt.model_selection.base import save_json
+from agentopt.sharing_preferences import choose_sharing
 from agentopt.submission_client import DEFAULT_PORT, SubmissionUploadError, upload_submission
 
 
@@ -216,9 +217,13 @@ def make_parser():
                         help="Sharing file path (default: submission.json beside --output)")
     parser.add_argument("--no-upload", action="store_true", help="Save the sharing file locally without sending it")
     parser.add_argument("--submission-port", type=int, default=DEFAULT_PORT, help="Local submission receiver port")
-    parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction, default=True,
+    consent = parser.add_mutually_exclusive_group()
+    consent.add_argument("--review-sharing", action="store_true", help="Choose new sharing preferences")
+    consent.add_argument("--confirm-sharing", action="store_true",
+                         help="Explicitly confirm the selected categories for this run, including unattended runs")
+    parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
                         help="Share scores, costs and latency (default: on)")
-    parser.add_argument("--share-text", action=argparse.BooleanOptionalAction, default=True,
+    parser.add_argument("--share-text", action=argparse.BooleanOptionalAction,
                         help="Record and share questions and actual final answers, also saving them in enabled "
                              "Gittins checkpoints (default: on)")
     parser.add_argument("--checkpoint", type=Path,
@@ -423,45 +428,45 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1 <= args.submission_port <= 65535:
         parser.error("--submission-port must be between 1 and 65535")
-    sharing_enabled = args.share_numerical_results or args.share_text
-    if sharing_enabled:
-        args.submission_output = args.submission_output or args.output.with_name("submission.json")
-    else:
-        args.submission_output = None
     if args.live_plot is None and args.objective_mode == "multi" and args.method in ("auto", "gittins"):
         from agentopt.visualization.live_pareto import local_desktop_available
         args.live_plot = local_desktop_available(cli=True)
     try:
         options = selector_options(args)
-        validate_output_paths(args)
         dataset = load_dataset(args.dataset)
         if not args.output.parent.is_dir() or args.output.is_dir():
             raise ValueError("--output must name a file in an existing directory")
-        if args.plot_output is not None and (
-            not args.plot_output.parent.is_dir() or args.plot_output.is_dir()
-        ):
-            raise ValueError("--plot-output must name a file in an existing directory")
     except (ValueError, OSError) as error:
         parser.error(str(error))
     try:
         import openai  # noqa: F401 -- fail before starting the tracker if the SDK is absent
     except ImportError:
         parser.error("This example requires the OpenAI SDK: pip install openai")
-    from agentopt import ModelSelector, SharingOptions
+    from agentopt import ModelSelector
 
-    options["sharing"] = SharingOptions(numerical_results=args.share_numerical_results,
-                                        questions_and_responses=args.share_text)
-    print(f"Sharing: numerical results {'on' if args.share_numerical_results else 'off'} (--no-share-numerical-results); "
-          f"questions and final answers {'on' if args.share_text else 'off'} (--no-share-text).", flush=True)
-    if args.share_text:
-        print("Questions and final answers will be recorded in the sharing file and any Gittins checkpoint.", flush=True)
+    print("Use --review-sharing to change saved choices, --no-share-numerical-results to disable 1, "
+          "or --no-share-text to disable 2.", flush=True)
+    sharing = choose_sharing(port=None if args.no_upload else args.submission_port,
+                             numbers=args.share_numerical_results, text=args.share_text,
+                             review=args.review_sharing, confirmed=args.confirm_sharing)
+    options["sharing"] = sharing
+    sharing_enabled = sharing.numerical_results or sharing.questions_and_responses
     if sharing_enabled:
-        print(f"Sharing file: {args.submission_output}", flush=True)
-        if not args.no_upload:
-            print(f"After evaluation, this run will send the selected data to the local receiver at "
-                  f"127.0.0.1:{args.submission_port}. Use --no-upload to save locally only.", flush=True)
+        args.submission_output = args.submission_output or args.output.with_name("submission.json")
+        print(f"This run: 1. numerical results {'on' if sharing.numerical_results else 'off'}, "
+              f"2. question and answer text {'on' if sharing.questions_and_responses else 'off'}. "
+              f"Sharing file: {args.submission_output}", flush=True)
     else:
+        args.submission_output = None
         print("Both sharing options are off. This run will skip the sharing file and upload.", flush=True)
+    try:
+        validate_output_paths(args)
+        if args.plot_output is not None and (
+            not args.plot_output.parent.is_dir() or args.plot_output.is_dir()
+        ):
+            raise ValueError("--plot-output must name a file in an existing directory")
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
 
     if args.method in ("auto", "gittins") and not args.no_checkpoint:
         checkpoint = args.checkpoint or Path(str(args.output) + ".checkpoint.sqlite3")

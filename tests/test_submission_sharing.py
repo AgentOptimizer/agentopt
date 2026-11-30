@@ -97,7 +97,11 @@ def test_resume_respects_choices_for_old_and_new_cells(tmp_path, initial, resume
         assert "questions_and_responses" not in doc
 
 
-def test_default_sharing_and_structured_field_selection():
+def test_default_sharing_and_structured_field_selection(monkeypatch, tmp_path):
+    import sys
+    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "1,2")
     for options in [None, SharingOptions(question_text=lambda x: x["question"], response_text=lambda x: x["answer"])]:
         selector, _ = local_selector(options, structured=options is not None)
         result = selector.select_best()

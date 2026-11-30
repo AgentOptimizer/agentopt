@@ -161,3 +161,41 @@ def test_run_links_and_nearby_point_selection():
             assert page.locator("#plot svg.chart").first.is_visible()
         finally:
             browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    origin = "http://explorer.test"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page(viewport={"width": 1450, "height": 1000})
+            page.route(origin + "/page", lambda r: r.fulfill(content_type="text/html",
+                       body='<meta charset="utf-8"><link rel="stylesheet" href="/style.css"><main style="position:relative; padding-top:400px"><div id="fr-app" data-src="/data"></div></main><script src="/app.js"></script>'))
+            page.route(origin + "/style.css", lambda r: r.fulfill(content_type="text/css", path=docs / "stylesheets/frontiers.css"))
+            page.route(origin + "/app.js", lambda r: r.fulfill(content_type="application/javascript", path=docs / "javascripts/frontiers.js"))
+            page.route(origin + "/data", lambda r: r.fulfill(content_type="application/json", path=docs / "assets/frontiers/data.json"))
+            page.goto(origin + "/page#hotpotqa")
+            chart = page.locator("#plot svg.chart").first
+            chart.scroll_into_view_if_needed()
+            scrolls = []
+            page_y = page.evaluate("window.scrollY")
+            for rank in (3, 14, 2):
+                marker = chart.locator(".fp").nth(rank - 1)
+                marker.click(force=True)
+                row = page.locator(".fi[aria-current=true]")
+                assert row.locator(".n").inner_text() == f"#{rank}"
+                visible, scroll = row.evaluate("""el => {
+                    const list = el.parentElement, row = el.getBoundingClientRect();
+                    const top = list.querySelector('.fi-h').getBoundingClientRect().bottom;
+                    const bottom = list.getBoundingClientRect().top + list.clientTop + list.clientHeight;
+                    return [row.top >= top - 1 && row.bottom <= bottom + 1, list.scrollTop];
+                }""")
+                assert visible and page.evaluate("window.scrollY") == page_y
+                scrolls.append(scroll)
+            assert scrolls[0] < scrolls[1] and scrolls[2] < scrolls[1]
+        finally:
+            browser.close()

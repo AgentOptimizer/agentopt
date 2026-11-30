@@ -478,9 +478,11 @@
       var on = Number(el.dataset.i) === sel;
       if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
       if (on) {
-        var l = el.parentElement, top = el.offsetTop, bot = top + el.offsetHeight;
-        if (top < l.scrollTop + 40) l.scrollTop = Math.max(0, top - 40);
-        else if (bot > l.scrollTop + l.clientHeight) l.scrollTop = bot - l.clientHeight;
+        var list = el.parentElement, row = el.getBoundingClientRect();
+        var top = list.querySelector('.fi-h').getBoundingClientRect().bottom;
+        var bottom = list.getBoundingClientRect().top + list.clientTop + list.clientHeight;
+        if (row.top < top || row.height > bottom - top) list.scrollTop += row.top - top;
+        else if (row.bottom > bottom) list.scrollTop += row.bottom - bottom;
       }
     });
   }

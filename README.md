@@ -140,7 +140,7 @@ else:
 
 For one recommendation based on your scoring objective, use `objective_mode="single"` and `results.get_best_combo()`. Single-objective mode is the API default. See the [step-by-step tutorial](docs/getting-started/quickstart.md) for the agent, dataset, and scorer contracts.
 
-For quality-ranked configurations and selector comparisons, see the [single-objective benchmark results](docs/benchmark-results/index.md#single-objective-evaluation-scope).
+For quality-ranked configurations and selector comparisons, see the [single-objective benchmark results](docs/benchmark-results/single-objective.md#single-objective-evaluation-scope).
 
 ### Watch and resume your search
 
@@ -171,6 +171,7 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 
 | Topic | Reference |
 |---|---|
+| Recorded quality–cost frontiers and multi-objective evaluation scope | [Pareto Explorer](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) and [Multi-objective Recommendation](docs/benchmark-results/multi-objective.md) |
 | Data, scoring, live recommendations, stopping, and continuation | [Run Your Benchmark](docs/getting-started/your-benchmark.md) |
 | Algorithms, objective modes, and evaluation strategy | [Selection Algorithms](docs/concepts/algorithms.md) |
 | Budgets, concurrency, custom pricing, and algorithm parameters | [Selectors](docs/api/selectors.md) and [Parallel Evaluation](docs/concepts/parallelism.md) |

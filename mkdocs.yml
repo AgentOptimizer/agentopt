@@ -45,6 +45,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Pareto Explorer: benchmark-results/frontiers.md
   - Demo: demo.md
   - Getting Started:
     - Installation: getting-started/installation.md
@@ -63,7 +64,8 @@ nav:
     - LlamaIndex: examples/llamaindex.md
   - Benchmark Results:
       - benchmark-results/index.md
-      - Pareto Frontiers: benchmark-results/frontiers.md
+      - Multi-objective: benchmark-results/multi-objective.md
+      - Single-objective: benchmark-results/single-objective.md
   - API Reference:
     - Selectors: api/selectors.md
     - Results: api/results.md

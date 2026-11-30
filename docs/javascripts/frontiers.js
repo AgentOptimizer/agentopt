@@ -1,4 +1,4 @@
-/* Pareto frontier explorer for the Benchmark Results section.
+/* Pareto frontier explorer.
    Mounts into <div id="fr-app" data-src="..."> and works with Material's instant navigation.
    Data comes from one JSON file (docs/assets/frontiers/data.json); to read from an API later,
    change only the fetch() call in mount(). Each config row is

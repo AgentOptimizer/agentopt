@@ -299,6 +299,7 @@
 /* CTA buttons */
 .md-typeset .ao-ctas {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   justify-content: center;
   animation: aoFadeUp 0.9s 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;

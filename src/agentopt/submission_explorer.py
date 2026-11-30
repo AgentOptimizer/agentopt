@@ -87,8 +87,10 @@ def mount_explorer(app, site_dir, database):
             runs = await asyncio.to_thread(read_explorer_runs, database)
         except sqlite3.OperationalError:
             logging.getLogger(__name__).exception("Could not load submitted runs for the local preview")
-            runs = []
-        return web.json_response({"benchmarks": paper + runs}, headers={"Cache-Control": "no-store"})
+            payload = {"benchmarks": paper, "submitted_runs_unavailable": True}
+        else:
+            payload = {"benchmarks": paper + runs}
+        return web.json_response(payload, headers={"Cache-Control": "no-store"})
 
     async def page(request):
         raise web.HTTPFound(location=request.path + "index.html")

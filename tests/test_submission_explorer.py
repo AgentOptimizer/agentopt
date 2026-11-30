@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = "/assets/frontiers/data.json"
 
 
-def test_paper_and_complete_submitted_runs_on_refresh(tmp_path):
+def test_paper_and_complete_submitted_runs_on_refresh(tmp_path, monkeypatch):
     site = tmp_path / "site"
     data = site / DATA.lstrip("/")
     data.parent.mkdir(parents=True)
@@ -68,6 +68,13 @@ def test_paper_and_complete_submitted_runs_on_refresh(tmp_path):
             assert (await client.post("/v1/submissions", json=second)).status == 201
             runs = (await benchmarks())[len(paper):]
             assert {r["submission_id"] for r in runs} == {full["submission_id"], second["submission_id"]}
+
+            import sqlite3
+            def unavailable(database):
+                raise sqlite3.OperationalError("database unavailable")
+            monkeypatch.setattr("agentopt.submission_explorer.read_explorer_runs", unavailable)
+            response = await client.get(DATA)
+            assert await response.json() == {"benchmarks": paper, "submitted_runs_unavailable": True}
 
     asyncio.run(check())
 

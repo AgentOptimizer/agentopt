@@ -14,6 +14,15 @@
   function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function sv(tag, attrs) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); return n; }
 
+  var status = h('p', 'hint');
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+  root.prepend(status);
+  function showStatus(message) {
+    status.textContent = message || '';
+    status.hidden = !message;
+  }
+
   /* Each config row is [id, model index per role, quality, cost per 1k queries, latency (seconds, HotpotQA and MathQA only)]. */
   var KEYS = { quality: { i: 2, log: false }, cost: { i: 3, log: true }, latency: { i: 4, log: true } };
   var SPECS = {
@@ -218,8 +227,8 @@
     function nearest(ev) {
       var r = svg.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top, best = -1, bd = 28 * 28;
       for (var j = 0; j < P.length; j++) {
-        var dx = P[j].x - px, dy = P[j].y - py, dd = dx * dx + dy * dy - (fset.has(j) ? 36 : 0);
-        if (dd < bd) { bd = dd; best = j; }
+        var dx = P[j].x - px, dy = P[j].y - py, dd = dx * dx + dy * dy;
+        if (dd < bd || (dd === bd && best >= 0 && fset.has(j) && !fset.has(best))) { bd = dd; best = j; }
       }
       return best;
     }
@@ -368,6 +377,8 @@
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.sort === order)); });
   }
   function chooseBenchmark(i, m, fromHash) {
+    $('.stage').hidden = false;
+    showStatus(D.submitted_runs_unavailable ? 'Submitted runs could not be loaded. Reload to retry.' : '');
     bi = i; var b = B();
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
     if (order === 'latency' && !(mode === '3d')) order = 'cost';
@@ -398,12 +409,27 @@
     return { i: k, m: m };
   }
 
+  function selectFromHash(initial) {
+    var q = parseHash();
+    if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
+      $('.stage').hidden = true;
+      root.querySelectorAll('#rail .card').forEach(function (card) { card.setAttribute('aria-pressed', 'false'); });
+      showStatus(D.submitted_runs_unavailable
+        ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
+        : 'This submitted run is unavailable in this Explorer. Choose a benchmark.');
+      return;
+    }
+    if (initial === true || $('.stage').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
+      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', true);
+    }
+  }
+
   fetch(root.dataset.src).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (data) {
     if (dead) return;
     D = data; drawRail();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
-    var ph = parseHash(); chooseBenchmark(ph.i >= 0 ? ph.i : 0, ph.i >= 0 ? ph.m : '2d', true);
+    selectFromHash(true);
     var raf = 0;
     ro = new ResizeObserver(function () {
       cancelAnimationFrame(raf);
@@ -413,9 +439,7 @@
       });
     });
     ro.observe($('#plot'));
-    onHash = function () {
-      var q = parseHash(); if (q.i >= 0 && (q.i !== bi || q.m !== mode)) chooseBenchmark(q.i, q.m, true);
-    };
+    onHash = selectFromHash;
     window.addEventListener('hashchange', onHash);
   }).catch(function () {
     $('#bname').textContent = 'Could not load the data';

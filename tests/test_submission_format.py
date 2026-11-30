@@ -27,6 +27,52 @@ def test_examples_are_valid():
     assert vs.validate(NUMBERS_ONLY) == []
 
 
+@pytest.mark.parametrize("mode,observed", [("full", 20_000), ("adaptive", 5_488)])
+def test_hotpotqa_matrix_roundtrip(mode, observed):
+    source = json.loads((ROOT / "examples" / "selection" / f"hotpotqa-upload-{mode}.json").read_text())
+    doc = json.loads(json.dumps(vs.build_replay(source), allow_nan=False))
+    assert vs.validate(doc) == []
+    matrix = doc["matrix"]
+    assert matrix["configurations"] == source["benchmark"]["configuration_axis"]
+    assert matrix["question_ids"] == source["benchmark"]["question_axis"]
+    assert matrix["latency_metric"] == "cumulative_llm_server_seconds"
+    assert doc["run"]["evaluated_cells"] == observed
+    ids = {tuple(sorted(c["roles"].items())): c["id"] for c in matrix["configurations"]}
+    restored = {}
+    for row in doc["numerical_results"]:
+        config = ids[tuple(sorted(row["config"].items()))]
+        for point in row["datapoints"]:
+            key = config, matrix["question_ids"][point["index"]]
+            assert key not in restored
+            restored[key] = (point["score"], point["latency_seconds"], point["deployment_cost_usd"],
+                             point["total_input_tokens"], point["total_output_tokens"])
+    expected = {(c["configuration_id"], c["question_id"]):
+                (c["score"], c["latency_seconds"], c["deployment_cost_usd"], c["input_tokens"], c["output_tokens"])
+                for c in source["observations"]}
+    assert len(restored) == observed
+    assert restored == expected
+
+
+def test_unobserved_row_and_unknown_cost():
+    results = copy.deepcopy(RESULTS)
+    configs = [vs._combo_from_label(row["model_name"]) for row in results["results"]]
+    results["matrix"] = {
+        "configurations": [{"id": str(i), "roles": c} for i, c in enumerate(configs)],
+        "question_ids": ["q-b", "q-a", "q-c"], "latency_metric": "agent_runtime_with_cache_adjustment_seconds",
+    }
+    results["results"].pop()
+    results["total_evaluations"] = 9
+    doc = vs.build(results, name="QA", num_questions=3)
+    assert vs.validate(doc) == []
+    assert doc["run"]["results_kind"] == "estimate"
+    assert doc["run"]["total_configurations"] == 4
+    assert doc["numerical_results"][0]["datapoints"][0]["deployment_cost_usd"] is None
+    assert len(doc["matrix"]["configurations"]) == 4
+    assert len(doc["numerical_results"]) == 3
+    doc["matrix"]["question_ids"][1] = "q-b"
+    assert "distinct ID" in problems(doc)
+
+
 def test_examples_match_the_json_schema():
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.loads((ROOT / "schemas" / "submission.schema.json").read_text())

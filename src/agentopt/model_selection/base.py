@@ -123,10 +123,24 @@ class ModelResult(BaseModel):
         )
 
 
+class MatrixConfiguration(BaseModel):
+    id: str
+    roles: Dict[str, str]
+
+
+class EvaluationMatrix(BaseModel):
+    """Complete axes for indexing observed cells, including untested combinations."""
+
+    configurations: List[MatrixConfiguration]
+    question_ids: List[str]
+    latency_metric: str
+
+
 class SelectionResults(BaseModel):
     """Results from model selection."""
 
     results: List[ModelResult] = Field(default_factory=list)
+    matrix: Optional[EvaluationMatrix] = None
     is_final: bool = False
     stop_reason: Optional[str] = None
     stop_recommended: bool = False
@@ -1470,6 +1484,22 @@ class BaseModelSelector(ABC):
     def _publish_update(self, result: SelectionResults, *, final: bool = False) -> SelectionResults:
         snapshot = result.model_copy(deep=True)
         snapshot.is_final = final
+        if final:
+            # Gittins freezes its inputs when checkpointing. Use the axes that
+            # were actually evaluated even if the caller later mutated its data.
+            candidates = getattr(self, "_run_combos", None)
+            dataset = getattr(self, "_run_dataset", self.dataset)
+            snapshot.matrix = EvaluationMatrix(
+                configurations=[
+                    MatrixConfiguration(
+                        id=f"cfg-{i}",
+                        roles={role: self._candidate_label(candidate) for role, candidate in combo.items()},
+                    )
+                    for i, combo in enumerate(candidates if candidates is not None else self._generate_combos(), 1)
+                ],
+                question_ids=[str(i) for i in range(len(dataset))],
+                latency_metric="agent_runtime_with_cache_adjustment_seconds",
+            )
         if not snapshot.stop_reason:
             snapshot.stop_reason = "completed" if final else "running"
         if final and self._should_stop():

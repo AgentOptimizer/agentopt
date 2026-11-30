@@ -23,6 +23,11 @@ import uuid
 from pathlib import Path
 
 SCHEMA_VERSION = "1.0"
+MATRIX_VERSION = "1.1"
+LATENCY_METRICS = (
+    "agent_runtime_with_cache_adjustment_seconds",
+    "cumulative_llm_server_seconds",
+)
 MAX_CONFIGS = 10_000
 MAX_QUESTIONS = 100_000
 MAX_ROLES = 20
@@ -109,7 +114,7 @@ def _config(obj, path, roles, errors):
     return json.dumps(obj, sort_keys=True)
 
 
-def _datapoints(points, path, num_questions, errors):
+def _datapoints(points, path, num_questions, errors, matrix_mode=False):
     seen = set()
     scores = []
     if not isinstance(points, list):
@@ -119,8 +124,17 @@ def _datapoints(points, path, num_questions, errors):
         errors.add(path, f"has {len(points)} entries but benchmark.num_questions is {num_questions}")
     for i, point in enumerate(points):
         p = f"{path}[{i}]"
-        if not _keys(point, p, ["index", "score", "latency_seconds"], ["input_tokens", "output_tokens"], errors):
+        required = ["index", "score", "latency_seconds"]
+        if matrix_mode:
+            required.append("deployment_cost_usd")
+        optional = ["input_tokens", "output_tokens"]
+        if matrix_mode:
+            optional += ["total_input_tokens", "total_output_tokens"]
+        if not _keys(point, p, required, optional, errors):
             continue
+        cost = point.get("deployment_cost_usd")
+        if cost is not None and (not _num(cost) or cost < 0):
+            errors.add(p, "deployment_cost_usd must be null or a finite number >= 0")
         idx = point.get("index")
         if not _int(idx) or not 0 <= idx < num_questions:
             errors.add(p, "index must be an integer from 0 to num_questions - 1")
@@ -138,6 +152,13 @@ def _datapoints(points, path, num_questions, errors):
         for key in ("input_tokens", "output_tokens"):
             if key in point:
                 _tokens(point[key], f"{p}.{key}", errors)
+            if f"total_{key}" in point:
+                total = point[f"total_{key}"]
+                if not _int(total) or total < 0:
+                    errors.add(p, f"total_{key} must be a nonnegative integer")
+                elif key in point and isinstance(point[key], dict) and all(_int(n) for n in point[key].values()):
+                    if sum(point[key].values()) != total:
+                        errors.add(p, f"total_{key} differs from the per-model counts")
     return scores
 
 
@@ -146,7 +167,9 @@ def _numerical(items, doc, errors):
     benchmark, run = doc["benchmark"], doc["run"]
     roles = set(benchmark["roles"]) if isinstance(benchmark.get("roles"), list) else set()
     nq = benchmark["num_questions"] if _int(benchmark.get("num_questions")) else 1
-    if not isinstance(items, list) or not 1 <= len(items) <= MAX_CONFIGS:
+    matrix_mode = doc.get("schema_version") == MATRIX_VERSION
+    minimum = 0 if matrix_mode else 1
+    if not isinstance(items, list) or not minimum <= len(items) <= MAX_CONFIGS:
         errors.add(path, f"must be a list of 1 to {MAX_CONFIGS} configurations")
         return
     total = run.get("total_configurations")
@@ -188,9 +211,11 @@ def _numerical(items, doc, errors):
                 errors.add(p, "is_best must be true or false")
             elif item["is_best"]:
                 best += 1
+        if matrix_mode and "datapoints" not in item:
+            errors.add(p, "matrix rows require datapoints")
         if "datapoints" in item:
-            scores = _datapoints(item["datapoints"], f"{p}.datapoints", nq, errors)
-            if _int(ns) and len(item["datapoints"]) != ns:
+            scores = _datapoints(item["datapoints"], f"{p}.datapoints", nq, errors, matrix_mode)
+            if isinstance(item["datapoints"], list) and _int(ns) and len(item["datapoints"]) != ns:
                 errors.add(p, "num_samples must equal the number of datapoints")
             if scores and _num(item.get("accuracy")) and abs(sum(scores) / len(scores) - item["accuracy"]) > MEAN_TOLERANCE:
                 errors.add(p, "accuracy does not match the mean of the datapoint scores")
@@ -239,15 +264,62 @@ def _text(items, doc, errors):
     _scan_secrets(items, path, errors)
 
 
+def _matrix(doc, errors):
+    matrix = doc.get("matrix")
+    if not _keys(matrix, "matrix", ["configurations", "question_ids", "latency_metric"], [], errors):
+        return
+    if matrix.get("latency_metric") not in LATENCY_METRICS:
+        errors.add("matrix.latency_metric", "unsupported latency definition")
+    questions = matrix.get("question_ids")
+    if (not isinstance(questions, list) or len(questions) != doc["benchmark"]["num_questions"]
+            or not all(_str(q, 1, 200) for q in questions) or len(set(questions)) != len(questions)):
+        errors.add("matrix.question_ids", "expected one distinct ID per question")
+    configs = matrix.get("configurations")
+    if not isinstance(configs, list) or len(configs) != doc["run"]["total_configurations"]:
+        errors.add("matrix.configurations", "expected one entry per candidate configuration")
+        return
+    ids, assignments = set(), set()
+    roles = set(doc["benchmark"]["roles"])
+    for i, entry in enumerate(configs):
+        path = f"matrix.configurations[{i}]"
+        if not _keys(entry, path, ["id", "roles"], [], errors):
+            continue
+        cid = entry.get("id")
+        if not _str(cid, 1, 200) or cid in ids:
+            errors.add(path, "expected a unique configuration ID")
+        else:
+            ids.add(cid)
+        key = _config(entry.get("roles"), path, roles, errors)
+        if key in assignments:
+            errors.add(path, "duplicate role assignment")
+        assignments.add(key)
+    count = 0
+    rows = doc.get("numerical_results")
+    if not isinstance(rows, list):
+        errors.add("matrix", "matrix sharing requires numerical results")
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if json.dumps(row.get("config"), sort_keys=True) not in assignments:
+            errors.add("numerical_results", "configuration is outside the declared axis")
+        if isinstance(row.get("datapoints"), list):
+            count += len(row["datapoints"])
+    if count != doc["run"]["evaluated_cells"]:
+        errors.add("run.evaluated_cells", "must equal the number of observed matrix cells")
+
+
 def validate(doc):
     """Return a list of human-readable problems; an empty list means valid."""
     errors = _Errors()
     top_optional = ["agentopt_version", "numerical_results", "questions_and_responses"]
+    if isinstance(doc, dict) and doc.get("schema_version") == MATRIX_VERSION:
+        top_optional.append("matrix")
     if not _keys(doc, "submission", ["schema_version", "submission_id", "created_at", "consent", "benchmark", "run"],
                  top_optional, errors):
         return list(errors)
-    if doc.get("schema_version") != SCHEMA_VERSION:
-        errors.add("schema_version", f"must be '{SCHEMA_VERSION}'")
+    if doc.get("schema_version") not in (SCHEMA_VERSION, MATRIX_VERSION):
+        errors.add("schema_version", "unsupported submission version")
     sid = doc.get("submission_id")
     if not isinstance(sid, str) or not UUID_RE.match(sid):
         errors.add("submission_id", "must be a lowercase UUID string")
@@ -333,6 +405,8 @@ def validate(doc):
 
     if bench_ok and run_ok and "numerical_results" in doc and consent_ok and consent.get("numerical_results") is True:
         _numerical(doc["numerical_results"], doc, errors)
+    if bench_ok and run_ok and doc.get("schema_version") == MATRIX_VERSION:
+        _matrix(doc, errors)
     if bench_ok and "questions_and_responses" in doc and consent_ok and consent.get("questions_and_responses") is True:
         _text(doc["questions_and_responses"], doc, errors)
     return list(errors)
@@ -371,7 +445,13 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
     included when given, and the consent flag follows from that.
     """
     items = results.get("results", [])
+    matrix = results.get("matrix")
+    matrix_mode = matrix is not None and share_numbers and include_datapoints
+    if matrix is not None and len(matrix["question_ids"]) != num_questions:
+        raise ValueError("num_questions differs from the supplied question axis")
     roles = []
+    if matrix:
+        roles = list(dict.fromkeys(role for c in matrix["configurations"] for role in c["roles"]))
     configs = []
     for r in items:
         combo = r.get("combo") or _combo_from_label(r["model_name"])
@@ -380,9 +460,9 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
                 roles.append(role)
         configs.append((r, combo))
     cells = results.get("total_evaluations") or sum(len(r.get("datapoint_results") or []) for r in items)
-    total = max(len(items), 1)
+    total = len(matrix["configurations"]) if matrix else max(len(items), 1)
     doc = {
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": MATRIX_VERSION if matrix_mode else SCHEMA_VERSION,
         "submission_id": str(uuid.uuid4()),
         "created_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "consent": {"numerical_results": bool(share_numbers), "questions_and_responses": text_records is not None},
@@ -396,6 +476,8 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
             "selection_wall_time_seconds": results.get("selection_wall_time_seconds"),
         },
     }
+    if matrix_mode:
+        doc["matrix"] = matrix
     if notice_version:
         doc["consent"]["notice_version"] = notice_version
     if agentopt_version:
@@ -409,21 +491,78 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
     if share_numbers:
         out = []
         for r, combo in configs:
+            points = r.get("datapoint_results") or []
+            if matrix_mode:
+                if not points:
+                    continue
+                costs = [d.get("deployment_cost_usd") for d in points]
+                mean_cost = math.fsum(costs) / len(costs) if all(c is not None for c in costs) else None
+            else:
+                mean_cost = _cost(r)
             row = {
                 "config": combo, "label": r["model_name"], "accuracy": r["accuracy"],
-                "latency_seconds": r["latency_seconds"], "cost_usd_per_sample": _cost(r),
-                "input_tokens": r.get("input_tokens", {}), "output_tokens": r.get("output_tokens", {}),
+                "latency_seconds": r["latency_seconds"], "cost_usd_per_sample": mean_cost,
                 "num_samples": len(r.get("datapoint_results") or []) or 1, "is_best": bool(r.get("is_best")),
             }
-            if include_datapoints and r.get("datapoint_results"):
-                row["datapoints"] = [{"index": d["datapoint_index"], "score": d["score"],
-                                      "latency_seconds": d["latency_seconds"],
-                                      "input_tokens": d.get("input_tokens", {}),
-                                      "output_tokens": d.get("output_tokens", {})} for d in r["datapoint_results"]]
+            for key in ("input_tokens", "output_tokens"):
+                if key in r:
+                    row[key] = r[key]
+            if include_datapoints and points:
+                row["datapoints"] = []
+                for d in points:
+                    point = {"index": d["datapoint_index"], "score": d["score"], "latency_seconds": d["latency_seconds"]}
+                    keys = ["input_tokens", "output_tokens"]
+                    if matrix_mode:
+                        point["deployment_cost_usd"] = d.get("deployment_cost_usd")
+                        keys += ["total_input_tokens", "total_output_tokens"]
+                    point.update({k: d[k] for k in keys if k in d})
+                    row["datapoints"].append(point)
             out.append(row)
         doc["numerical_results"] = out
     if text_records is not None:
         doc["questions_and_responses"] = text_records
+    return doc
+
+
+def build_replay(replay):
+    """Import the numerical matrix from an archived AgentOpt 0.1-draft replay."""
+    if replay.get("schema_version") != "0.1-draft" or replay.get("run_type") != "offline_matrix_replay":
+        raise ValueError("expected an archived 0.1-draft offline matrix replay")
+    if replay["sharing"] != {"numerical_results": True, "questions_and_responses": False}:
+        raise ValueError("the replay importer supports numbers-only submissions")
+    benchmark = replay["benchmark"]
+    if replay["metrics"]["latency_seconds"] != (
+        "Sum of successful model calls' server-reported latencies within this workflow evaluation (seconds)."
+    ):
+        raise ValueError("unrecognized replay latency definition")
+    configs = benchmark["configuration_axis"]
+    questions = benchmark["question_axis"]
+    indexes = {qid: i for i, qid in enumerate(questions)}
+    groups = {c["id"]: [] for c in configs}
+    for cell in replay["observations"]:
+        groups[cell["configuration_id"]].append({
+            "datapoint_index": indexes[cell["question_id"]],
+            "score": cell["score"], "latency_seconds": cell["latency_seconds"],
+            "deployment_cost_usd": cell["deployment_cost_usd"],
+            "total_input_tokens": cell["input_tokens"], "total_output_tokens": cell["output_tokens"],
+        })
+    rows = []
+    for config in configs:
+        points = groups[config["id"]]
+        if points:
+            rows.append({
+                "combo": config["roles"], "model_name": config["id"], "datapoint_results": points,
+                "accuracy": math.fsum(p["score"] for p in points) / len(points),
+                "latency_seconds": math.fsum(p["latency_seconds"] for p in points) / len(points),
+            })
+    selection = replay["selection"]
+    doc = build({
+        "matrix": {"question_ids": questions, "configurations": configs, "latency_metric": "cumulative_llm_server_seconds"},
+        "results": rows, "total_evaluations": len(replay["observations"]),
+        "selection_cost": selection["replay_api_spend_usd"], "objective_mode": selection["objective_mode"],
+        "stop_reason": selection["stop_reason"],
+    }, name=benchmark["name"], num_questions=len(questions), metric=replay["metrics"]["score"])
+    doc["submission_id"] = replay["run_id"]
     return doc
 
 
@@ -432,6 +571,9 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     v = sub.add_parser("validate", help="check a submission file")
     v.add_argument("file", type=Path)
+    replay = sub.add_parser("build-replay", help="convert a numbers-only archived matrix replay")
+    replay.add_argument("file", type=Path)
+    replay.add_argument("--out", type=Path, required=True)
     b = sub.add_parser("build", help="convert results.json into a submission file")
     b.add_argument("results", type=Path)
     b.add_argument("--name", required=True)
@@ -446,6 +588,8 @@ def main(argv=None):
 
     if args.command == "validate":
         doc = json.loads(args.file.read_text(encoding="utf-8"))
+    elif args.command == "build-replay":
+        doc = build_replay(json.loads(args.file.read_text(encoding="utf-8")))
     else:
         text = json.loads(args.text_records.read_text(encoding="utf-8")) if args.text_records else None
         doc = build(json.loads(args.results.read_text(encoding="utf-8")), name=args.name,
@@ -458,7 +602,7 @@ def main(argv=None):
         for p in problems:
             print(f"  - {p}", file=sys.stderr)
         return 1
-    if args.command == "build":
+    if args.command in ("build", "build-replay"):
         args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote {args.out}")
     else:

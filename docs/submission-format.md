@@ -1,6 +1,6 @@
 # Results Submission Format
 
-This page defines the file a user's AgentOpt client uploads when they choose to share results. It is the contract between the package (which writes it), the backend API (which validates and sanitizes it), and the website (which displays what is stored). Format version: **1.0**.
+This page defines the submission shared by the package, backend and website. Version **1.1** carries a sparse evaluation matrix. The builder and validator also support the **1.0** summary format described below.
 
 ```
 AgentOpt package --opt in--> submission file --upload--> backend API --> database --> website
@@ -8,6 +8,23 @@ AgentOpt package --opt in--> submission file --upload--> backend API --> databas
 ```
 
 A submission is built from the `results.json` that AgentOpt already writes (a dumped [`SelectionResults`](api/results.md)), plus a few facts the package cannot know on its own, such as the benchmark's name and the user's consent choices.
+
+## Reconstruct a matrix (1.1)
+
+The final selector result records the complete candidate and question axes. The builder includes them when numerical sharing and per-question records are enabled. Older results without axes use the 1.0 summary format; their observed rows alone cannot identify an entirely untested configuration.
+
+- Each entry in `matrix.configurations` has a distinct ID and a role-to-model mapping. Match that mapping to `numerical_results[].config`. The axis includes configurations with no observations.
+- The ordered `matrix.question_ids` includes every question. A datapoint's zero-based `index` selects its question ID. Native runs use dataset positions as IDs; replays retain the archived IDs and order.
+- Initialize the grid as missing. For each datapoint, fill its cell with `score`, `latency_seconds` and `deployment_cost_usd`. A zero score or zero cost is observed. A null cost means the cell was observed but its price is unknown. A missing pair means the run did not evaluate it.
+- `matrix.latency_metric` is `agent_runtime_with_cache_adjustment_seconds` for the package timer around the agent invocation, including cached-call latency adjustments and excluding scoring. For the archived QA replay it is `cumulative_llm_server_seconds`, the sum of successful model calls' server latencies. That measure excludes tool and network time.
+- Native token counts can be keyed by model. Replays that only have workflow-wide counts can supply `total_input_tokens` and `total_output_tokens` per cell.
+
+Convert and check the archived example locally:
+
+```shell
+python scripts/validate_submission.py build-replay examples/selection/hotpotqa-upload-adaptive.json --out submission.json
+python scripts/validate_submission.py validate submission.json
+```
 
 ## Two consent options
 
@@ -50,7 +67,7 @@ Full examples are in [`examples/submission/`](https://github.com/AgentOptimizer/
 
 | Field | Required | Meaning |
 |:---|:---|:---|
-| `schema_version` | yes | Always `"1.0"`. A change that breaks readers bumps this. |
+| `schema_version` | yes | `"1.0"` for summary submissions or `"1.1"` for matrix submissions. |
 | `submission_id` | yes | Random lowercase UUID made by the client. The backend can use it to ignore a retried upload. It identifies the file, not the person. |
 | `created_at` | yes | UTC time, like `2026-11-29T22:00:00Z`. |
 | `agentopt_version` | no | Package version that produced the file. |
@@ -129,4 +146,4 @@ Size limits in 1.0: up to 10,000 configurations, 100,000 questions, 20 roles, 20
 - Store `questions_and_responses` separately from `numerical_results`, with its own access and retention rules, because of the privacy difference.
 - The file has no user identifier or API key by design. Authentication, rate limiting, and deleting a user's data on request are backend decisions that this format does not cover.
 - Display only `numerical_results` by default. Showing question or response text publicly should be a separate decision.
-- Latency is the package's own measurement. Benchmarks that report latency differently, such as HotpotQA and MathQA in the paper data, should say so in `benchmark.description` rather than assume it matches.
+- Interpret 1.1 latencies according to `matrix.latency_metric`. For older summaries, consult the benchmark description before comparing latency across runs.

@@ -1,0 +1,306 @@
+{
+  "schema_version": "1.0",
+  "submission_id": "3f2b6c1e-8d4a-4a57-9f0e-5c2d7b9a1e40",
+  "created_at": "2026-11-29T22:00:00Z",
+  "consent": {
+    "numerical_results": true,
+    "questions_and_responses": true,
+    "notice_version": "2026-11"
+  },
+  "benchmark": {
+    "name": "Example QA benchmark",
+    "roles": [
+      "planner",
+      "solver"
+    ],
+    "num_questions": 3,
+    "description": "Three-question toy example used for documentation.",
+    "metric": "exact match"
+  },
+  "run": {
+    "results_kind": "full",
+    "total_configurations": 4,
+    "evaluated_cells": 12,
+    "stop_reason": "all_arms_completed",
+    "selection_cost_usd": 0.0123,
+    "selection_wall_time_seconds": 41.2
+  },
+  "agentopt_version": "0.1.1",
+  "numerical_results": [
+    {
+      "config": {
+        "planner": "gpt-4o-mini",
+        "solver": "gpt-4o-mini"
+      },
+      "label": "planner=gpt-4o-mini + solver=gpt-4o-mini",
+      "accuracy": 0.6666666666666666,
+      "latency_seconds": 1.0,
+      "cost_usd_per_sample": 0.000288,
+      "input_tokens": {
+        "gpt-4o-mini": 960
+      },
+      "output_tokens": {
+        "gpt-4o-mini": 300
+      },
+      "num_samples": 3,
+      "is_best": false,
+      "datapoints": [
+        {
+          "index": 0,
+          "score": 1.0,
+          "latency_seconds": 1.1,
+          "input_tokens": {
+            "gpt-4o-mini": 320
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 100
+          }
+        },
+        {
+          "index": 1,
+          "score": 0.0,
+          "latency_seconds": 0.9,
+          "input_tokens": {
+            "gpt-4o-mini": 320
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 100
+          }
+        },
+        {
+          "index": 2,
+          "score": 1.0,
+          "latency_seconds": 1.0,
+          "input_tokens": {
+            "gpt-4o-mini": 320
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 100
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "planner": "gpt-4o-mini",
+        "solver": "gpt-4o"
+      },
+      "label": "planner=gpt-4o-mini + solver=gpt-4o",
+      "accuracy": 1.0,
+      "latency_seconds": 1.5,
+      "cost_usd_per_sample": 0.001212,
+      "input_tokens": {
+        "gpt-4o-mini": 360,
+        "gpt-4o": 600
+      },
+      "output_tokens": {
+        "gpt-4o-mini": 120,
+        "gpt-4o": 180
+      },
+      "num_samples": 3,
+      "is_best": true,
+      "datapoints": [
+        {
+          "index": 0,
+          "score": 1.0,
+          "latency_seconds": 1.6,
+          "input_tokens": {
+            "gpt-4o-mini": 120,
+            "gpt-4o": 200
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 40,
+            "gpt-4o": 60
+          }
+        },
+        {
+          "index": 1,
+          "score": 1.0,
+          "latency_seconds": 1.4,
+          "input_tokens": {
+            "gpt-4o-mini": 120,
+            "gpt-4o": 200
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 40,
+            "gpt-4o": 60
+          }
+        },
+        {
+          "index": 2,
+          "score": 1.0,
+          "latency_seconds": 1.5,
+          "input_tokens": {
+            "gpt-4o-mini": 120,
+            "gpt-4o": 200
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 40,
+            "gpt-4o": 60
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "planner": "gpt-4o",
+        "solver": "gpt-4o-mini"
+      },
+      "label": "planner=gpt-4o + solver=gpt-4o-mini",
+      "accuracy": 0.3333333333333333,
+      "latency_seconds": 1.2,
+      "cost_usd_per_sample": 0.000876,
+      "input_tokens": {
+        "gpt-4o": 360,
+        "gpt-4o-mini": 600
+      },
+      "output_tokens": {
+        "gpt-4o": 120,
+        "gpt-4o-mini": 180
+      },
+      "num_samples": 3,
+      "is_best": false,
+      "datapoints": [
+        {
+          "index": 0,
+          "score": 1.0,
+          "latency_seconds": 1.3,
+          "input_tokens": {
+            "gpt-4o": 120,
+            "gpt-4o-mini": 200
+          },
+          "output_tokens": {
+            "gpt-4o": 40,
+            "gpt-4o-mini": 60
+          }
+        },
+        {
+          "index": 1,
+          "score": 0.0,
+          "latency_seconds": 1.2,
+          "input_tokens": {
+            "gpt-4o": 120,
+            "gpt-4o-mini": 200
+          },
+          "output_tokens": {
+            "gpt-4o": 40,
+            "gpt-4o-mini": 60
+          }
+        },
+        {
+          "index": 2,
+          "score": 0.0,
+          "latency_seconds": 1.1,
+          "input_tokens": {
+            "gpt-4o": 120,
+            "gpt-4o-mini": 200
+          },
+          "output_tokens": {
+            "gpt-4o": 40,
+            "gpt-4o-mini": 60
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "planner": "gpt-4o",
+        "solver": "gpt-4o"
+      },
+      "label": "planner=gpt-4o + solver=gpt-4o",
+      "accuracy": 1.0,
+      "latency_seconds": 1.9000000000000001,
+      "cost_usd_per_sample": 0.0018000000000000002,
+      "input_tokens": {
+        "gpt-4o": 960
+      },
+      "output_tokens": {
+        "gpt-4o": 300
+      },
+      "num_samples": 3,
+      "is_best": false,
+      "datapoints": [
+        {
+          "index": 0,
+          "score": 1.0,
+          "latency_seconds": 2.0,
+          "input_tokens": {
+            "gpt-4o": 320
+          },
+          "output_tokens": {
+            "gpt-4o": 100
+          }
+        },
+        {
+          "index": 1,
+          "score": 1.0,
+          "latency_seconds": 1.8,
+          "input_tokens": {
+            "gpt-4o": 320
+          },
+          "output_tokens": {
+            "gpt-4o": 100
+          }
+        },
+        {
+          "index": 2,
+          "score": 1.0,
+          "latency_seconds": 1.9,
+          "input_tokens": {
+            "gpt-4o": 320
+          },
+          "output_tokens": {
+            "gpt-4o": 100
+          }
+        }
+      ]
+    }
+  ],
+  "questions_and_responses": [
+    {
+      "datapoint_index": 0,
+      "question": "What is the capital of France?",
+      "reference_answer": "Paris",
+      "responses": [
+        {
+          "config": {
+            "planner": "gpt-4o-mini",
+            "solver": "gpt-4o"
+          },
+          "response": "Paris",
+          "score": 1
+        }
+      ]
+    },
+    {
+      "datapoint_index": 1,
+      "question": "Who wrote Hamlet?",
+      "reference_answer": "William Shakespeare",
+      "responses": [
+        {
+          "config": {
+            "planner": "gpt-4o-mini",
+            "solver": "gpt-4o"
+          },
+          "response": "Shakespeare",
+          "score": 1
+        }
+      ]
+    },
+    {
+      "datapoint_index": 2,
+      "question": "What is 12 x 12?",
+      "reference_answer": "144",
+      "responses": [
+        {
+          "config": {
+            "planner": "gpt-4o-mini",
+            "solver": "gpt-4o"
+          },
+          "response": "144",
+          "score": 1
+        }
+      ]
+    }
+  ]
+}

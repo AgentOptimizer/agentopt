@@ -25,8 +25,8 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 <div class="ao-ctas" markdown>
 
 [Explore benchmark frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
-[Get started](getting-started/quickstart.md){ .md-button }
 [Watch the demo](demo.md){ .md-button }
+[Get started](getting-started/quickstart.md){ .md-button }
 
 </div>
 

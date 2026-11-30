@@ -28,18 +28,6 @@
 
 ---
 
-## Why AgentOpt
-
-Choosing models for an agent means balancing quality and deployment cost across its workflow. For example, with 10 candidate models for each of three roles, there are already **1,000 configurations** to compare. AgentOpt helps you explore those choices using your own benchmark.
-
-- **Multi-objective model recommendation** — get a set of configurations representing estimated quality–cost trade-offs, then choose one that fits your deployment budget. A configuration assigns a model to each role in your workflow.
-- **Cost-efficient evaluation** — allocate evaluation effort using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
-- **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
-
-AgentOpt also supports **single-objective selection** and **usage tracking**. Recommendation compares configurations before deployment. See the [tracking guide](docs/api/tracker.md) for token usage, latency, and cost records.
-
-**Routing (under development)** aims to choose a model for each LLM call during execution. See the [routing development reference](docs/api/router.md) for the current interfaces and limitations.
-
 ## Watch the demo
 
 [![AgentOpt demo: explore the Pareto frontier and choose a model assignment](docs/assets/video/agentopt-cover.png)](https://agentoptimizer.github.io/agentopt/demo/)
@@ -51,6 +39,18 @@ The HotpotQA segment visualizes a recorded AgentOpt run using real evaluation re
 Its presentation layout is designed for the video rather than captured from the current product interface. To watch your own search as evaluations finish, [run the live Pareto view](docs/getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
 
 <sub>Video by Yueli He and Yucheng Pan. Thank you for creating this walkthrough.</sub>
+
+## Why AgentOpt
+
+Choosing models for an agent means balancing quality and deployment cost across its workflow. For example, with 10 candidate models for each of three roles, there are already **1,000 configurations** to compare. AgentOpt helps you explore those choices using your own benchmark.
+
+- **Multi-objective model recommendation** — get a set of configurations representing estimated quality–cost trade-offs, then choose one that fits your deployment budget. A configuration assigns a model to each role in your workflow.
+- **Cost-efficient evaluation** — allocate evaluation effort using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
+- **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
+
+AgentOpt also supports **single-objective selection** and **usage tracking**. Recommendation compares configurations before deployment. See the [tracking guide](docs/api/tracker.md) for token usage, latency, and cost records.
+
+**Routing (under development)** aims to choose a model for each LLM call during execution. See the [routing development reference](docs/api/router.md) for the current interfaces and limitations.
 
 ## Installation
 

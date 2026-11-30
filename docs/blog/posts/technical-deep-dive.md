@@ -1,7 +1,5 @@
 ---
-date:
-  created: 2026-03-22
-  updated: 2026-11-29
+date: 2026-11-30
 authors:
   - qianxie
   - yuelihe
@@ -14,8 +12,8 @@ authors:
   - tianyipeng
   - nairencao
 categories:
-  - Technical
-  - Model Selection
+  - Research
+  - Pareto Recommendation
 ---
 
 # Why Your Agent Needs a Model Combo Optimizer, Not Just a Model

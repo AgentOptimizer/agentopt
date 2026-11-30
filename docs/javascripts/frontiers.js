@@ -86,9 +86,9 @@
   function domain(b, k) {
     var lo = Infinity, hi = -Infinity;
     for (var i = 0; i < b.configs.length; i++) { var v = val(b.configs[i], k); if (v < lo) lo = v; if (v > hi) hi = v; }
-    if (KEYS[k].log) return [Math.log10(Math.max(lo, 1e-6) / 1.15), Math.log10(hi * 1.15)];
+    if (KEYS[k].log) return [Math.log10(Math.max(lo, 1e-6) / 1.15), Math.log10(Math.max(hi, 1e-6) * 1.15)];
     var pad = Math.max(0.02, (hi - lo) * 0.06);
-    return [Math.max(0, lo - pad), Math.min(1, hi + pad)];
+    return [lo < 0 ? lo - pad : Math.max(0, lo - pad), hi > 1 ? hi + pad : Math.min(1, hi + pad)];
   }
   function makeMap(b, xk, yk, w, hgt, m) {
     var dx = domain(b, xk), dy = domain(b, yk), iw = w - m.l - m.r, ih = hgt - m.t - m.b;
@@ -116,7 +116,7 @@
     return fallback || [];
   }
   function linTicks(d, len, minGap) {
-    var span = d[1] - d[0], maxN = Math.max(2, Math.floor(len / minGap)), steps = [0.01, 0.02, 0.05, 0.1, 0.2], step = 0.2;
+    var span = d[1] - d[0], maxN = Math.max(2, Math.floor(len / minGap)), steps = [0.01, 0.02, 0.05, 0.1, 0.2], step = Math.max(0.2, Math.pow(10, Math.ceil(Math.log10(span / maxN))));
     for (var i = 0; i < steps.length; i++) { if (span / steps[i] <= maxN) { step = steps[i]; break; } }
     var out = [], v = Math.ceil(d[0] / step - 1e-9) * step;
     for (; v <= d[1] + 1e-9; v += step) out.push(Math.round(v * 100) / 100);
@@ -126,6 +126,7 @@
   function axisTitle(b, k, w) {
     if (k === 'quality') return b.metric;
     if (k === 'cost') return w < 460 ? 'Cost, USD / 1k queries (log)' : 'Deployment cost, USD per 1,000 queries (log scale)';
+    if (b.latency_metric === 'agent_runtime_with_cache_adjustment_seconds') return 'Agent runtime, s per query (log)';
     return w < 460 ? 'Latency, s per query (log)' : 'Server latency, seconds per query (log scale)';
   }
 
@@ -373,6 +374,11 @@
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
     $('#bname').textContent = b.name;
     $('#bmeta').textContent = b.configs.length.toLocaleString('en-US') + ' assignments · ' + b.questions.toLocaleString('en-US') + ' questions · ' + b.models.length + ' models';
+    if (b.submission_id) {
+      var latency = b.latency_metric === 'cumulative_llm_server_seconds' ? 'cumulative LLM server latency' : 'cache-adjusted agent runtime';
+      $('#bmeta').textContent += ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +
+        b.total_cells.toLocaleString('en-US') + ' cells · ' + latency + ' · Run ' + b.submission_id;
+    }
     markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();
   }

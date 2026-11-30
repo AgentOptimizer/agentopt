@@ -592,3 +592,12 @@
   max-width: 100%;
   color: var(--md-default-fg-color--light);
 }
+
+/* Embedded homepage walkthrough. */
+.md-typeset .ao-demo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: #070e12;
+}

@@ -45,7 +45,7 @@ theme:
 
 nav:
   - Home: index.md
-  - Benchmark Pareto Frontiers: benchmark-results/frontiers.md
+  - Pareto Explorer: benchmark-results/frontiers.md
   - Demo: demo.md
   - Getting Started:
     - Installation: getting-started/installation.md
@@ -62,7 +62,7 @@ nav:
     - LangChain: examples/langchain.md
     - CrewAI: examples/crewai.md
     - LlamaIndex: examples/llamaindex.md
-  - Single-objective Results: benchmark-results/index.md
+  - Benchmark Results: benchmark-results/index.md
   - API Reference:
     - Selectors: api/selectors.md
     - Results: api/results.md

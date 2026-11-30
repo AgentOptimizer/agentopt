@@ -4,7 +4,7 @@ hide:
   - toc
 ---
 
-# Benchmark Pareto Frontiers
+# Pareto Explorer
 
 Compare the measured **quality–cost Pareto frontiers** of **HotpotQA, MathQA, and six SCOPE datasets**. Each point is a complete model assignment; highlighted points lie on the Pareto frontier. Select a benchmark, then click a point to inspect the models behind it.
 

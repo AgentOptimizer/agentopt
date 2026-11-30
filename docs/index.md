@@ -24,8 +24,8 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 
 <div class="ao-ctas" markdown>
 
-[Explore benchmark frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
-[Watch the demo](demo.md){ .md-button }
+[Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
+[Watch the demo](#watch-the-demo){ .md-button }
 [Get started](getting-started/quickstart.md){ .md-button }
 
 </div>
@@ -65,8 +65,16 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 
 </figure>
 
-[Watch the walkthrough](demo.md){ .md-button }
-[Explore benchmark frontiers](benchmark-results/frontiers.md){ .md-button }
+## Watch the demo
+
+<video class="ao-demo" controls playsinline preload="metadata" poster="assets/video/agentopt-cover.png" aria-label="AgentOpt walkthrough with a recorded HotpotQA quality–cost recommendation run">
+  <source src="assets/video/agentopt-demo.mp4" type="video/mp4">
+  Your browser does not support embedded video. <a href="assets/video/agentopt-demo.mp4">Open the MP4 video.</a>
+</video>
+
+The HotpotQA walkthrough shows a recorded run of **Cost-Coupled Gittins (CC-Gittins)**, AgentOpt's core algorithm for multi-objective model recommendation. The video's presentation layout differs from the live interface. [See demo details](demo.md).
+
+<small>Video by Yueli He and Yucheng Pan.</small>
 
 ## Why AgentOpt
 
@@ -98,7 +106,7 @@ Choosing models for an agent means balancing quality and deployment cost across 
 
 The **Pareto frontier** contains configurations for which improving quality requires spending more: no other evaluated configuration is at least as good on both objectives and strictly better on one. Different points serve different deployment budgets.
 
-[Explore benchmark frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
+[Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
 
 Compare recorded quality–cost frontiers across HotpotQA, MathQA, and six SCOPE datasets. Click a point to see the model assigned to each role. HotpotQA and MathQA also offer a view that includes recorded latency.
 

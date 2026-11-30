@@ -1,12 +1,17 @@
-# Single-objective Benchmark Results
+# Benchmark Results
 
 HotpotQA and MathQA evaluate **10 candidates in each of two roles**, giving **100 model combinations and 20,000 configuration–question outcomes per benchmark**. Their tables report complete 200-question means for quality, deployment cost, and server-reported LLM latency.
 
 GPQA Diamond and BFCL are separate single-role benchmarks with nine candidates. Their model tables report mean server LLM latency and invocation cost per complete sample; their selector comparisons use 50 random seeds. Measurement definitions and fixed data-source links accompany the benchmark sections below.
 
-## Single-objective evaluation scope
+## What these results measure {#single-objective-evaluation-scope}
 
-The configuration tables rank model assignments by a single quality metric and report cost and latency as additional measurements. The selector comparisons evaluate **single-objective model selection**. These results do not evaluate CC-Gittins' multi-objective Pareto recommendation sets or measure frontier recovery.
+This page contains two types of evidence:
+
+- **Benchmark measurements:** quality, deployment cost, and latency for individual models or complete workflow configurations. Tables are ranked by quality for readability; the measurements can also be used to analyze trade-offs. The [Pareto Explorer](frontiers.md) provides an interactive view of recorded benchmark frontiers.
+- **Single-objective selector comparisons:** the GPQA and BFCL comparisons evaluate how efficiently selectors identify a high-accuracy model. They report find rate, selected-model accuracy, evaluation count, and search spending. They do not evaluate multi-objective recommendation sets or frontier recovery.
+
+The HotpotQA and MathQA sections report complete configuration measurements. They do not contain a comparison of CC-Gittins against other search methods.
 
 ## Models
 
@@ -69,7 +74,7 @@ The retained GPQA replay lookup assigns each question its model's mean cost and 
 | 8 | Ministral 3 8B | 36.87% | 0.25 | $0.000036 |
 | 9 | Claude 3 Haiku | 34.85% | 1.79 | $0.000283 |
 
-### Selector Comparison
+### Single-objective Selector Comparison {#selector-comparison}
 
 | Selector | Find Rate | Mean Accuracy | Evaluations | Mean search cost (USD/run) | Savings |
 |:---------|:----------|:--------------|:------------|---------------------------:|:--------|
@@ -115,7 +120,7 @@ Impact of thinking/reasoning budget on GPQA accuracy for Opus (adaptive effort) 
 | 8 | gpt-oss-20b | 42.00% | 10.03 | $0.002145 |
 | 9 | Ministral 3 8B | 34.00% | 29.03 | $0.004633 |
 
-### Selector Comparison
+### Single-objective Selector Comparison {#selector-comparison_1}
 
 | Selector | Find Rate | Mean Accuracy | Evaluations | Mean search cost (USD/run) | Savings |
 |:---------|:----------|:--------------|:------------|---------------------------:|:--------|

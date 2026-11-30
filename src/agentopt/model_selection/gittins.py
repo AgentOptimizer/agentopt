@@ -13,6 +13,7 @@ from bisect import bisect_left
 from copy import deepcopy
 from fractions import Fraction
 from itertools import chain
+import logging
 import math
 import operator
 from pathlib import Path
@@ -33,6 +34,7 @@ from .gittins_statistics import (
 
 
 DEFAULT_GITTINS_BATCH_SIZE = 4
+logger = logging.getLogger(__name__)
 
 
 def _ordered_prices(prices):
@@ -176,10 +178,10 @@ class GittinsModelSelector(BaseModelSelector):
     or full completion. Set ``stop_on_recommendation=True`` to stop automatically.
 
     In multi mode, a direction stops when a completed arm's value reaches the
-    maximum unfinished Gittins index. Its eta then decays; all directions must stop
-    at numerical floors without an intervening observation to halt globally.
-    Budget exhaustion and full completion can halt earlier. Evaluation or
-    pricing failures abort the run, with the base selector stopping tracking.
+    maximum unfinished Gittins index. Its eta then decays. Once both directions
+    reach their numerical floors without an intervening observation, their etas
+    stay fixed and selection continues until a budget, user stop, or full completion.
+    Evaluation or pricing failures abort the run, with the base selector stopping tracking.
 
     Successful cells are checkpointed automatically for identifiable workflows.
     Use checkpoint_id to version external dependencies and checkpoint_path=None to opt out.
@@ -941,6 +943,7 @@ class GittinsModelSelector(BaseModelSelector):
         # the current direction's eta. G0 uses the same invalidation rule.
         direction_indices = [{} for _ in range(dimensions)]
         direction, floor_stops = 0, set()
+        eta_frozen = False
         self._active_eta, self._calibrated = eta, True
         if not single:
             self._publish_update(self._results("running", eta))
@@ -977,7 +980,7 @@ class GittinsModelSelector(BaseModelSelector):
                 if direction_stop and self.stop_on_recommendation:
                     reason = "gittins_stop"
                     break
-            elif direction_stop:
+            elif direction_stop and not eta_frozen:
                 remaining_penalty = max((horizon - stages[i]) * eta[direction] * base_penalties[i] for i in unfinished)
                 threshold = max(self.stop_tolerance, np.finfo(float).eps * max(1.0, abs(best_completed), abs(best_index)))
                 next_eta = eta[direction] * self.eta_decay
@@ -988,8 +991,11 @@ class GittinsModelSelector(BaseModelSelector):
                     direction_indices[direction].clear()
                     floor_stops.discard(direction)
                 if len(floor_stops) == dimensions:
-                    reason = "direction_eta_numerical_floor"
-                    break
+                    eta_frozen = True
+                    if logger.isEnabledFor(logging.DEBUG):
+                        logger.debug("CC-Gittins froze eta=%s after %d evaluations (USD %s), recommendations=%s",
+                                     tuple(eta), self._evaluations, self._selection_cost_so_far(),
+                                     [r.model_name for r in self._results("running", eta).recommendations])
                 direction = (direction + 1) % dimensions
                 continue
             start = int(self._positions[arm])

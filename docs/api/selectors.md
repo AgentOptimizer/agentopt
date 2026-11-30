@@ -216,7 +216,7 @@ The winner maximizes `finite_mean - recommendation_beta × finite_std`, with low
 
 ### Multi-objective search and recommendations
 
-Multi mode follows the CC-Gittins deployment and quality axes in 1:1 round-robin order. Both directions share all observations. Warm observations determine the Gaussian plug-in calibration and expected continuation costs, which remain fixed. When a direction stops, its eta decreases; the run ends when both directions stop at numerical eta floors without an intervening observation, or when a budget/full completion ends it.
+Multi mode alternates between the CC-Gittins deployment and quality axes. Both directions share all observations. Warm observations determine the Gaussian plug-in calibration and expected continuation costs, which remain fixed. When both directions reach their numerical eta floors without an intervening observation, the selector keeps their current eta values and continues choosing unfinished configurations by Gittins index. Evaluation ends when a budget limits the next batch, the user stops the run, or all configurations complete the dataset.
 
 Recommendations are the strict non-dominated set of `(accuracy_mean - beta × accuracy_std, cost_mean + beta × cost_std)` over eligible configurations, using finite-dataset moments. Two search axes do not limit the output to two configurations. Multi mode does not set a unique `is_best`: `get_best()` and `get_best_combo()` return `None`, and `export_config()` cannot export a unique best configuration.
 

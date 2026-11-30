@@ -4,13 +4,15 @@
 #fr-app {
   container-type: inline-size;
   --surface: #ffffff; --surface-2: #f3f1ed; --line: #dedad3;
-  --text: #1e1e2e; --text-2: #5b5b66; --accent: #0f7a63; --accent-soft: #dcf0e9; --dim: #9a9aa3;
+  --text: #1e1e2e; --text-2: #5b5b66; --dim: #9a9aa3;
+  --accent: var(--md-accent-fg-color);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --font-ui: inherit; --font-head: inherit;
   font-size: 14px; line-height: 1.5; color: var(--text); margin: 1.5rem 0;
 }
 [data-md-color-scheme="slate"] #fr-app {
   --surface: #141413; --surface-2: #1d1d1b; --line: #2e2e2b;
-  --text: #edede9; --text-2: #9a9a95; --accent: #5dcaa5; --accent-soft: rgba(93, 202, 165, 0.14); --dim: #6f6f6a;
+  --text: #edede9; --text-2: #9a9a95; --dim: #6f6f6a;
 }
 #fr-app * { box-sizing: border-box; }
 #fr-app [hidden] { display: none !important; }

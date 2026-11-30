@@ -85,6 +85,9 @@ extra_javascript:
   - javascripts/frontiers.js
 
 markdown_extensions:
+  - pymdownx.snippets:
+      base_path: [docs/assets]
+      check_paths: true
   - pymdownx.highlight:
       anchor_linenums: true
       line_spans: __span

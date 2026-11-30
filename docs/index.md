@@ -16,7 +16,7 @@ Multi-objective model recommendation
 <span class="ao-eyebrow-rule"></span>
 </p>
 
-# Find the right models for your agents. <span class="ao-accent">Choose your quality–cost trade-off.</span>
+# Find the right models for your agents. <span class="ao-accent">Choose your trade-off.</span>
 
 <p class="ao-sub">
 AgentOpt searches model assignments across your workflow and recommends a set of quality–cost trade-offs. Evaluate on your own benchmark, then choose a configuration that fits your deployment budget.
@@ -78,7 +78,7 @@ The HotpotQA walkthrough shows a recorded run of **Cost-Coupled Gittins (CC-Gitt
 
 ## Why AgentOpt
 
-Choosing models for an agent means balancing quality and deployment cost across its workflow. For example, with **10 candidate models for each of three roles**, there are already **1,000 configurations** to compare. A planner's output affects what a solver can do, so AgentOpt evaluates complete model assignments against your task's final score.
+Choosing models for an agent means balancing quality, deployment cost, and latency across its workflow. For example, with **10 candidate models for each of three roles**, there are already **1,000 configurations** to compare. A planner's output affects what a solver can do, so AgentOpt evaluates complete model assignments against your task's final score.
 
 <div class="grid cards" markdown>
 
@@ -108,7 +108,7 @@ The **Pareto frontier** contains configurations for which improving quality requ
 
 [Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
 
-Compare recorded quality–cost frontiers across HotpotQA, MathQA, and six SCOPE datasets. Click a point to see the model assigned to each role. HotpotQA and MathQA also offer a view that includes recorded latency.
+Compare recorded quality–cost frontiers across HotpotQA, MathQA, and six SCOPE datasets. Click a point to see the model assigned to each role. Switch HotpotQA or MathQA to the **quality–cost–latency** view to explore three-objective frontiers.
 
 The explorer shows complete benchmark measurements. To see estimated recommendations evolve during an AgentOpt search, [watch the demo](demo.md) or [run the live Pareto view on your own benchmark](getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
 
@@ -122,6 +122,8 @@ The explorer shows complete benchmark measurements. To see estimated recommendat
 | Learn more | [Live recommendation guide](getting-started/your-benchmark.md) | [Single-objective algorithms](concepts/algorithms.md) |
 
 **Cost-Coupled Gittins (CC-Gittins)** is AgentOpt's core algorithm for multi-objective model recommendation. It allocates evaluations across configurations and questions to explore quality–cost trade-offs. See [how the algorithms work](concepts/algorithms.md).
+
+**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. For three-objective quality–cost–latency Pareto search, see the [paper](https://arxiv.org/abs/2610.26676) and [research implementation](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start).
 
 ## Try it on your workflow
 

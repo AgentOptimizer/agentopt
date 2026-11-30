@@ -1,12 +1,16 @@
 authors:
-  wenyuehua:
-    name: Wenyue Hua
-    description: Microsoft Research, AI Frontiers
-    avatar: https://ui-avatars.com/api/?name=WH&background=6366f1&color=fff
   qianxie:
     name: Qian Xie
-    description: Cornell University
+    description: Columbia University, Cornell University
     avatar: https://ui-avatars.com/api/?name=QX&background=6366f1&color=fff
+  yuelihe:
+    name: Yueli He
+    description: New York University
+    avatar: https://ui-avatars.com/api/?name=YH&background=6366f1&color=fff
+  wenyuehua:
+    name: Wenyue Hua
+    description: Microsoft
+    avatar: https://ui-avatars.com/api/?name=WH&background=6366f1&color=fff
   sripadkarne:
     name: Sripad Karne
     description: Columbia University
@@ -19,6 +23,10 @@ authors:
     name: Nikos Pagonas
     description: Columbia University
     avatar: https://ui-avatars.com/api/?name=NP&background=6366f1&color=fff
+  eugenewu:
+    name: Eugene Wu
+    description: Columbia University
+    avatar: https://ui-avatars.com/api/?name=EW&background=6366f1&color=fff
   kostiskaffes:
     name: Kostis Kaffes
     description: Columbia University
@@ -27,3 +35,7 @@ authors:
     name: Tianyi Peng
     description: Columbia University
     avatar: https://ui-avatars.com/api/?name=TP&background=6366f1&color=fff
+  nairencao:
+    name: Nairen Cao
+    description: Shanghai University of Finance and Economics, New York University
+    avatar: https://ui-avatars.com/api/?name=NC&background=6366f1&color=fff

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <em>Explore quality–cost trade-offs for your agent with cost-efficient search.</em>
+  <em>Explore model trade-offs for your agent with cost-efficient search.</em>
 </p>
 
 <p align="center">
@@ -42,13 +42,15 @@ Its presentation layout is designed for the video rather than captured from the 
 
 ## Why AgentOpt
 
-Choosing models for an agent means balancing quality and deployment cost across its workflow. For example, with 10 candidate models for each of three roles, there are already **1,000 configurations** to compare. AgentOpt helps you explore those choices using your own benchmark.
+Choosing models for an agent means balancing quality, deployment cost, and latency across its workflow. For example, with 10 candidate models for each of three roles, there are already **1,000 configurations** to compare. AgentOpt helps you explore those choices using your own benchmark.
 
 - **Multi-objective model recommendation** — get a set of configurations representing estimated quality–cost trade-offs, then choose one that fits your deployment budget. A configuration assigns a model to each role in your workflow.
 - **Cost-efficient evaluation** — allocate evaluation effort using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
 - **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
 
-AgentOpt also supports **single-objective selection** and **usage tracking**. Recommendation compares configurations before deployment. See the [tracking guide](docs/api/tracker.md) for token usage, latency, and cost records.
+**Latency can also be an objective.** In the package, [single-objective selection](docs/api/selectors.md#combined-objective-optional-costlatency-weights) supports `lambda_latency` alongside the quality score and an optional cost penalty; `objective_mode="multi"` currently recommends quality–cost trade-offs. Our [paper](https://arxiv.org/abs/2610.26676) and [research implementation](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) also cover **quality–cost–latency Pareto recommendation**.
+
+Recommendation compares configurations before deployment. See the [tracking guide](docs/api/tracker.md) for token usage, latency, and cost records.
 
 **Routing (under development)** aims to choose a model for each LLM call during execution. See the [routing development reference](docs/api/router.md) for the current interfaces and limitations.
 
@@ -171,8 +173,9 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 
 | Topic | Reference |
 |---|---|
-| Recorded quality–cost frontiers across benchmarks | [Pareto Explorer](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) |
+| Recorded Pareto frontiers, including latency views | [Pareto Explorer](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) |
 | Data, scoring, live recommendations, stopping, and continuation | [Run Your Benchmark](docs/getting-started/your-benchmark.md) |
+| CC-Gittins method and multi-objective experiments | [Paper](https://arxiv.org/abs/2610.26676) and [research code](https://github.com/AgentOptimizer/agentopt-research) |
 | Algorithms, objective modes, and evaluation strategy | [Selection Algorithms](docs/concepts/algorithms.md) |
 | Budgets, concurrency, custom pricing, and algorithm parameters | [Selectors](docs/api/selectors.md) and [Parallel Evaluation](docs/concepts/parallelism.md) |
 | Recommendation fields, choosing a configuration, and exports | [Results API](docs/api/results.md) |

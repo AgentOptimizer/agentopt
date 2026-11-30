@@ -183,7 +183,7 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             chart.scroll_into_view_if_needed()
             scrolls = []
             page_y = page.evaluate("window.scrollY")
-            for rank in (3, 14, 2):
+            for rank in (3, 14, 2, 15):
                 marker = chart.locator(".fp").nth(rank - 1)
                 marker.click(force=True)
                 row = page.locator(".fi[aria-current=true]")
@@ -197,6 +197,46 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
                 assert visible and page.evaluate("window.scrollY") == page_y
                 scrolls.append(scroll)
             assert scrolls[0] < scrolls[1] and scrolls[2] < scrolls[1]
+
+            def assert_label_visible():
+                assert chart.evaluate("""s => {
+                    const clip = s.querySelector('clipPath rect').getBBox();
+                    const t = s.querySelector('.sel-label').getBBox();
+                    return t.x >= clip.x + 1 && t.y >= clip.y + 1 &&
+                           t.x + t.width <= clip.x + clip.width - 1 &&
+                           t.y + t.height <= clip.y + clip.height - 1;
+                }""")
+
+            assert chart.locator(".sel-label").text_content() == "#15"
+            assert_label_visible()
+            x, y = chart.locator(".fp").last.evaluate("""e => {
+                const p = new DOMPoint(+e.getAttribute('cx'), +e.getAttribute('cy')).matrixTransform(e.getScreenCTM());
+                return [p.x, p.y];
+            }""")
+            page.mouse.move(x - 80, y - 2)
+            page.mouse.down()
+            page.mouse.move(x + 12, y + 65, steps=6)
+            page.mouse.up()
+            assert page.locator(".full-view").is_enabled()
+            assert chart.locator(".sel-label").text_content() == "#15"
+            assert_label_visible()
+
+            page.locator("button[data-mode='3d']").click()
+            page.locator("button[data-sort='quality']").click()
+            rows = page.locator("#fl .fi")
+            rows.nth(1).click()
+            last = rows.count()
+            for key, rank in (("ArrowDown", 3), ("End", last), ("ArrowRight", last),
+                              ("ArrowLeft", last - 1), ("Home", 1), ("ArrowUp", 1)):
+                page.keyboard.press(key)
+                active = page.locator(".fi[aria-current=true]")
+                assert active.locator(".n").inner_text() == f"#{rank}"
+                assert active.evaluate("el => el === document.activeElement")
+                assert page.locator("#plot .sel-label").all_text_contents() == [f"#{rank}"] * 3
+            chart.first.focus()
+            page.keyboard.press("ArrowRight")
+            assert chart.first.evaluate("s => getComputedStyle(s).outlineStyle") == "none"
+            assert page.locator("#plot .sel-label").all_text_contents() == ["#2"] * 3
         finally:
             browser.close()
 

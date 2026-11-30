@@ -55,7 +55,8 @@
 #fr-app .pw { position: relative; min-width: 0; overflow: hidden; }
 #fr-app .chart { display: block; touch-action: manipulation; user-select: none; }
 #fr-app .chart .zoom-box { fill: var(--accent); fill-opacity: .12; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
-#fr-app .chart:focus-visible { outline-offset: -2px; }
+#fr-app .chart:focus { outline: none; box-shadow: none; }
+#fr-app .chart:focus-visible .sel-ring { stroke: var(--accent); }
 #fr-app .chart .grid { stroke: var(--line); stroke-width: 1; }
 #fr-app .chart .axis { stroke: var(--text-2); stroke-width: 1; }
 #fr-app .chart .tick { fill: var(--text-2); font: 11px var(--font-ui); font-variant-numeric: tabular-nums; }

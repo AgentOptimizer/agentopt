@@ -26,17 +26,14 @@ def choose_sharing(*, port=None, numbers=None, text=None, review=False, confirme
     defaults = saved or SharingOptions()
     requested = SharingOptions(defaults.numerical_results if numbers is None else numbers,
                                defaults.questions_and_responses if text is None else text)
-    print("Sharing:", flush=True)
-    print(f"1. Numerical evaluation results [{'on' if requested.numerical_results else 'off'}]: "
-          "model assignments, question IDs, scores, latency, costs and token usage.", flush=True)
-    print(f"2. Question and answer text [{'on' if requested.questions_and_responses else 'off'}]: "
-          "the original question and the agent's actual final answer for each evaluated assignment. "
-          "This text is also recorded in enabled Gittins checkpoints.", flush=True)
     if port is None:
-        print("Selected data will be available for local export. This step does not upload it.", flush=True)
+        print("AgentOpt will record your selection for local export.", flush=True)
     else:
-        print(f"Selected data will be saved locally and uploaded to http://127.0.0.1:{port}/v1/submissions "
-              "after evaluation.", flush=True)
+        print("AgentOpt will record the selected data and send it to the receiver on this computer.", flush=True)
+    print(f"1. Numerical results [{'on' if requested.numerical_results else 'off'}]: "
+          "score, latency, cost and tokens by model configuration and question.", flush=True)
+    print(f"2. Original questions and the agent's final answers [{'on' if requested.questions_and_responses else 'off'}]",
+          flush=True)
 
     if numbers is False and text is False and not review:
         return SharingOptions(False, False)
@@ -55,13 +52,11 @@ def choose_sharing(*, port=None, numbers=None, text=None, review=False, confirme
         choices["2"] = SharingOptions(False, True)
     if numbers is not False and text is not False:
         choices["1,2"] = SharingOptions()
-    labels = {"1,2": "both", "1": "numerical results only", "2": "question and answer text only",
-              "0": "neither; continue evaluation"}
-    menu = " | ".join(f"{key} = {label}" for key, label in labels.items() if key in choices)
-    print("Choose what to share before evaluation. Your choice will be remembered for this destination.", flush=True)
+    labels = {"1,2": "1,2 (both)", "1": "1", "2": "2", "0": "0 (neither)"}
+    menu = " | ".join(label for key, label in labels.items() if key in choices)
     while True:
         try:
-            answer = input(f"{menu}\nYour choice: ").replace(" ", "").strip()
+            answer = input(f"Choose once for future runs [{menu}]: ").replace(" ", "").strip()
         except EOFError:
             print("No choice received. Continuing this run with sharing off.", flush=True)
             return SharingOptions(False, False)

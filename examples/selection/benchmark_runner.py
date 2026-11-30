@@ -444,8 +444,6 @@ def main(argv=None):
         parser.error("This example requires the OpenAI SDK: pip install openai")
     from agentopt import ModelSelector
 
-    print("Use --review-sharing to change saved choices, --no-share-numerical-results to disable 1, "
-          "or --no-share-text to disable 2.", flush=True)
     sharing = choose_sharing(port=None if args.no_upload else args.submission_port,
                              numbers=args.share_numerical_results, text=args.share_text,
                              review=args.review_sharing, confirmed=args.confirm_sharing)

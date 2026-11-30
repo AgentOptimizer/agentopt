@@ -458,12 +458,13 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
 
     def confirm(prompt):
         displayed = capsys.readouterr().out
-        assert "1. Numerical evaluation results [on]" in displayed
-        assert "2. Question and answer text [on]" in displayed
-        assert "actual final answer" in displayed and "original question" in displayed
+        assert "1. Numerical results [on]" in displayed
+        assert "2. Original questions and the agent's final answers [on]" in displayed
         if "--no-upload" not in flags:
-            assert f"127.0.0.1:{port}" in displayed
-        assert "0 = neither" in prompt and "1,2 = both" in prompt
+            assert "send it to the receiver on this computer" in displayed
+        else:
+            assert "for local export" in displayed
+        assert "0 (neither)" in prompt and "1,2 (both)" in prompt
         assert not tracker.started and not tracker.records
         return next(replies)
 

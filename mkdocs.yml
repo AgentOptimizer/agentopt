@@ -63,6 +63,7 @@ nav:
     - LlamaIndex: examples/llamaindex.md
   - Benchmark Results:
       - benchmark-results/index.md
+      - Pareto Frontiers: benchmark-results/frontiers.md
   - API Reference:
     - Selectors: api/selectors.md
     - Results: api/results.md
@@ -78,9 +79,11 @@ extra:
 
 extra_css:
   - stylesheets/extra.css
+  - stylesheets/frontiers.css
 
 extra_javascript:
   - javascripts/hero.js
+  - javascripts/frontiers.js
 
 markdown_extensions:
   - pymdownx.highlight:

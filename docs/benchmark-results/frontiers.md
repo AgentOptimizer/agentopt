@@ -5,7 +5,7 @@ hide:
 
 # Pareto Frontiers
 
-Each point is one way to assign a model to every role in an agent workflow. The frontier marks the assignments that no other assignment beats. It is numbered in the order you choose, lowest cost first by default. Pick a benchmark, then click a point to see which model runs each role. Hold the left mouse button and drag across the plotted area to zoom to that rectangle. Drag in either direction; the ticks show the selected range. Press Escape to cancel a drag. Use Reset zoom to restore all panels. For assignments at identical coordinates, choose an entry in the frontier list.
+Each point is one way to assign a model to every role in an agent workflow. The frontier marks the assignments that no other assignment beats. It is numbered in the order you choose, lowest cost first by default. Pick a benchmark, then click a point to see which model runs each role. Hold the left mouse button and drag across the plotted area to zoom to that rectangle. Drag in either direction; the ticks show the selected range. Press Escape to cancel a drag. Use ↺ at the top right of a plot to restore its full range. The list keeps the complete frontier in the chosen sort order. Selecting an entry reveals it in every projection, restoring only plots where the point was outside the zoomed range. For assignments at identical coordinates, choose an entry in the frontier list.
 
 <div id="fr-app" data-src="../../assets/frontiers/data.json"></div>
 

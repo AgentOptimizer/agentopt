@@ -22,7 +22,7 @@ def test_run_links_and_nearby_point_selection():
         try:
             page = browser.new_page(viewport={"width": 1250, "height": 950})
             page.route(origin + "/page", lambda r: r.fulfill(content_type="text/html",
-                       body='<div id="fr-app" data-src="/data"></div><script src="/app.js"></script>'))
+                       body='<meta charset="utf-8"><div id="fr-app" data-src="/data"></div><script src="/app.js"></script>'))
             page.route(origin + "/app.js", lambda r: r.fulfill(content_type="application/javascript",
                        path=root / "javascripts/frontiers.js"))
             page.route(origin + "/data", lambda r: r.fulfill(content_type="application/json", body=json.dumps(data)))
@@ -56,7 +56,9 @@ def test_run_links_and_nearby_point_selection():
             from math import dist
             near, front = positions()
             original_ticks = page.locator("#plot .tick").all_text_contents()
-            reset = page.get_by_role("button", name="Reset zoom")
+            reset = page.get_by_role("button", name="恢复当前图的全图视图")
+            assert reset.inner_text() == "↺"
+            assert page.get_by_role("button", name="Reset zoom").count() == 0
             assert reset.is_disabled()
             # Convert the actual plot bounds into viewport pixels for native input.
             left, top, width, height = chart.evaluate("""s => {
@@ -90,11 +92,72 @@ def test_run_links_and_nearby_point_selection():
                 {bubbles:true,cancelable:true,deltaY:120}))""")
             reset.click()
             assert positions() == [near, front]
+            assert reset.is_disabled()
+            assert page.locator("#sel dd").inner_text() == "neighbor"
+
+            # Selecting an off-screen frontier row after nested zooms reveals its marker.
+            for _ in range(2):
+                page.mouse.move(left + width * .2, top + height * .2)
+                page.mouse.down()
+                page.mouse.move(left + width * .7, top + height * .7, steps=5)
+                page.mouse.up()
+            assert reset.is_enabled() and page.locator("#fl .fi").count() == 2
+            page.locator("#fl .fi").last.click()
+            assert page.locator("#sel dd").inner_text() == "last"
+            assert page.locator("#fl .fi").last.get_attribute("aria-current") == "true"
+            assert positions() == [near, front]
+            assert reset.is_disabled()
+            assert chart.evaluate("s => s.dispatchEvent(new MouseEvent('contextmenu', {button:2,cancelable:true}))")
             assert page.locator("#plot .tick").all_text_contents() == original_ticks
+            # Three linked projections: keep in-range views and reveal off-screen rows.
+            benchmark["latency"] = True
+            for config, seconds in zip(benchmark["configs"], (1, 2, 3)):
+                config.append(seconds)
+            page.reload()
+            page.locator("button[data-mode='3d']").click()
+            panels = page.locator("#plot .pw")
+            assert panels.count() == 3 and reset.count() == 3
+
+            def zoom_around(panel, marker):
+                svg = panel.locator("svg.chart")
+                svg.scroll_into_view_if_needed()
+                area = svg.evaluate("""(s, i) => {
+                    const r = s.querySelector('clipPath rect').getBBox();
+                    const c = s.querySelectorAll('.fp')[i];
+                    const x = +c.getAttribute('cx'), y = +c.getAttribute('cy');
+                    const screen = (x,y) => new DOMPoint(x,y).matrixTransform(s.getScreenCTM());
+                    const a=screen(Math.max(r.x+1,x-35),Math.max(r.y+1,y-30));
+                    const b=screen(Math.min(r.x+r.width-1,x+35),Math.min(r.y+r.height-1,y+30));
+                    return [a.x,a.y,b.x,b.y];
+                }""", marker)
+                page.mouse.move(*area[:2])
+                page.mouse.down()
+                page.mouse.move(*area[2:], steps=5)
+                page.mouse.up()
+                assert panel.locator(".full-view").is_enabled()
+
+            zoom_around(panels.nth(0), 0)
+            zoom_around(panels.nth(1), 1)
+            kept = panels.nth(1).locator(".tick").all_text_contents()
+            panels.nth(0).locator(".full-view").click()
+            assert panels.nth(1).locator(".full-view").is_enabled()
+            zoom_around(panels.nth(0), 0)
+            page.locator("#fl .fi").last.click()
+            assert page.locator("#sel dd").inner_text() == "last"
+            assert panels.nth(0).locator(".full-view").is_disabled()
+            assert panels.nth(1).locator(".full-view").is_enabled()
+            assert kept == panels.nth(1).locator(".tick").all_text_contents()
+            for panel in panels.all():
+                assert panel.locator("svg.chart").evaluate("""s => {
+                    const r=s.querySelector('clipPath rect').getBBox();
+                    const ring=s.querySelector('.sel-ring');
+                    const x=+ring.getAttribute('cx'), y=+ring.getAttribute('cy');
+                    return x>=r.x && x<=r.x+r.width && y>=r.y && y<=r.y+r.height;
+                }""")
             data["submitted_runs_unavailable"] = True
             page.reload()
             notice.wait_for()
             assert "could not be loaded" in notice.inner_text()
-            assert page.locator("#plot svg.chart").is_visible()
+            assert page.locator("#plot svg.chart").first.is_visible()
         finally:
             browser.close()

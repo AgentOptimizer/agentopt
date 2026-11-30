@@ -5,7 +5,7 @@
    [id, model index per role, quality, cost per 1k queries, latency in seconds (HotpotQA and MathQA only)]. */
 (function () {
   'use strict';
-  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Click and drag a box to zoom; press Escape to cancel. Hover or tap a point for details. Numbers follow the sort order above. With a chart focused, the arrow keys step through the numbers.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
+  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above. With a chart focused, the arrow keys step through the numbers.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
 
   function mount(root) {
     root.innerHTML = TEMPLATE;
@@ -18,11 +18,7 @@
   status.setAttribute('role', 'status');
   status.hidden = true;
   root.prepend(status);
-  var views = [], reset = h('button', 'reset-zoom', 'Reset zoom');
-  reset.type = 'button';
-  reset.disabled = true;
-  $('.sortrow').appendChild(reset);
-  reset.addEventListener('click', function () { views = []; renderPanels(); });
+  var views = [];
 
   function showStatus(message) {
     status.textContent = message || '';
@@ -204,7 +200,6 @@
   /* ---------- chart panels ---------- */
   function renderPanels() {
     var b = B(), host = $('#plot'), specs = SPECS[mode];
-    reset.disabled = !views.some(Boolean);
     host.replaceChildren(); panels = [];
     var grid = h('div', 'panels ' + (mode === '3d' ? 'p3' : 'p2'));
     host.appendChild(grid);
@@ -270,7 +265,6 @@
       };
       setHover(-1, null);
       drawPanel(wr, spec, k);
-      reset.disabled = false;
       panels[k].svg.focus({preventScroll: true});
     });
     wr.addEventListener('pointercancel', cancel);
@@ -279,8 +273,15 @@
       if (ev.key === 'Escape' && drag) { skipClick = true; cancel(); }
     });
     wr.addEventListener('click', function (ev) {
-      if (skipClick) { ev.stopPropagation(); skipClick = false; }
+      if (skipClick && ev.detail && panels[k].svg.contains(ev.target)) { ev.stopPropagation(); skipClick = false; }
     }, true);
+  }
+
+  function restorePanel(wr, spec, k) {
+    views[k] = null;
+    setHover(-1, null);
+    drawPanel(wr, spec, k);
+    panels[k].svg.focus({preventScroll: true});
   }
 
   function drawPanel(wr, spec, k) {
@@ -289,7 +290,7 @@
     if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
     else if (big) hgt = Math.round(Math.min(380, Math.max(300, w * 0.44)));
     else hgt = Math.round(Math.min(300, Math.max(250, w * 0.68)));
-    var m = { l: big ? 58 : 52, r: 16, t: 12, b: big ? 50 : 46 };
+    var m = { l: big ? 58 : 52, r: 16, t: 38, b: big ? 50 : 46 };
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
       width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: k === 0 ? '0' : '-1',
@@ -329,6 +330,13 @@
     marks.appendChild(hovG); marks.appendChild(selG);
     var tip = h('div', 'tip'); tip.hidden = true;
     wr.replaceChildren(svg, tip);
+    var fullView = h('button', 'full-view', '↺');
+    fullView.type = 'button';
+    fullView.disabled = !views[k];
+    fullView.setAttribute('aria-label', '恢复当前图的全图视图');
+    fullView.title = '恢复当前图的全图视图';
+    fullView.addEventListener('click', function () { restorePanel(wr, spec, k); });
+    wr.appendChild(fullView);
     var p = { svg: svg, P: P, fset: fset, selG: selG, hovG: hovG, tip: tip, w: w, h: hgt };
     p.m = m; p.iw = mp.iw; p.ih = mp.ih;
     p.position = function (ev) { return new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse()); };
@@ -362,7 +370,6 @@
       t.textContent = '#' + r; p.selG.appendChild(t);
     }
   }
-  function updateSelMarkers() { panels.forEach(updateSelMarker); }
 
   function setHover(i, src) {
     var b = B();
@@ -397,7 +404,7 @@
     }
     if (ev.key === 'Home') np = 0;
     if (ev.key === 'End') np = ord.length - 1;
-    selectConfig(ord[np]);
+    selectConfig(ord[np], true);
   }
 
   /* ---------- selection panel ---------- */
@@ -440,7 +447,7 @@
           ? 'Another assignment is at least as good on quality, cost and latency.'
           : 'Another assignment costs no more and scores at least as high.'));
         var btn = h('button', 'linkbtn', 'Show that assignment'); btn.type = 'button';
-        btn.addEventListener('click', function () { selectConfig(dom); });
+        btn.addEventListener('click', function () { selectConfig(dom, true); });
         box.appendChild(btn);
       }
     }
@@ -460,7 +467,7 @@
       btn.appendChild(h('span', 'n', '#' + (k + 1))); btn.appendChild(h('span', 'q', fmtQ(c[2]))); btn.appendChild(h('span', 'c', fmtCost(c[3])));
       btn.appendChild(h('span', 'l', mode === '3d' ? fmtLat(c[4]) : ''));
       btn.appendChild(h('span', 'm', b.roles.map(function (role, r) { return modelOf(b, c, r); }).join(' · ')));
-      btn.addEventListener('click', function () { selectConfig(i); });
+      btn.addEventListener('click', function () { selectConfig(i, true); });
       list.appendChild(btn);
     });
     box.appendChild(list);
@@ -479,7 +486,22 @@
   }
 
   /* ---------- state changes ---------- */
-  function selectConfig(i) { sel = i; setHover(-1, null); updateSelMarkers(); drawSel(); markList(); }
+  function selectConfig(i, reveal) {
+    sel = i;
+    setHover(-1, null);
+    panels.forEach(function (p, k) {
+      if (reveal && views[k] && !p.inside(p.P[i])) {
+        var focused = document.activeElement === p.svg;
+        views[k] = null;
+        drawPanel(p.svg.parentElement, SPECS[mode][k], k);
+        if (focused) panels[k].svg.focus({preventScroll: true});
+      } else {
+        updateSelMarker(p);
+      }
+    });
+    drawSel();
+    markList();
+  }
   function hashFor() { return slug(B().id) + (mode === '3d' ? '-3d' : ''); }
   function syncHash() { try { history.replaceState(null, '', '#' + hashFor()); } catch (e) { /* ignore */ } }
   function updateViewbar() {

@@ -1,9 +1,14 @@
 """User benchmark loading and a terminal stop through the real selection loop."""
 
+import asyncio
 import importlib.util
 import json
 import signal
+import socket
+import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -86,7 +91,7 @@ def test_terminal_sigint_saves_real_partial_run(monkeypatch, tmp_path, capsys, m
     output = tmp_path / "results.json"
     final = runner.main([
         "--dataset", str(source), "--models", "first", "second",
-        "--objective-mode", mode, "--output", str(output), "--max-concurrent", "2",
+        "--objective-mode", mode, "--output", str(output), "--max-concurrent", "2", "--no-upload",
     ])
     saved = json.loads(output.read_text())
     assert final.is_final and saved["is_final"]
@@ -167,7 +172,7 @@ def test_multi_objective_runner_saves_actual_frontier(monkeypatch, tmp_path, fla
     figure = tmp_path / "frontier.png"
     result = runner.main([
         "--dataset", str(source), "--models", "first", "second",
-        "--objective-mode", "multi", "--plot-output", str(figure), *flags,
+        "--objective-mode", "multi", "--plot-output", str(figure), "--no-upload", *flags,
         "--output", str(output),
     ])
 
@@ -394,7 +399,7 @@ def test_sdk_guide_records_each_cell_once_on_reopen(tmp_path, mock_upstream, mon
     dataset = tmp_path / "one.jsonl"
     dataset.write_text(json.dumps({"input": "Capital of France?", "expected": "Paris"}))
     args = ["--dataset", str(dataset), "--models", "gpt-4o-mini", "gpt-4.1-nano",
-            "--output", str(tmp_path / "result.json")]
+            "--output", str(tmp_path / "result.json"), "--no-upload"]
     first = runner.main(args)
     assert first.total_evaluations == mock_upstream.request_count == 2
     assert first.selection_cost > 0
@@ -405,15 +410,48 @@ def test_sdk_guide_records_each_cell_once_on_reopen(tmp_path, mock_upstream, mon
     assert resumed.total_evaluations == mock_upstream.request_count == 2
 
 
-@pytest.mark.parametrize("flags,numbers,text", [
-    ([], True, True),
-    (["--no-share-text"], True, False),
-    (["--no-share-numerical-results"], False, True),
-    (["--no-share-text", "--no-share-numerical-results"], False, False),
+@pytest.fixture
+def submission_receiver(tmp_path):
+    from aiohttp.test_utils import TestServer
+    from agentopt.submission_api import create_app
+
+    db = tmp_path / "submissions.db"
+    loop = asyncio.new_event_loop()
+    server = TestServer(create_app(db))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(loop.run_forever)
+        try:
+            asyncio.run_coroutine_threadsafe(server.start_server(), loop).result(timeout=10)
+            yield db, server.port
+        finally:
+            asyncio.run_coroutine_threadsafe(server.close(), loop).result(timeout=10)
+            loop.call_soon_threadsafe(loop.stop)
+    loop.close()
+
+
+@pytest.mark.parametrize("flags,numbers,text,delivery", [
+    ([], True, True, "stored"),
+    (["--no-share-text"], True, False, "stored"),
+    (["--no-share-numerical-results"], False, True, "stored"),
+    (["--no-share-text", "--no-share-numerical-results"], False, False, "off"),
+    (["--no-upload", "--submission-output", "custom.json"], True, True, "off"),
+    ([], True, True, "offline"),
 ])
-def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, flags, numbers, text):
+def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys, flags, numbers, text,
+                                                  delivery, submission_receiver, request):
+    db, port = submission_receiver
+    monkeypatch.chdir(tmp_path)
+    if delivery == "offline":
+        # Reserve an unused local port without starting a listener.
+        unavailable = socket.socket()
+        request.addfinalizer(unavailable.close)
+        unavailable.bind(("127.0.0.1", 0))
+        port = unavailable.getsockname()[1]
+    elif delivery == "off":
+        monkeypatch.setattr(runner, "upload_submission", lambda *a, **kw: pytest.fail("Unexpected upload"))
     tracker = RecordingTracker()
-    source, output, share = [tmp_path / name for name in ("qa.jsonl", "results.json", "share.json")]
+    source, output = tmp_path / "qa.jsonl", tmp_path / "results.json"
+    share = tmp_path / ("custom.json" if "--submission-output" in flags else "submission.json")
     source.write_text('{"input":"input marker","expected":"reference marker"}\n')
     factory = agentopt.ModelSelector
     monkeypatch.setitem(sys.modules, "openai", SimpleNamespace())
@@ -430,7 +468,15 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, flags,
 
     monkeypatch.setattr(runner, "AnswerAgent", LocalAgent)
     runner.main(["--dataset", str(source), "--output", str(output), "--models", "local",
-                 "--submission-output", str(share), "--no-checkpoint", *flags])
+                 "--submission-port", str(port), "--no-checkpoint", *flags])
+    displayed = capsys.readouterr()
+    assert displayed.out.index("Sharing:") < displayed.out.index("Each evaluation runs")
+    assert ("Upload unconfirmed" in displayed.err) == (delivery == "offline")
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute("SELECT result_json FROM submissions").fetchall()
+        texts = conn.execute("SELECT records_json FROM submission_text").fetchall()
+    assert len(rows) == int(delivery == "stored")
+    assert len(texts) == int(delivery == "stored" and text)
     assert "input marker" not in output.read_text() and "answer marker" not in output.read_text()
     assert share.exists() == (numbers or text)
     if share.exists():
@@ -440,3 +486,8 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, flags,
         assert ("numerical_results" in doc) == numbers
         assert ("input marker" in payload) == ("answer marker" in payload) == text
         assert "reference marker" not in payload
+        if rows:
+            stored = json.loads(rows[0][0])
+            if texts:
+                stored["questions_and_responses"] = json.loads(texts[0][0])
+            assert stored == doc

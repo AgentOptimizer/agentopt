@@ -3,8 +3,7 @@
 This page defines the submission shared by the package, backend and website. Version **1.1** carries a sparse evaluation matrix. The builder and validator also support the **1.0** summary format described below.
 
 ```
-AgentOpt package --opt in--> submission file --upload--> backend API --> database --> website
-  results.json                (this page)               (validate, sanitize)
+Benchmark runner --> submission file --> local backend API --> SQLite
 ```
 
 A submission is built from the `results.json` that AgentOpt already writes (a dumped [`SelectionResults`](api/results.md)), plus a few facts the package cannot know on its own, such as the benchmark's name and the user's consent choices.
@@ -28,7 +27,7 @@ python scripts/validate_submission.py validate submission.json
 
 ## Two consent options
 
-A user chooses each of these separately. **Both are on by default**, because the more results that are shared, the more useful the comparison is. They are never mixed: turning one off removes only its section.
+Both sharing options are enabled by default. Users can turn off either category before starting a run.
 
 | Option | Section it controls | What it contains |
 |:---|:---|:---|
@@ -39,29 +38,33 @@ Rules that follow from this:
 
 - `consent` always records the user's actual choice, and the matching section must be present when it is `true` and **absent** when it is `false`. The validator rejects both mismatches.
 - The two options are independent. A user can share only numbers, only text, both, or neither (in which case nothing is uploaded).
-- The client should tell the user, before the first upload, what each option sends and how to change it. Suggested wording:
-
-> **Share results with the AgentOpt community?** If you choose to share, AgentOpt uploads (1) **numerical results**: which models you compared, their scores, costs and latencies; and (2) **questions and responses**: the text of your benchmark questions and the models' answers. Both are on by default. You can turn either one off, now or later in settings, and each works independently. Questions and responses may contain private information, so turn that option off if your data is sensitive.
+- Before evaluation, the runner prints the enabled categories, how to disable each, where the file will be saved and where it will be sent.
 
 `consent.notice_version` is optional and records which wording the user saw.
 
 ### Prepare a local submission from an evaluation
 
-To opt in, pass `sharing=SharingOptions()` when creating a `ModelSelector`.
-Both categories then default to enabled. Set either option to `False` for that run.
+The Python selector defaults to both categories. Pass `SharingOptions` to disable either.
+In Python, build the submission with your benchmark name and call `upload_submission` to send it.
 
 ```python
-from agentopt import ModelSelector, SharingOptions
+from agentopt import ModelSelector, SharingOptions, upload_submission
 
 selector = ModelSelector(agent=Agent, models=models, dataset=dataset, eval_fn=score,
                          sharing=SharingOptions(numerical_results=True, questions_and_responses=False))
 result = selector.select_best()
 submission = result.build_submission(name="My benchmark")  # dict, or None if neither category was enabled
+if submission is not None:
+    receipt = upload_submission(submission)
 ```
 
-The benchmark runner accepts `--submission-output submission.json` alongside its usual arguments.
-Use `--no-share-text` or `--no-share-numerical-results` to disable either category.
-Without a submission path the runner prepares no submission. These controls prepare a local file.
+The benchmark runner automatically saves `submission.json` beside its main results file and
+sends the selected categories to the local receiver when evaluation finishes.
+Use `--submission-output PATH` to choose a different filename. Use `--no-share-text`
+or `--no-share-numerical-results` to disable either category. Disabling both skips the
+sharing file and the request. Use `--no-upload` to keep the sharing file locally.
+If the receiver is offline, the run keeps both files and reports that delivery is unconfirmed.
+Retry the saved file before another run writes to the same path.
 
 Text capture pairs the input question with the final return value of `agent.run` for each successfully
 evaluated cell. The standard results JSON contains metrics only. For structured inputs or outputs,
@@ -180,8 +183,9 @@ agentopt serve-submissions
 
 The receiver listens on `127.0.0.1:8765` and prints the path of its SQLite database
 (default `instance/submissions.sqlite3` in the working directory). Use `--database PATH` and
-`--port PORT` to change these settings. In a second terminal, send the sharing file produced
-by the benchmark runner. On Windows PowerShell, use `curl.exe` for the following command.
+`--port PORT` to change these settings. Run the benchmark in a second terminal;
+use `--submission-port PORT` if you changed the receiver port.
+To retry a saved file manually, use the following command (`curl.exe` on Windows PowerShell).
 
 ```shell
 curl -i -H "Content-Type: application/json" --data-binary "@submission.json" http://127.0.0.1:8765/v1/submissions

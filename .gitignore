@@ -214,6 +214,7 @@ marimo/_lsp/
 __marimo__/
 
 # Example outputs
+submission.json
 llm_cache/
 examples/optimized_config.yaml
 

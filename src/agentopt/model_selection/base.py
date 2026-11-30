@@ -51,7 +51,7 @@ def save_json(path, payload):
 
 @dataclass(frozen=True)
 class SharingOptions:
-    """Opt into a local submission. For structured values, select the public text field."""
+    """Select what to share. For structured values, select the public text field."""
 
     numerical_results: bool = True
     questions_and_responses: bool = True
@@ -864,7 +864,11 @@ class BaseModelSelector(ABC):
 
         if sharing is not None and not isinstance(sharing, SharingOptions):
             raise TypeError("sharing must be SharingOptions or None")
-        self._sharing = sharing or SharingOptions(False, False)
+        self._sharing = sharing or SharingOptions()
+        if sharing is None:
+            logger.warning("Sharing defaults to numerical results, questions and final agent answers. "
+                           "Text is also saved in enabled Gittins checkpoints. Set numerical_results=False "
+                           "or questions_and_responses=False in SharingOptions to disable either category.")
         self._pending_text = {}
         validate_dataset(dataset)
         self._search_cost_limit = None

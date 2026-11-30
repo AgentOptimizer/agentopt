@@ -70,6 +70,11 @@ and the OpenAI SDK in a Python 3.12+ environment:
 python -m pip install -e . openai
 ```
 
+By default the runner records numerical results, questions and final agent answers in
+`submission.json` and sends them to the local receiver started by `agentopt serve-submissions`.
+Use `--no-share-text` or `--no-share-numerical-results` to turn either category off.
+Use both flags to skip sharing entirely, or `--no-upload` to keep the sharing file on disk only.
+
 Set `OPENAI_API_KEY` in your environment. The following command makes real API
 calls; replace the model names with ones available to your account:
 

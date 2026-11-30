@@ -1,4 +1,4 @@
-"""Local HTTP receiver for opt-in AgentOpt benchmark submissions."""
+"""Local HTTP receiver for AgentOpt benchmark submissions."""
 import asyncio
 import hashlib
 import json
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from .submission_client import DEFAULT_PORT
 from .submission_format import validate
 
 
@@ -112,5 +113,5 @@ def _serve(args):
 def register_submission_subparser(subparsers):
     parser = subparsers.add_parser("serve-submissions", help="Receive benchmark submissions on localhost")
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE, help=f"SQLite path (default {DEFAULT_DATABASE})")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.set_defaults(func=_serve)

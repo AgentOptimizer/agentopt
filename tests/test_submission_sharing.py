@@ -97,8 +97,8 @@ def test_resume_respects_choices_for_old_and_new_cells(tmp_path, initial, resume
         assert "questions_and_responses" not in doc
 
 
-def test_sharing_is_opt_in_and_extracts_only_selected_fields():
+def test_default_sharing_and_structured_field_selection():
     for options in [None, SharingOptions(question_text=lambda x: x["question"], response_text=lambda x: x["answer"])]:
-        selector, _ = local_selector(options, structured=True)
+        selector, _ = local_selector(options, structured=options is not None)
         result = selector.select_best()
-        check_submission(result.build_submission(name="QA"), options is not None, options is not None)
+        check_submission(result.build_submission(name="QA"), True, True)

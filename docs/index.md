@@ -57,12 +57,22 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 
 ## AgentOpt in action
 
-<figure class="ao-overview" markdown>
-
-[![Illustrative HotpotQA overview of evaluation spending and quality–cost recommendations](assets/hotpotqa_cost_frontier_20seed_recommendations.png)](assets/hotpotqa_cost_frontier_20seed_recommendations.png)
-
-<figcaption>CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The right panel shows the quality and per-question cost of the recommended configurations.</figcaption>
-
+<figure class="ao-overview">
+<div class="ao-chart-grid">
+<section class="ao-chart-panel">
+<h3>HotpotQA search cost</h3>
+<p class="ao-chart-summary"><strong>84.1%</strong> lower evaluation spend</p>
+--8<-- "hotpotqa-evaluation.svg"
+<p class="ao-chart-note">Mean across 20 runs. Error bar shows ±2 standard errors.</p>
+</section>
+<section class="ao-chart-panel">
+<h3>Recommended configurations</h3>
+<p class="ao-chart-summary"><strong>64.33%</strong> recall · <strong>97.66%</strong> precision</p>
+--8<-- "hotpotqa-recommendations.svg"
+<p class="ao-chart-note">Runs recommending a configuration <span class="ao-frequency">0 <i aria-hidden="true"></i> 20</span></p>
+</section>
+</div>
+<figcaption>CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The recommendations panel shows the quality and per-question cost of the recommended configurations. Checkpoints were selected retrospectively for this illustration.</figcaption>
 </figure>
 
 ## Watch the demo

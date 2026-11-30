@@ -580,18 +580,43 @@
 
 /* Homepage overview artwork. */
 .md-typeset .ao-overview {
-  max-width: 100%;
-  margin: 1.5em 0;
-}
-.md-typeset .ao-overview img {
-  display: block;
   width: 100%;
-  border-radius: 12px;
+  margin: 1.4em 0;
+  text-align: left;
 }
-.md-typeset .ao-overview figcaption {
-  max-width: 100%;
+.ao-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .75rem;
+}
+.ao-chart-panel {
+  min-width: 0;
+  padding: .9rem;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: .6rem;
+  background: color-mix(in srgb, var(--md-accent-fg-color) 4%, var(--md-default-bg-color));
+}
+.md-typeset .ao-chart-panel h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.md-typeset .ao-chart-summary { margin: .2rem 0 .8rem; font-size: .8rem; }
+.ao-chart-summary strong { color: var(--md-accent-fg-color); }
+.ao-overview {
+  --frequency-low: #e6dfff;
+  --frequency-high: #673abb;
+}
+.md-typeset .ao-chart-note, .md-typeset .ao-overview figcaption {
   color: var(--md-default-fg-color--light);
+  font-size: .72rem;
+  line-height: 1.5;
 }
+.md-typeset .ao-chart-note { margin: .7rem 0 0; }
+.ao-frequency { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
+.ao-frequency i {
+  width: 2.4rem;
+  height: .4rem;
+  border-radius: 1rem;
+  background: linear-gradient(to right, var(--frequency-low), var(--frequency-high));
+}
+.md-typeset .ao-overview figcaption { max-width: none; margin: .65rem 0 0; text-align: left; font-style: normal; }
 
 /* Embedded homepage walkthrough. */
 .md-typeset .ao-demo {

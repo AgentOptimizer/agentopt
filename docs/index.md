@@ -24,7 +24,7 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 
 <div class="ao-ctas" markdown>
 
-[Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
+[Explore benchmark frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
 [Get started](getting-started/quickstart.md){ .md-button }
 [Watch the demo](demo.md){ .md-button }
 
@@ -55,6 +55,19 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 
 ---
 
+## AgentOpt in action
+
+<figure class="ao-overview" markdown>
+
+[![Illustrative HotpotQA overview of evaluation spending and quality–cost recommendations](assets/hotpotqa_cost_frontier_20seed_recommendations.png)](assets/hotpotqa_cost_frontier_20seed_recommendations.png)
+
+<figcaption>Illustrative overview of a HotpotQA search: evaluation spending and quality–cost recommendations.</figcaption>
+
+</figure>
+
+[Watch the walkthrough](demo.md){ .md-button }
+[Explore benchmark frontiers](benchmark-results/frontiers.md){ .md-button }
+
 ## Why AgentOpt
 
 Choosing models for an agent means balancing quality and deployment cost across its workflow. For example, with **10 candidate models for each of three roles**, there are already **1,000 configurations** to compare. A planner's output affects what a solver can do, so AgentOpt evaluates complete model assignments against your task's final score.
@@ -81,11 +94,11 @@ Choosing models for an agent means balancing quality and deployment cost across 
 
 </div>
 
-## Explore the trade-offs
+## Pareto frontiers across benchmarks
 
 The **Pareto frontier** contains configurations for which improving quality requires spending more: no other evaluated configuration is at least as good on both objectives and strictly better on one. Different points serve different deployment budgets.
 
-[Open the interactive Pareto Explorer](benchmark-results/frontiers.md){ .md-button .md-button--primary }
+[Explore benchmark frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
 
 Compare recorded quality–cost frontiers across HotpotQA, MathQA, and six SCOPE datasets. Click a point to see the model assigned to each role. HotpotQA and MathQA also offer a view that includes recorded latency.
 
@@ -98,7 +111,7 @@ The explorer shows complete benchmark measurements. To see estimated recommendat
 | Your goal | Explore quality and deployment cost together | Optimize one scoring objective |
 | Output | An estimated Pareto recommendation set | One recommended configuration |
 | Mode | `objective_mode="multi"` | `objective_mode="single"` (API default) |
-| Evidence | [Recommendation results and scope](benchmark-results/multi-objective.md) | [Quality rankings and selector comparisons](benchmark-results/single-objective.md) |
+| Learn more | [Live recommendation guide](getting-started/your-benchmark.md) | [Single-objective algorithms](concepts/algorithms.md) |
 
 **Cost-Coupled Gittins (CC-Gittins)** is AgentOpt's core algorithm for multi-objective model recommendation. It allocates evaluations across configurations and questions to explore quality–cost trade-offs. See [how the algorithms work](concepts/algorithms.md).
 

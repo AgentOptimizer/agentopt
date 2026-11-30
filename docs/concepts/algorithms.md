@@ -80,3 +80,5 @@ and Gittins' model-based stopping advice express different reasons to end or
 reconsider a search.
 
 Gittins, UCB, and random baselines are included in the standard installation. See [advanced_algorithms.py](https://github.com/AgentOptimizer/agentopt/blob/main/examples/selection/local/advanced_algorithms.py) for runnable examples.
+
+For supplementary quality rankings and comparisons of single-objective selectors, see the [single-objective benchmark results](../benchmark-results/index.md). These recorded experiments do not evaluate multi-objective Pareto recommendation sets.

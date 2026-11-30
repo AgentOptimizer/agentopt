@@ -577,3 +577,18 @@
 [data-md-color-scheme="default"] .ao-efficient {
   background: rgba(76, 175, 80, 0.15);
 }
+
+/* Homepage overview artwork. */
+.md-typeset .ao-overview {
+  max-width: 100%;
+  margin: 1.5em 0;
+}
+.md-typeset .ao-overview img {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+}
+.md-typeset .ao-overview figcaption {
+  max-width: 100%;
+  color: var(--md-default-fg-color--light);
+}

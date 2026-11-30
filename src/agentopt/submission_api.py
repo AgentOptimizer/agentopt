@@ -1,0 +1,116 @@
+"""Local HTTP receiver for opt-in AgentOpt benchmark submissions."""
+import asyncio
+import hashlib
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from aiohttp import web
+
+from .submission_format import validate
+
+
+DEFAULT_DATABASE = Path("instance/submissions.sqlite3")
+MAX_BODY_BYTES = 32 * 1024 * 1024
+
+
+def _unique_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate JSON field")
+        fields[key] = value
+    return fields
+
+
+def _canonical_json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _initialize(database):
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database)) as db:
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS submissions (
+                submission_id TEXT PRIMARY KEY NOT NULL,
+                received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                content_hash TEXT NOT NULL,
+                result_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS submission_text (
+                submission_id TEXT PRIMARY KEY NOT NULL REFERENCES submissions ON DELETE CASCADE,
+                records_json TEXT NOT NULL
+            );
+        """)
+
+
+def _receive(database, body):
+    try:
+        doc = json.loads(body.decode("utf-8-sig"), object_pairs_hook=_unique_fields)
+        canonical = _canonical_json(doc)
+    except (ValueError, RecursionError):
+        return 400, {"error": "Expected a UTF-8 JSON document with unique fields and finite numbers."}
+
+    try:
+        problems = validate(doc)
+    except (RecursionError, OverflowError):
+        return 422, {"error": "Submission exceeds representable field limits."}
+    if problems:
+        return 422, {"error": "Invalid submission", "problems": problems[:10]}
+    consent = doc["consent"]
+    if not (consent["numerical_results"] or consent["questions_and_responses"]):
+        return 422, {"error": "Both sharing options are disabled."}
+
+    submission_id = doc["submission_id"]
+    digest = hashlib.sha256(canonical.encode("ascii")).hexdigest()
+    text = doc.pop("questions_and_responses", None)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("PRAGMA foreign_keys = ON")
+        inserted = db.execute("""
+            INSERT INTO submissions(submission_id, content_hash, result_json) VALUES (?, ?, ?)
+            ON CONFLICT(submission_id) DO NOTHING
+        """, (submission_id, digest, _canonical_json(doc)))
+        if not inserted.rowcount:
+            previous, = db.execute("SELECT content_hash FROM submissions WHERE submission_id = ?",
+                                   (submission_id,)).fetchone()
+            if previous != digest:
+                return 409, {"error": "This submission ID already exists with different content."}
+            return 200, {"status": "already_stored", "submission_id": submission_id}
+        if text is not None:
+            db.execute("INSERT INTO submission_text(submission_id, records_json) VALUES (?, ?)",
+                       (submission_id, _canonical_json(text)))
+    return 201, {"status": "stored", "submission_id": submission_id}
+
+
+def create_app(database):
+    database = Path(database).resolve()
+    _initialize(database)
+    app = web.Application(client_max_size=MAX_BODY_BYTES)
+
+    async def submit(request):
+        if request.content_type != "application/json":
+            return web.json_response({"error": "Use Content-Type: application/json."}, status=415)
+        body = await request.read()
+        try:
+            status, reply = await asyncio.to_thread(_receive, database, body)
+        except sqlite3.OperationalError:
+            return web.json_response({"error": "Submission database unavailable."}, status=503)
+        return web.json_response(reply, status=status)
+
+    app.router.add_post("/v1/submissions", submit)
+    return app
+
+
+def _serve(args):
+    database = args.database.resolve()
+    app = create_app(database)
+    print(f"Submission database: {database}", flush=True)
+    web.run_app(app, host="127.0.0.1", port=args.port)
+
+
+def register_submission_subparser(subparsers):
+    parser = subparsers.add_parser("serve-submissions", help="Receive benchmark submissions on localhost")
+    parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE, help=f"SQLite path (default {DEFAULT_DATABASE})")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.set_defaults(func=_serve)

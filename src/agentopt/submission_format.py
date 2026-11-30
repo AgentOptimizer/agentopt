@@ -70,6 +70,8 @@ def _scan_secrets(value, path, errors):
                 return
     elif isinstance(value, dict):
         for k, v in value.items():
+            if any(pattern.search(k) for pattern in SECRET_PATTERNS):
+                errors.add(path, "field name looks like a credential or secret")
             _scan_secrets(v, f"{path}.{k}", errors)
     elif isinstance(value, list):
         for i, v in enumerate(value):
@@ -248,7 +250,6 @@ def _text(items, doc, errors):
                 errors.add(rp, "response scores require numerical sharing")
             if "score" in resp and not _num(resp["score"]):
                 errors.add(rp, "score must be a finite number")
-    _scan_secrets(items, path, errors)
 
 
 def _matrix(doc, errors):
@@ -308,10 +309,10 @@ def validate(doc):
     if doc.get("schema_version") not in (SCHEMA_VERSION, MATRIX_VERSION):
         errors.add("schema_version", "unsupported submission version")
     sid = doc.get("submission_id")
-    if not isinstance(sid, str) or not UUID_RE.match(sid):
+    if not isinstance(sid, str) or not UUID_RE.fullmatch(sid):
         errors.add("submission_id", "must be a lowercase UUID string")
     created = doc.get("created_at")
-    if not isinstance(created, str) or not TIME_RE.match(created):
+    if not isinstance(created, str) or not TIME_RE.fullmatch(created):
         errors.add("created_at", "must be a UTC timestamp like 2026-11-29T22:00:00Z")
     else:
         try:
@@ -347,7 +348,6 @@ def validate(doc):
         if not _int(nq) or not 1 <= nq <= MAX_QUESTIONS:
             errors.add("benchmark.num_questions", f"must be an integer from 1 to {MAX_QUESTIONS}")
             bench_ok = False
-        _scan_secrets({k: bench.get(k) for k in ("name", "description", "metric")}, "benchmark", errors)
 
     run = doc.get("run")
     run_ok = _keys(run, "run", ["results_kind", "total_configurations", "evaluated_cells"],
@@ -399,6 +399,8 @@ def validate(doc):
         _matrix(doc, errors)
     if bench_ok and "questions_and_responses" in doc and consent_ok and consent.get("questions_and_responses") is True:
         _text(doc["questions_and_responses"], doc, errors)
+    if not errors:
+        _scan_secrets(doc, "submission", errors)
     return list(errors)
 
 

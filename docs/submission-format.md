@@ -170,6 +170,39 @@ It checks types and size limits, rejects unknown fields, enforces the consent ru
 
 Size limits in 1.0: up to 10,000 configurations, 100,000 questions, 20 roles, 20,000 characters per question and 50,000 per response. The backend may set lower request limits.
 
+## Send a saved submission to the local API
+
+From a checkout with AgentOpt installed, start the receiver in one terminal.
+
+```shell
+agentopt serve-submissions
+```
+
+The receiver listens on `127.0.0.1:8765` and prints the path of its SQLite database
+(default `instance/submissions.sqlite3` in the working directory). Use `--database PATH` and
+`--port PORT` to change these settings. In a second terminal, send the sharing file produced
+by the benchmark runner. On Windows PowerShell, use `curl.exe` for the following command.
+
+```shell
+curl -i -H "Content-Type: application/json" --data-binary "@submission.json" http://127.0.0.1:8765/v1/submissions
+```
+
+The API validates each file (up to 32 MiB) and checks both sharing choices before opening a write
+transaction. A new submission returns HTTP 201 and its ID. Reposting the same JSON with the same ID
+returns 200. Reusing that ID for different content returns 409 and preserves the original.
+Malformed JSON returns 400. A format or consent mismatch, including both options disabled, returns 422.
+
+Each accepted ID has one row in `submissions`. Its `result_json` contains the envelope, matrix
+and numerical results as supplied. For text sharing, a separate row in `submission_text`
+holds `records_json` under the same ID. The receiver commits both together.
+To inspect stored runs without reading any questions or answers, query the database:
+
+```sql
+SELECT submission_id, json_extract(result_json, '$.benchmark.name') AS benchmark,
+       json_extract(result_json, '$.run.evaluated_cells') AS evaluated_cells
+FROM submissions;
+```
+
 ## Notes for the backend
 
 - Treat every upload as untrusted. Re-run these checks on the server and apply your own sanitizing; client-side validation is a courtesy only.

@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img width="900" alt="HotpotQA evaluation cost and quality–cost recommendations" src="docs/assets/hotpotqa_cost_frontier_20seed_recommendations.png" />
+  <img width="900" alt="HotpotQA evaluation cost and recommendations by mean F1 and deployment cost per 1,000 queries" src="docs/assets/hotpotqa_cost_frontier_20seed_recommendations.png" />
 </p>
 
 ---

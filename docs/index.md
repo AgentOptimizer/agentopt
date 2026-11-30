@@ -72,7 +72,7 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 <p class="ao-chart-note">Runs recommending a configuration <span class="ao-frequency">0 <i aria-hidden="true"></i> 20</span></p>
 </section>
 </div>
-<figcaption>CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The recommendations panel shows the quality and per-question cost of the recommended configurations. Checkpoints were selected retrospectively for this illustration.</figcaption>
+<figcaption>CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The recommendations panel shows the quality and deployment cost per 1,000 queries for the recommended configurations. Checkpoints were selected retrospectively for this illustration.</figcaption>
 </figure>
 
 ## Watch the demo

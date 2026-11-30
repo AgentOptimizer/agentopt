@@ -38,9 +38,16 @@
   function val(c, k) { return c[KEYS[k].i]; }
   function slug(id) { return id.replace(/_/g, '-'); }
   function roleName(r) { return r.replace(/_/g, ' '); }
-  function fmtCost(c) { return c >= 100 ? '$' + Math.round(c).toLocaleString('en-US') : c >= 1 ? '$' + c.toFixed(2) : '$' + c.toFixed(3); }
-  function fmtLat(s) { return (s >= 100 ? Math.round(s) : s.toFixed(1)) + ' s'; }
-  function fmtQ(q) { return q.toFixed(3); }
+  function formatMeasured(value, decimals) {
+    var rounded = value.toFixed(decimals);
+    if (value !== 0 && Number(rounded) === 0) return String(Number(value.toPrecision(3)));
+    return rounded;
+  }
+  function fmtCost(c) {
+    return '$' + (c >= 100 ? Math.round(c).toLocaleString('en-US') : formatMeasured(c, c >= 1 ? 2 : 3));
+  }
+  function fmtLat(s) { return (s >= 100 ? Math.round(s) : formatMeasured(s, 1)) + ' s'; }
+  function fmtQ(q) { return formatMeasured(q, 3); }
   function modelOf(b, c, r) { var m = c[1][r]; return m < 0 ? '—' : b.models[m]; }
   function fmtAxis(k, v, gap) {
     var digits = Math.max(k === 'quality' ? 2 : 0, Math.ceil(-Math.log10(gap)));
@@ -104,7 +111,8 @@
       lo = Math.log10(lo) - Math.log10(1.15);
       hi = Math.log10(hi) + Math.log10(1.15);
     } else {
-      var pad = Math.max(0.02, (hi - lo) * 0.06);
+      var pad = (hi - lo) * 0.06;
+      if (k === 'quality' || pad === 0) pad = Math.max(0.02, pad);
       lo = lo < 0 ? lo - pad : Math.max(0, lo - pad);
       hi = k === 'quality' && hi <= 1 ? Math.min(1, hi + pad) : hi + pad;
     }
@@ -286,7 +294,7 @@
 
   function drawPanel(wr, spec, k) {
     var b = B(), fset = new Set(ORD()), n = b.configs.length, big = spec.size === 'big';
-    var w = Math.max(240, Math.floor(wr.clientWidth)), hgt;
+    var w = Math.max(1, Math.floor(wr.clientWidth)), hgt;
     if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
     else if (big) hgt = Math.round(Math.min(380, Math.max(300, w * 0.44)));
     else hgt = Math.round(Math.min(300, Math.max(250, w * 0.68)));

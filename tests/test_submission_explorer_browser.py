@@ -199,3 +199,42 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             assert scrolls[0] < scrolls[1] and scrolls[2] < scrolls[1]
         finally:
             browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_small_metrics_and_narrow_three_objective_plots():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    data = {"benchmarks": [{
+        "id": "precision", "name": "Precision", "group": "Submitted runs", "questions": 1,
+        "metric": "Quality", "latency": True, "roles": ["solver"], "models": ["zero", "small", "tied"],
+        "configs": [["a", [0], 0, 0, 0], ["b", [1], .0002, .0001, .01], ["c", [2], .0002, .0001, .01]],
+        "frontier": [0, 1, 2],
+    }]}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page(viewport={"width": 320, "height": 900})
+            page.route("http://explorer.test/page", lambda route: route.fulfill(content_type="text/html",
+                       body='<meta charset="utf-8"><main style="padding:0 16px"><div id="fr-app" data-src="/data"></div></main>'))
+            page.route("http://explorer.test/data", lambda route: route.fulfill(json=data))
+            page.goto("http://explorer.test/page")
+            page.add_style_tag(path=docs / "stylesheets/frontiers.css")
+            page.add_script_tag(path=docs / "javascripts/frontiers.js")
+            page.locator("button[data-mode='3d']").click()
+            for width in (320, 768, 375, 320):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function("""() => {
+                  const plot = document.querySelector('#plot');
+                  return plot.scrollWidth <= plot.clientWidth && [...plot.querySelectorAll('.pw')].every(
+                    panel => panel.querySelector('svg.chart').getBoundingClientRect().width <= panel.clientWidth + 1);
+                }""", timeout=3000)
+            for index, model in enumerate(("zero", "small", "tied")):
+                page.locator("#fl .fi").nth(index).click()
+                assert page.locator("#sel dd").inner_text() == model
+                values = page.locator("#sel .stat .n").all_text_contents()
+                assert values == (["0.000", "$0.000", "0.0 s"] if index == 0
+                                  else ["0.0002", "$0.0001", "0.01 s"])
+        finally:
+            browser.close()

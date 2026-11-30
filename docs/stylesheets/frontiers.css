@@ -50,7 +50,7 @@
 #fr-app .legend svg { display: block; }
 #fr-app .plot { min-width: 0; }
 #fr-app .panels { display: grid; gap: 14px 12px; grid-template-columns: minmax(0, 1fr); }
-#fr-app .panels.p3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+#fr-app .panels.p3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 #fr-app .panels.p3 .pw.wide { grid-column: 1 / -1; }
 #fr-app .pw { position: relative; min-width: 0; overflow: hidden; }
 #fr-app .chart { display: block; touch-action: manipulation; user-select: none; }

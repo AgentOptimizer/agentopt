@@ -61,7 +61,7 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 
 [![Illustrative HotpotQA overview of evaluation spending and quality–cost recommendations](assets/hotpotqa_cost_frontier_20seed_recommendations.png)](assets/hotpotqa_cost_frontier_20seed_recommendations.png)
 
-<figcaption>Illustrative overview of a HotpotQA search: evaluation spending and quality–cost recommendations.</figcaption>
+<figcaption>CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The right panel shows the quality and per-question cost of the recommended configurations.</figcaption>
 
 </figure>
 

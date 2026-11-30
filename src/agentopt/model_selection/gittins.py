@@ -519,6 +519,7 @@ class GittinsModelSelector(BaseModelSelector):
 
     def _restored_cell(self, item):
         dp = DatapointResult.model_validate(item["datapoint"])
+        dp.deployment_cost_usd = item["cost"]
         return dp, item["cost"], item["charge"]
 
     def _update_spend(self):

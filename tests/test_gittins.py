@@ -158,6 +158,9 @@ def test_two_node_workflow_cost_and_combination_recommendations():
     assert len(result.recommendations) == 3
     assert result.choose(max_cost_usd=0.004).combo == {"planner": "p-strong", "solver": "s-cheap"}
     assert all(len(record.input_tokens) == 2 for record in result)
+    for record in result.model_dump(mode="json")["results"]:
+        for cell in record["datapoint_results"]:
+            assert cell["deployment_cost_usd"] == pytest.approx(sum(cell["input_tokens"].values()) / 1_000_000)
 
 
 @pytest.mark.parametrize("async_agent", [False, True])

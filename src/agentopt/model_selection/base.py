@@ -54,6 +54,9 @@ class DatapointResult(BaseModel):
     datapoint_index: int
     score: float
     latency_seconds: float
+    deployment_cost_usd: Optional[float] = Field(
+        default=None, description="Cost of this workflow evaluation at the run's token prices, if known."
+    )
     input_tokens: Dict[str, int] = Field(default_factory=dict)
     output_tokens: Dict[str, int] = Field(default_factory=dict)
 
@@ -1286,6 +1289,10 @@ class BaseModelSelector(ABC):
                     datapoint_index=j if datapoint_indices is None else datapoint_indices[j],
                     score=scores[j],
                     latency_seconds=latencies[j],
+                    deployment_cost_usd=(
+                        compute_price(inp_tok, out_tok, custom_prices=self._custom_prices)
+                        if inp_tok or out_tok else None
+                    ),
                     input_tokens=inp_tok,
                     output_tokens=out_tok,
                 )

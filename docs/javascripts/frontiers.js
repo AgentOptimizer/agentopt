@@ -5,7 +5,7 @@
    [id, model index per role, quality, cost per 1k queries, latency in seconds (HotpotQA and MathQA only)]. */
 (function () {
   'use strict';
-  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Hover or tap a point for details. Numbers follow the sort order above. With a chart focused, the arrow keys step through the numbers.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
+  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
 
   function mount(root) {
     root.innerHTML = TEMPLATE;
@@ -13,6 +13,17 @@
   var $ = function (s) { return root.querySelector(s); };
   function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function sv(tag, attrs) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); return n; }
+
+  var status = h('p', 'hint');
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+  root.prepend(status);
+  var views = [];
+
+  function showStatus(message) {
+    status.textContent = message || '';
+    status.hidden = !message;
+  }
 
   /* Each config row is [id, model index per role, quality, cost per 1k queries, latency (seconds, HotpotQA and MathQA only)]. */
   var KEYS = { quality: { i: 2, log: false }, cost: { i: 3, log: true }, latency: { i: 4, log: true } };
@@ -27,14 +38,23 @@
   function val(c, k) { return c[KEYS[k].i]; }
   function slug(id) { return id.replace(/_/g, '-'); }
   function roleName(r) { return r.replace(/_/g, ' '); }
-  function fmtCost(c) { return c >= 100 ? '$' + Math.round(c).toLocaleString('en-US') : c >= 1 ? '$' + c.toFixed(2) : '$' + c.toFixed(3); }
-  function fmtLat(s) { return (s >= 100 ? Math.round(s) : s.toFixed(1)) + ' s'; }
-  function fmtQ(q) { return q.toFixed(3); }
+  function formatMeasured(value, decimals) {
+    var rounded = value.toFixed(decimals);
+    if (value !== 0 && Number(rounded) === 0) return String(Number(value.toPrecision(3)));
+    return rounded;
+  }
+  function fmtCost(c) {
+    return '$' + (c >= 100 ? Math.round(c).toLocaleString('en-US') : formatMeasured(c, c >= 1 ? 2 : 3));
+  }
+  function fmtLat(s) { return (s >= 100 ? Math.round(s) : formatMeasured(s, 1)) + ' s'; }
+  function fmtQ(q) { return formatMeasured(q, 3); }
   function modelOf(b, c, r) { var m = c[1][r]; return m < 0 ? '—' : b.models[m]; }
-  function fmtAxis(k, v) {
-    if (k === 'quality') return v.toFixed(2);
-    var t = Number(v.toPrecision(2)).toLocaleString('en-US');
-    return k === 'cost' ? '$' + t : t + ' s';
+  function fmtAxis(k, v, gap) {
+    var digits = Math.max(k === 'quality' ? 2 : 0, Math.ceil(-Math.log10(gap)));
+    var t = digits > 9 ? v.toExponential(7) : v.toLocaleString('en-US', {
+      minimumFractionDigits: k === 'quality' ? 2 : 0, maximumFractionDigits: digits
+    });
+    return k === 'cost' ? '$' + t : k === 'latency' ? t + ' s' : t;
   }
 
   /* ---------- frontier, numbering ---------- */
@@ -83,23 +103,31 @@
   function frontierKeys() { return mode === '3d' ? ['quality', 'cost', 'latency'] : ['quality', 'cost']; }
 
   /* ---------- scales and ticks ---------- */
-  function domain(b, k) {
+  function axisScale(b, k, start, fraction) {
     var lo = Infinity, hi = -Infinity;
-    for (var i = 0; i < b.configs.length; i++) { var v = val(b.configs[i], k); if (v < lo) lo = v; if (v > hi) hi = v; }
-    if (KEYS[k].log) return [Math.log10(Math.max(lo, 1e-6) / 1.15), Math.log10(hi * 1.15)];
-    var pad = Math.max(0.02, (hi - lo) * 0.06);
-    return [Math.max(0, lo - pad), Math.min(1, hi + pad)];
+    b.configs.forEach(function (c) { lo = Math.min(lo, val(c, k)); hi = Math.max(hi, val(c, k)); });
+    var log = KEYS[k].log && lo > 0;
+    if (log) {
+      lo = Math.log10(lo) - Math.log10(1.15);
+      hi = Math.log10(hi) + Math.log10(1.15);
+    } else {
+      var pad = (hi - lo) * 0.06;
+      if (k === 'quality' || pad === 0) pad = Math.max(0.02, pad);
+      lo = lo < 0 ? lo - pad : Math.max(0, lo - pad);
+      hi = k === 'quality' && hi <= 1 ? Math.min(1, hi + pad) : hi + pad;
+    }
+    var span = hi - lo, lower = lo + start * span, width = span * fraction;
+    return { log: log, domain: [lower, lower + width],
+      fraction: function (value) { return ((log ? Math.log10(value) : value) - lower) / width; } };
   }
-  function makeMap(b, xk, yk, w, hgt, m) {
-    var dx = domain(b, xk), dy = domain(b, yk), iw = w - m.l - m.r, ih = hgt - m.t - m.b;
-    function t(k, d, v) { var x = KEYS[k].log ? Math.log10(Math.max(v, 1e-6)) : v; return (x - d[0]) / (d[1] - d[0]); }
-    return {
-      dx: dx, dy: dy, iw: iw, ih: ih, m: m,
-      X: function (c) { return m.l + t(xk, dx, val(c, xk)) * iw; },
-      Y: function (c) { return m.t + (1 - t(yk, dy, val(c, yk))) * ih; },
-      xv: function (v) { return m.l + t(xk, dx, v) * iw; },
-      yv: function (v) { return m.t + (1 - t(yk, dy, v)) * ih; }
-    };
+  function makeMap(b, xk, yk, w, hgt, m, view) {
+    view = view || { left: 0, bottom: 0, width: 1, height: 1 };
+    var x = axisScale(b, xk, view.left, view.width), y = axisScale(b, yk, view.bottom, view.height);
+    var iw = w - m.l - m.r, ih = hgt - m.t - m.b;
+    function xv(v) { return m.l + x.fraction(v) * iw; }
+    function yv(v) { return m.t + (1 - y.fraction(v)) * ih; }
+    return { x: x, y: y, iw: iw, ih: ih, xv: xv, yv: yv,
+      X: function (c) { return xv(val(c, xk)); }, Y: function (c) { return yv(val(c, yk)); } };
   }
   function logTicks(d, len, minGap) {
     var tiers = [[1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 5], [1]], fallback = null;
@@ -116,17 +144,32 @@
     return fallback || [];
   }
   function linTicks(d, len, minGap) {
-    var span = d[1] - d[0], maxN = Math.max(2, Math.floor(len / minGap)), steps = [0.01, 0.02, 0.05, 0.1, 0.2], step = 0.2;
-    for (var i = 0; i < steps.length; i++) { if (span / steps[i] <= maxN) { step = steps[i]; break; } }
-    var out = [], v = Math.ceil(d[0] / step - 1e-9) * step;
-    for (; v <= d[1] + 1e-9; v += step) out.push(Math.round(v * 100) / 100);
+    var raw = (d[1] - d[0]) / Math.max(2, Math.floor(len / minGap));
+    var unit = Math.pow(10, Math.floor(Math.log10(raw)));
+    var step = [1, 2, 5, 10].find(function (n) { return n * unit >= raw; }) * unit;
+    var out = [], first = Math.ceil(d[0] / step);
+    for (var i = 0; i <= Math.ceil(len / minGap) + 1; i++) {
+      var v = (first + i) * step;
+      if (v > d[1]) break;
+      out.push(v);
+    }
     return out;
   }
-  function ticksFor(k, d, len, minGap) { return KEYS[k].log ? logTicks(d, len, minGap) : linTicks(d, len, minGap); }
-  function axisTitle(b, k, w) {
+  function ticksFor(axis, len, gap) {
+    var d = axis.domain;
+    if (!axis.log) return linTicks(d, len, gap);
+    if (d[1] - d[0] < 0.6) return linTicks(d.map(function (v) { return Math.pow(10, v); }), len, gap);
+    return logTicks(d, len, gap);
+  }
+  function tickGap(ticks) {
+    return ticks.length > 1 ? ticks[1] - ticks[0] : Math.abs(ticks[0]) || 1;
+  }
+  function axisTitle(b, k, w, log) {
     if (k === 'quality') return b.metric;
-    if (k === 'cost') return w < 460 ? 'Cost, USD / 1k queries (log)' : 'Deployment cost, USD per 1,000 queries (log scale)';
-    return w < 460 ? 'Latency, s per query (log)' : 'Server latency, seconds per query (log scale)';
+    var title = k === 'cost' ? (w < 460 ? 'Cost, USD / 1k queries' : 'Deployment cost, USD per 1,000 queries')
+      : b.latency_metric === 'agent_runtime_with_cache_adjustment_seconds' ? 'Agent runtime, s per query'
+      : w < 460 ? 'Latency, s per query' : 'Server latency, seconds per query';
+    return title + (log ? ' (log)' : '');
   }
 
   /* ---------- rail with thumbnails ---------- */
@@ -169,77 +212,184 @@
     var grid = h('div', 'panels ' + (mode === '3d' ? 'p3' : 'p2'));
     host.appendChild(grid);
     var wrappers = specs.map(function (sp, k) { var w = h('div', 'pw' + (mode === '3d' && k === 0 ? ' wide' : '')); grid.appendChild(w); return w; });
-    wrappers.forEach(function (wr, k) { drawPanel(wr, specs[k], k); });
+    wrappers.forEach(function (wr, k) {
+      drawPanel(wr, specs[k], k);
+      attachBoxZoom(wr, specs[k], k);
+    });
     lastW = Math.floor(host.clientWidth);
+  }
+
+  function attachBoxZoom(wr, spec, k) {
+    var drag = null, skipClick = false;
+    function cancel() {
+      if (!drag) return;
+      var d = drag;
+      drag = null;
+      d.box.remove();
+      if (d.svg.hasPointerCapture(d.id)) d.svg.releasePointerCapture(d.id);
+    }
+    function bounds(ev) {
+      var p = panels[k], pos = p.position(ev);
+      var x = Math.max(p.m.l, Math.min(p.m.l + p.iw, pos.x));
+      var y = Math.max(p.m.t, Math.min(p.m.t + p.ih, pos.y));
+      return {x: Math.min(drag.start.x, x), y: Math.min(drag.start.y, y),
+              width: Math.abs(x - drag.start.x), height: Math.abs(y - drag.start.y)};
+    }
+    wr.addEventListener('dragstart', function (ev) { ev.preventDefault(); });
+    wr.addEventListener('pointerdown', function (ev) {
+      skipClick = false;
+      var p = panels[k];
+      if (drag || ev.pointerType !== 'mouse' || ev.button !== 0 || !p.svg.contains(ev.target)) return;
+      var start = p.position(ev);
+      if (!p.inside(start)) return;
+      var box = sv('rect', {class: 'zoom-box', width: 0, height: 0});
+      p.svg.appendChild(box);
+      drag = {start: start, box: box, svg: p.svg, id: ev.pointerId};
+      p.svg.focus({preventScroll: true});
+      p.svg.setPointerCapture(ev.pointerId);
+    });
+    wr.addEventListener('pointermove', function (ev) {
+      if (!drag || drag.id !== ev.pointerId) return;
+      var b = bounds(ev);
+      if (Math.max(b.width, b.height) >= 6) {
+        skipClick = true;
+        setHover(-1, null);
+      }
+      Object.keys(b).forEach(function (key) { drag.box.setAttribute(key, b[key]); });
+    });
+    wr.addEventListener('pointerup', function (ev) {
+      if (!drag || drag.id !== ev.pointerId) return;
+      var b = bounds(ev), p = panels[k];
+      cancel();
+      if (b.width < 6 || b.height < 6) return;
+      skipClick = true;
+      var old = views[k] || {left: 0, bottom: 0, width: 1, height: 1};
+      var width = old.width * b.width / p.iw, height = old.height * b.height / p.ih;
+      if (Math.min(width, height) < 1e-8) return;
+      views[k] = {
+        left: old.left + old.width * (b.x - p.m.l) / p.iw,
+        bottom: old.bottom + old.height * (1 - (b.y + b.height - p.m.t) / p.ih),
+        width: width, height: height
+      };
+      setHover(-1, null);
+      drawPanel(wr, spec, k);
+      panels[k].svg.focus({preventScroll: true});
+    });
+    wr.addEventListener('pointercancel', cancel);
+    wr.addEventListener('lostpointercapture', cancel);
+    wr.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && drag) { skipClick = true; cancel(); }
+    });
+    wr.addEventListener('click', function (ev) {
+      if (skipClick && ev.detail && panels[k].svg.contains(ev.target)) { ev.stopPropagation(); skipClick = false; }
+    }, true);
+  }
+
+  function restorePanel(wr, spec, k) {
+    views[k] = null;
+    setHover(-1, null);
+    drawPanel(wr, spec, k);
+    panels[k].svg.focus({preventScroll: true});
   }
 
   function drawPanel(wr, spec, k) {
     var b = B(), fset = new Set(ORD()), n = b.configs.length, big = spec.size === 'big';
-    var w = Math.max(240, Math.floor(wr.clientWidth)), hgt;
+    var w = Math.max(1, Math.floor(wr.clientWidth)), hgt;
     if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
     else if (big) hgt = Math.round(Math.min(380, Math.max(300, w * 0.44)));
     else hgt = Math.round(Math.min(300, Math.max(250, w * 0.68)));
-    var m = { l: big ? 58 : 52, r: 16, t: 12, b: big ? 50 : 46 };
-    var mp = makeMap(b, spec.x, spec.y, w, hgt, m);
+    var m = { l: big ? 58 : 52, r: 16, t: 38, b: big ? 50 : 46 };
+    var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
-      width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: k === 0 ? '0' : '-1',
-      'aria-label': b.name + ': ' + spec.y + ' against ' + spec.x + ' for ' + n + ' model assignments, ' + fset.size + ' on the frontier. Use the arrow keys to step through the numbered frontier.'
+      width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: '-1',
+      'aria-label': b.name + ': ' + spec.y + ' against ' + spec.x + ' for ' + n + ' model assignments, ' + fset.size + ' on the frontier.'
     });
     var t, v;
-    ticksFor(spec.y, mp.dy, mp.ih, 30).forEach(function (val_) {
+    var yTicks = ticksFor(mp.y, mp.ih, 30);
+    yTicks.forEach(function (val_) {
       var y = mp.yv(val_);
       svg.appendChild(sv('line', { x1: m.l, x2: w - m.r, y1: y, y2: y, class: 'grid' }));
-      t = sv('text', { x: m.l - 8, y: y + 4, 'text-anchor': 'end', class: 'tick' }); t.textContent = fmtAxis(spec.y, val_); svg.appendChild(t);
+      t = sv('text', { x: m.l - 8, y: y + 4, 'text-anchor': 'end', class: 'tick' }); t.textContent = fmtAxis(spec.y, val_, tickGap(yTicks)); svg.appendChild(t);
     });
-    ticksFor(spec.x, mp.dx, mp.iw, 46).forEach(function (val_) {
+    var xTicks = ticksFor(mp.x, mp.iw, 46);
+    xTicks.forEach(function (val_) {
       var x = mp.xv(val_);
       svg.appendChild(sv('line', { x1: x, x2: x, y1: m.t, y2: hgt - m.b, class: 'grid' }));
-      t = sv('text', { x: x, y: hgt - m.b + 17, 'text-anchor': 'middle', class: 'tick' }); t.textContent = fmtAxis(spec.x, val_); svg.appendChild(t);
+      t = sv('text', { x: x, y: hgt - m.b + 17, 'text-anchor': 'middle', class: 'tick' }); t.textContent = fmtAxis(spec.x, val_, tickGap(xTicks)); svg.appendChild(t);
     });
     svg.appendChild(sv('line', { x1: m.l, x2: m.l, y1: m.t, y2: hgt - m.b, class: 'axis' }));
     svg.appendChild(sv('line', { x1: m.l, x2: w - m.r, y1: hgt - m.b, y2: hgt - m.b, class: 'axis' }));
-    t = sv('text', { x: m.l + mp.iw / 2, y: hgt - 8, 'text-anchor': 'middle', class: 'atitle' }); t.textContent = axisTitle(b, spec.x, w); svg.appendChild(t);
+    t = sv('text', { x: m.l + mp.iw / 2, y: hgt - 8, 'text-anchor': 'middle', class: 'atitle' }); t.textContent = axisTitle(b, spec.x, w, mp.x.log); svg.appendChild(t);
     t = sv('text', { x: 14, y: m.t + mp.ih / 2, 'text-anchor': 'middle', class: 'atitle', transform: 'rotate(-90 14 ' + (m.t + mp.ih / 2) + ')' });
-    t.textContent = axisTitle(b, spec.y, mp.ih + 200); svg.appendChild(t);
+    t.textContent = axisTitle(b, spec.y, mp.ih + 200, mp.y.log); svg.appendChild(t);
 
     var P = b.configs.map(function (c) { return { x: mp.X(c), y: mp.Y(c) }; }), d = '', i;
+    var clipId = 'fr-plot-clip-' + k;
+    var clip = sv('clipPath', {id: clipId});
+    clip.appendChild(sv('rect', {x: m.l, y: m.t, width: mp.iw, height: mp.ih}));
+    svg.appendChild(clip);
+    var marks = sv('g', {'clip-path': 'url(#' + clipId + ')'});
+    svg.appendChild(marks);
     for (i = 0; i < n; i++) if (!fset.has(i)) d += 'M' + P[i].x.toFixed(1) + ' ' + P[i].y.toFixed(1) + 'h0';
-    svg.appendChild(sv('path', { d: d, class: 'dots', 'stroke-width': n > 600 ? 4 : n > 150 ? 5.5 : 8 }));
-    if (mode === '2d') svg.appendChild(sv('polyline', { class: 'fline', points: b.frontier.map(function (j) { return P[j].x.toFixed(1) + ',' + P[j].y.toFixed(1); }).join(' ') }));
-    ORD().forEach(function (j) { svg.appendChild(sv('circle', { class: 'fp', cx: P[j].x, cy: P[j].y, r: 5.5 })); });
+    marks.appendChild(sv('path', { d: d, class: 'dots', 'stroke-width': n > 600 ? 4 : n > 150 ? 5.5 : 8 }));
+    if (mode === '2d') marks.appendChild(sv('polyline', { class: 'fline', points: b.frontier.map(function (j) { return P[j].x.toFixed(1) + ',' + P[j].y.toFixed(1); }).join(' ') }));
+    ORD().forEach(function (j) { marks.appendChild(sv('circle', { class: 'fp', cx: P[j].x, cy: P[j].y, r: 5.5 })); });
     var selG = sv('g', {}), hovG = sv('g', {});
-    svg.appendChild(hovG); svg.appendChild(selG);
+    marks.appendChild(hovG); marks.appendChild(selG);
     var tip = h('div', 'tip'); tip.hidden = true;
     wr.replaceChildren(svg, tip);
+    var fullView = h('button', 'full-view', '↺');
+    fullView.type = 'button';
+    fullView.disabled = !views[k];
+    fullView.setAttribute('aria-label', 'Reset zoom for this plot');
+    fullView.title = 'Reset zoom for this plot';
+    fullView.addEventListener('click', function () { restorePanel(wr, spec, k); });
+    wr.appendChild(fullView);
     var p = { svg: svg, P: P, fset: fset, selG: selG, hovG: hovG, tip: tip, w: w, h: hgt };
-    panels.push(p);
+    p.m = m; p.iw = mp.iw; p.ih = mp.ih;
+    p.position = function (ev) { return new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse()); };
+    p.inside = function (q) { return q.x >= m.l && q.x <= w-m.r && q.y >= m.t && q.y <= hgt-m.b; };
+    panels[k] = p;
 
     function nearest(ev) {
-      var r = svg.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top, best = -1, bd = 28 * 28;
+      var pos = p.position(ev), best = -1, bd = 28 * 28;
+      if (!p.inside(pos)) return -1;
       for (var j = 0; j < P.length; j++) {
-        var dx = P[j].x - px, dy = P[j].y - py, dd = dx * dx + dy * dy - (fset.has(j) ? 36 : 0);
-        if (dd < bd) { bd = dd; best = j; }
+        if (!p.inside(P[j])) continue;
+        var dx = P[j].x - pos.x, dy = P[j].y - pos.y, dd = dx * dx + dy * dy;
+        if (dd < bd || (dd === bd && best >= 0 && fset.has(j) && !fset.has(best))) { bd = dd; best = j; }
       }
       return best;
     }
     svg.addEventListener('pointermove', function (ev) { setHover(nearest(ev), p); });
     svg.addEventListener('pointerleave', function () { setHover(-1, p); });
     svg.addEventListener('click', function (ev) { var j = nearest(ev); if (j >= 0) selectConfig(j); });
-    svg.addEventListener('keydown', onKey);
     updateSelMarker(p);
   }
 
   function updateSelMarker(p) {
     var q = p.P[sel], r = RANK().get(sel);
     p.selG.replaceChildren();
+    if (!p.inside(q)) return;
     if (!p.fset.has(sel)) p.selG.appendChild(sv('circle', { class: 'sel-dot', cx: q.x, cy: q.y, r: 5.5 }));
     p.selG.appendChild(sv('circle', { class: 'sel-ring', cx: q.x, cy: q.y, r: 9.5 }));
     if (r) {
-      var left = q.x > p.w - 46, t = sv('text', { x: left ? q.x - 13 : q.x + 13, y: Math.max(14, q.y - 10), 'text-anchor': left ? 'end' : 'start', class: 'sel-label' });
-      t.textContent = '#' + r; p.selG.appendChild(t);
+      var y = q.y - 10;
+      var label = sv('text', { x: q.x + 13, y: y, class: 'sel-label' });
+      label.textContent = '#' + r;
+      p.selG.appendChild(label);
+      // Measure the rendered number inside the same SVG coordinate system as the clip.
+      var box = label.getBBox(), pad = 2;
+      if (box.x + box.width > p.m.l + p.iw - pad) {
+        label.setAttribute('text-anchor', 'end');
+        label.setAttribute('x', Math.max(p.m.l + pad + box.width, q.x - 13));
+      }
+      if (box.y < p.m.t + pad) {
+        var ascent = y - box.y;
+        label.setAttribute('y', Math.min(q.y + 10 + ascent, p.m.t + p.ih - pad - (box.height - ascent)));
+      }
     }
   }
-  function updateSelMarkers() { panels.forEach(updateSelMarker); }
 
   function setHover(i, src) {
     var b = B();
@@ -261,20 +411,6 @@
     var x = q.x + 14; if (x + tw > p.w - 4) x = q.x - tw - 14; if (x < 4) x = 4;
     var y = Math.min(Math.max(q.y - th / 2, 4), p.h - th - 4);
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
-  }
-
-  function onKey(ev) {
-    var keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'];
-    if (keys.indexOf(ev.key) < 0) return;
-    ev.preventDefault();
-    var ord = ORD(), pos = ord.indexOf(sel), np = pos < 0 ? 0 : pos;
-    if (pos >= 0) {
-      if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') np = Math.min(ord.length - 1, pos + 1);
-      else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') np = Math.max(0, pos - 1);
-    }
-    if (ev.key === 'Home') np = 0;
-    if (ev.key === 'End') np = ord.length - 1;
-    selectConfig(ord[np]);
   }
 
   /* ---------- selection panel ---------- */
@@ -317,7 +453,7 @@
           ? 'Another assignment is at least as good on quality, cost and latency.'
           : 'Another assignment costs no more and scores at least as high.'));
         var btn = h('button', 'linkbtn', 'Show that assignment'); btn.type = 'button';
-        btn.addEventListener('click', function () { selectConfig(dom); });
+        btn.addEventListener('click', function () { selectConfig(dom, true); });
         box.appendChild(btn);
       }
     }
@@ -337,7 +473,7 @@
       btn.appendChild(h('span', 'n', '#' + (k + 1))); btn.appendChild(h('span', 'q', fmtQ(c[2]))); btn.appendChild(h('span', 'c', fmtCost(c[3])));
       btn.appendChild(h('span', 'l', mode === '3d' ? fmtLat(c[4]) : ''));
       btn.appendChild(h('span', 'm', b.roles.map(function (role, r) { return modelOf(b, c, r); }).join(' · ')));
-      btn.addEventListener('click', function () { selectConfig(i); });
+      btn.addEventListener('click', function () { selectConfig(i, true); });
       list.appendChild(btn);
     });
     box.appendChild(list);
@@ -348,15 +484,32 @@
       var on = Number(el.dataset.i) === sel;
       if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
       if (on) {
-        var l = el.parentElement, top = el.offsetTop, bot = top + el.offsetHeight;
-        if (top < l.scrollTop + 40) l.scrollTop = Math.max(0, top - 40);
-        else if (bot > l.scrollTop + l.clientHeight) l.scrollTop = bot - l.clientHeight;
+        var list = el.parentElement, row = el.getBoundingClientRect();
+        var top = list.querySelector('.fi-h').getBoundingClientRect().bottom;
+        var bottom = list.getBoundingClientRect().top + list.clientTop + list.clientHeight;
+        if (row.top < top || row.height > bottom - top) list.scrollTop += row.top - top;
+        else if (row.bottom > bottom) list.scrollTop += row.bottom - bottom;
       }
     });
   }
 
   /* ---------- state changes ---------- */
-  function selectConfig(i) { sel = i; setHover(-1, null); updateSelMarkers(); drawSel(); markList(); }
+  function selectConfig(i, reveal) {
+    sel = i;
+    setHover(-1, null);
+    panels.forEach(function (p, k) {
+      if (reveal && views[k] && !p.inside(p.P[i])) {
+        var focused = document.activeElement === p.svg;
+        views[k] = null;
+        drawPanel(p.svg.parentElement, SPECS[mode][k], k);
+        if (focused) panels[k].svg.focus({preventScroll: true});
+      } else {
+        updateSelMarker(p);
+      }
+    });
+    drawSel();
+    markList();
+  }
   function hashFor() { return slug(B().id) + (mode === '3d' ? '-3d' : ''); }
   function syncHash() { try { history.replaceState(null, '', '#' + hashFor()); } catch (e) { /* ignore */ } }
   function updateViewbar() {
@@ -367,17 +520,26 @@
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.sort === order)); });
   }
   function chooseBenchmark(i, m, fromHash) {
+    views = [];
+    $('.stage').hidden = false;
+    showStatus(D.submitted_runs_unavailable ? 'Submitted runs could not be loaded. Reload to retry.' : '');
     bi = i; var b = B();
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
     if (order === 'latency' && !(mode === '3d')) order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
     $('#bname').textContent = b.name;
     $('#bmeta').textContent = b.configs.length.toLocaleString('en-US') + ' assignments · ' + b.questions.toLocaleString('en-US') + ' questions · ' + b.models.length + ' models';
+    if (b.submission_id) {
+      var latency = b.latency_metric === 'cumulative_llm_server_seconds' ? 'cumulative LLM server latency' : 'cache-adjusted agent runtime';
+      $('#bmeta').textContent += ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +
+        b.total_cells.toLocaleString('en-US') + ' cells · ' + latency + ' · Run ' + b.submission_id;
+    }
     markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();
   }
   function setMode(m) {
     if (m === mode || (m === '3d' && !B().latency)) return;
+    views = [];
     mode = m; if (mode !== '3d' && order === 'latency') order = 'cost';
     updateViewbar(); renderPanels(); drawSel(); drawFrontierList(); syncHash();
   }
@@ -392,12 +554,27 @@
     return { i: k, m: m };
   }
 
+  function selectFromHash(initial) {
+    var q = parseHash();
+    if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
+      $('.stage').hidden = true;
+      root.querySelectorAll('#rail .card').forEach(function (card) { card.setAttribute('aria-pressed', 'false'); });
+      showStatus(D.submitted_runs_unavailable
+        ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
+        : 'This submitted run is unavailable in this Explorer. Choose a benchmark.');
+      return;
+    }
+    if (initial === true || $('.stage').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
+      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', true);
+    }
+  }
+
   fetch(root.dataset.src).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (data) {
     if (dead) return;
     D = data; drawRail();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
-    var ph = parseHash(); chooseBenchmark(ph.i >= 0 ? ph.i : 0, ph.i >= 0 ? ph.m : '2d', true);
+    selectFromHash(true);
     var raf = 0;
     ro = new ResizeObserver(function () {
       cancelAnimationFrame(raf);
@@ -407,9 +584,7 @@
       });
     });
     ro.observe($('#plot'));
-    onHash = function () {
-      var q = parseHash(); if (q.i >= 0 && (q.i !== bi || q.m !== mode)) chooseBenchmark(q.i, q.m, true);
-    };
+    onHash = selectFromHash;
     window.addEventListener('hashchange', onHash);
   }).catch(function () {
     $('#bname').textContent = 'Could not load the data';

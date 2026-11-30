@@ -35,6 +35,8 @@
   #fr-app .stage { grid-template-columns: minmax(0, 1fr); }
 }
 #fr-app .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+#fr-app .full-view { position: absolute; top: 2px; right: 16px; width: 32px; height: 32px; z-index: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 50%; font-size: 21px; line-height: 1; cursor: pointer; }
+#fr-app .full-view:disabled { opacity: .45; cursor: default; }
 #fr-app .chart-head h2 { font-family: var(--font-head); font-weight: 600; font-size: 1.25rem; margin: 0 0 2px; }
 #fr-app .chart-head .sub { color: var(--text-2); font-size: 13px; margin: 0; font-variant-numeric: tabular-nums; }
 #fr-app .viewbar { display: inline-flex; gap: 2px; margin-top: 12px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); max-width: 100%; flex-wrap: wrap; }
@@ -48,11 +50,13 @@
 #fr-app .legend svg { display: block; }
 #fr-app .plot { min-width: 0; }
 #fr-app .panels { display: grid; gap: 14px 12px; grid-template-columns: minmax(0, 1fr); }
-#fr-app .panels.p3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+#fr-app .panels.p3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 #fr-app .panels.p3 .pw.wide { grid-column: 1 / -1; }
 #fr-app .pw { position: relative; min-width: 0; overflow: hidden; }
-#fr-app .chart { display: block; touch-action: manipulation; }
-#fr-app .chart:focus-visible { outline-offset: -2px; }
+#fr-app .chart { display: block; touch-action: manipulation; user-select: none; }
+#fr-app .chart .zoom-box { fill: var(--accent); fill-opacity: .12; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+#fr-app .chart:focus { outline: none; box-shadow: none; }
+#fr-app .chart:focus-visible .sel-ring { stroke: var(--accent); }
 #fr-app .chart .grid { stroke: var(--line); stroke-width: 1; }
 #fr-app .chart .axis { stroke: var(--text-2); stroke-width: 1; }
 #fr-app .chart .tick { fill: var(--text-2); font: 11px var(--font-ui); font-variant-numeric: tabular-nums; }

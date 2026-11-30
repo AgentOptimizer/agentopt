@@ -1,0 +1,92 @@
+"""End-to-end checks for the optional, loopback-only Explorer preview."""
+import asyncio
+import copy
+import json
+from pathlib import Path
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from agentopt.submission_api import create_app
+from agentopt.submission_format import build_replay
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = "/assets/frontiers/data.json"
+
+
+def test_paper_and_complete_submitted_runs_on_refresh(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    data = site / DATA.lstrip("/")
+    data.parent.mkdir(parents=True)
+    data.write_bytes((ROOT / "docs" / DATA.lstrip("/")).read_bytes())
+    paper = json.loads(data.read_bytes())["benchmarks"]
+    page = site / "benchmark-results/frontiers/index.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("Explorer", encoding="utf-8")
+    examples = ROOT / "examples/selection"
+    full = build_replay(json.loads((examples / "hotpotqa-upload-full.json").read_bytes()))
+    partial = build_replay(json.loads((examples / "hotpotqa-upload-adaptive.json").read_bytes()))
+    private = "private final answer fixture"
+    text = {"datapoint_index": 0, "question": "private question fixture", "responses": [
+        {"config": full["numerical_results"][0]["config"], "response": private}]}
+    full["consent"]["questions_and_responses"] = True
+    full["questions_and_responses"] = [text]
+
+    async def check():
+        async with TestClient(TestServer(create_app(tmp_path / "runs.db", explorer_site=site))) as client:
+            async def benchmarks():
+                response = await client.get(DATA)
+                assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+                payload = await response.json()
+                assert private not in json.dumps(payload) and "private question fixture" not in json.dumps(payload)
+                return payload["benchmarks"]
+
+            assert await benchmarks() == paper
+            text_only = json.loads((ROOT / "examples/submission/submission.example.json").read_bytes())
+            text_only.pop("numerical_results")
+            text_only["consent"]["numerical_results"] = False
+            for key in ("selection_cost_usd", "selection_wall_time_seconds"):
+                text_only["run"].pop(key, None)
+            for item in text_only["questions_and_responses"]:
+                for response in item["responses"]:
+                    response.pop("score", None)
+            for doc, status in [(partial, 201), (text_only, 201), (full, 201), (full, 200)]:
+                response = await client.post("/v1/submissions", json=doc)
+                assert response.status == status, await response.text()
+            entries = await benchmarks()
+            assert entries[:-1] == paper
+            run = entries[-1]
+            truth = next(b for b in paper if b["id"] == "hotpotqa")
+            assert run["submission_id"] == full["submission_id"]
+            assert run["evaluated_cells"] == run["total_cells"] == 20_000
+            assert len(run["configs"]) == 100
+            def roles_on_frontier(b):
+                return {tuple(b["models"][idx] for idx in b["configs"][i][1]) for i in b["frontier"]}
+            assert roles_on_frontier(run) == roles_on_frontier(truth)
+            assert len(run["frontier"]) == 15
+            second = copy.deepcopy(full)
+            second["submission_id"] = "67b1a114-ac63-4054-b261-f55ead83663c"
+            assert (await client.post("/v1/submissions", json=second)).status == 201
+            runs = (await benchmarks())[len(paper):]
+            assert {r["submission_id"] for r in runs} == {full["submission_id"], second["submission_id"]}
+
+            import sqlite3
+            def unavailable(database):
+                raise sqlite3.OperationalError("database unavailable")
+            monkeypatch.setattr("agentopt.submission_explorer.read_explorer_runs", unavailable)
+            response = await client.get(DATA)
+            assert await response.json() == {"benchmarks": paper, "submitted_runs_unavailable": True}
+
+    asyncio.run(check())
+
+
+def test_consent_and_unknown_cost_excluded_but_zero_is_valid():
+    from agentopt.submission_explorer import explorer_run
+    original = json.loads((ROOT / "examples/selection/hotpotqa-upload-full.json").read_bytes())
+    doc = build_replay(original)
+    assert explorer_run({"consent": {"numerical_results": False}}) is None
+    point = doc["numerical_results"][0]["datapoints"][0]
+    point["deployment_cost_usd"] = None
+    assert explorer_run(doc) is None
+    for p in doc["numerical_results"][0]["datapoints"]:
+        p["deployment_cost_usd"] = 0
+    assert explorer_run(doc)["configs"][0][3] == 0

@@ -84,7 +84,7 @@ def _receive(database, body):
     return 201, {"status": "stored", "submission_id": submission_id}
 
 
-def create_app(database):
+def create_app(database, *, explorer_site=None):
     database = Path(database).resolve()
     _initialize(database)
     app = web.Application(client_max_size=MAX_BODY_BYTES)
@@ -100,12 +100,15 @@ def create_app(database):
         return web.json_response(reply, status=status)
 
     app.router.add_post("/v1/submissions", submit)
+    if explorer_site is not None:
+        from .submission_explorer import mount_explorer
+        mount_explorer(app, explorer_site, database)
     return app
 
 
 def _serve(args):
     database = args.database.resolve()
-    app = create_app(database)
+    app = create_app(database, explorer_site=args.explorer_site)
     print(f"Submission database: {database}", flush=True)
     web.run_app(app, host="127.0.0.1", port=args.port)
 
@@ -114,4 +117,5 @@ def register_submission_subparser(subparsers):
     parser = subparsers.add_parser("serve-submissions", help="Receive benchmark submissions on localhost")
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE, help=f"SQLite path (default {DEFAULT_DATABASE})")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--explorer-site", type=Path, help="Serve the local Explorer from this MkDocs build directory")
     parser.set_defaults(func=_serve)

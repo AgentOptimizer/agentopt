@@ -224,3 +224,33 @@ FROM submissions;
 - The file has no user identifier or API key by design. Authentication, rate limiting, and deleting a user's data on request are backend decisions that this format does not cover.
 - Display only `numerical_results` by default. Showing question or response text publicly should be a separate decision.
 - Interpret 1.1 latencies according to `matrix.latency_metric`. For older summaries, consult the benchmark description before comparing latency across runs.
+
+
+## Preview stored runs in the local Pareto Explorer
+
+From the repository root, build a dedicated site directory and start the receiver
+with the local Explorer enabled. Keep the database outside the built site directory.
+
+```sh
+python -m pip install -e ".[docs]"
+python -m mkdocs build -d site
+agentopt serve-submissions --database instance/submissions.sqlite3 --explorer-site site
+```
+
+Open http://127.0.0.1:8765/benchmark-results/frontiers/ . In another terminal
+build and submit the recorded, numbers-only HotpotQA run:
+
+```sh
+python scripts/validate_submission.py build-replay examples/selection/hotpotqa-upload-full.json --out hotpotqa-full.json
+curl -H "Content-Type: application/json" --data-binary @hotpotqa-full.json http://127.0.0.1:8765/v1/submissions
+```
+
+Refresh the page and select HotpotQA under **Submitted runs**. The numerical
+view appends eligible runs to the built paper benchmarks on each request.
+It includes version 1.1 full matrices with numerical sharing enabled and a
+known cost for every cell. Distinct role assignments use the submitted model
+mapping. Quality and latency are per-question averages, and deployment cost
+is USD per 1,000 queries. The chart identifies the latency definition and
+evaluated-cell coverage. Text records remain in the receiver's separate table.
+Partial runs and runs with unknown deployment cost stay in storage for later
+display policy decisions. The normal GitHub Pages build uses its static data.

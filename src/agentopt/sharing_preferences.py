@@ -1,4 +1,5 @@
 """Resolve first-use sharing choices before recording benchmark observations."""
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -6,8 +7,10 @@ from pathlib import Path
 from .model_selection.base import SharingOptions, save_json
 
 
-def _preference_path(port):
+def _preference_path(port, endpoint):
     scope = "local-file" if port is None else f"localhost-{port}"
+    if endpoint is not None:
+        scope = "https-" + hashlib.sha256(endpoint.encode("utf-8")).hexdigest()
     return Path.home() / ".agentopt" / "sharing-v1" / f"{scope}.json"
 
 
@@ -19,14 +22,16 @@ def _read_choices(path):
         return None
 
 
-def choose_sharing(*, port=None, numbers=None, text=None, review=False, confirmed=False):
+def choose_sharing(*, port=None, endpoint=None, numbers=None, text=None, review=False, confirmed=False):
     """Remember an interactive choice per destination. CLI overrides apply to this run."""
-    path = _preference_path(port)
+    path = _preference_path(port, endpoint)
     saved = _read_choices(path)
     defaults = saved or SharingOptions()
     requested = SharingOptions(defaults.numerical_results if numbers is None else numbers,
                                defaults.questions_and_responses if text is None else text)
-    if port is None:
+    if endpoint is not None:
+        print(f"AgentOpt will send selected data to {endpoint}. Shared numerical results may appear in the team Explorer.", flush=True)
+    elif port is None:
         print("AgentOpt will record your selection for local export.", flush=True)
     else:
         print("AgentOpt will record the selected data and send it to the receiver on this computer.", flush=True)

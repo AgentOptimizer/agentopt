@@ -33,3 +33,16 @@ def test_headless_eof_and_destinations(tmp_path, monkeypatch):
     assert choose_sharing(port=8765, confirmed=True, text=False) == SharingOptions(True, False)
     assert choose_sharing(port=8765) == SharingOptions(False, False)
     assert choose_sharing() == SharingOptions()
+
+
+def test_https_receivers_do_not_inherit_other_destinations(tmp_path, monkeypatch):
+    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "1,2")
+    assert choose_sharing(port=8765) == SharingOptions()
+    url = "https://team.example/v1/submissions"
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+    assert choose_sharing(endpoint=url) == SharingOptions(True, False)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert choose_sharing(endpoint=url) == SharingOptions(True, False)
+    assert choose_sharing(endpoint=url + "/other") == SharingOptions(False, False)

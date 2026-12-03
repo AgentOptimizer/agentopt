@@ -21,7 +21,7 @@ from threading import Event, Lock
 
 from agentopt.model_selection.base import save_json
 from agentopt.sharing_preferences import choose_sharing
-from agentopt.submission_client import DEFAULT_PORT, SubmissionUploadError, upload_submission
+from agentopt.submission_client import DEFAULT_PORT, SubmissionUploadError, https_endpoint, upload_submission
 
 
 METHODS = {
@@ -216,7 +216,9 @@ def make_parser():
     parser.add_argument("--submission-output", type=Path,
                         help="Sharing file path (default: submission.json beside --output)")
     parser.add_argument("--no-upload", action="store_true", help="Save the sharing file locally without sending it")
-    parser.add_argument("--submission-port", type=int, default=DEFAULT_PORT, help="Local submission receiver port")
+    destination = parser.add_mutually_exclusive_group()
+    destination.add_argument("--submission-url", type=https_endpoint, help="Full HTTPS URL of the team submission receiver")
+    destination.add_argument("--submission-port", type=int, default=DEFAULT_PORT, help="Local submission receiver port")
     consent = parser.add_mutually_exclusive_group()
     consent.add_argument("--review-sharing", action="store_true", help="Choose new sharing preferences")
     consent.add_argument("--confirm-sharing", action="store_true",
@@ -445,6 +447,7 @@ def main(argv=None):
     from agentopt import ModelSelector
 
     sharing = choose_sharing(port=None if args.no_upload else args.submission_port,
+                             endpoint=None if args.no_upload else args.submission_url,
                              numbers=args.share_numerical_results, text=args.share_text,
                              review=args.review_sharing, confirmed=args.confirm_sharing)
     options["sharing"] = sharing
@@ -515,8 +518,8 @@ def main(argv=None):
             save_json(args.submission_output, submission)
             print(f"Saved local submission to {args.submission_output}", flush=True)
             if not args.no_upload:
-                receipt = upload_submission(submission, port=args.submission_port)
-                print(f"Local receiver: {receipt['status']} ({receipt['submission_id']})", flush=True)
+                receipt = upload_submission(submission, port=args.submission_port, endpoint=args.submission_url)
+                print(f"Submission receiver: {receipt['status']} ({receipt['submission_id']})", flush=True)
         except SubmissionUploadError as error:
             print(f"Upload unconfirmed: {error}. Retry using the saved file {args.submission_output}.",
                   file=sys.stderr, flush=True)

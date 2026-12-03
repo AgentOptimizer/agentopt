@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import httpx
 
 import agentopt
 from tests.test_gittins import RecordingTracker, make_selector
@@ -427,6 +428,42 @@ def submission_receiver(tmp_path):
             asyncio.run_coroutine_threadsafe(server.close(), loop).result(timeout=10)
             loop.call_soon_threadsafe(loop.stop)
     loop.close()
+
+
+def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstream, submission_receiver,
+                                                           monkeypatch, capsys):
+    database, port = submission_receiver
+    team_url = "https://team.example/v1/submissions"
+    local_receiver = f"http://127.0.0.1:{port}/v1/submissions"
+    post = httpx.post
+    responses = []
+
+    def forward_to_receiver(url, **kwargs):
+        assert url == team_url
+        response = post(local_receiver, **kwargs)
+        responses.append(response.status_code)
+        if len(responses) == 1:
+            # The receiver committed the submission, but the caller never got the receipt.
+            raise httpx.ReadTimeout("Simulated lost receipt", request=response.request)
+        return response
+
+    monkeypatch.setattr(httpx, "post", forward_to_receiver)
+    monkeypatch.setenv("OPENAI_API_KEY", "offline-placeholder")
+    monkeypatch.setenv("OPENAI_BASE_URL", mock_upstream.base_url + "/v1")
+    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+    monkeypatch.chdir(tmp_path)
+    dataset = tmp_path / "qa.jsonl"
+    dataset.write_text('{"input":"Capital of France?","expected":"Paris"}\n')
+    runner.main(["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", "results.json",
+                 "--no-checkpoint", "--confirm-sharing", "--submission-url", team_url])
+    assert "Upload unconfirmed" in capsys.readouterr().err
+    submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))
+    sid = submission["submission_id"]
+    assert runner.upload_submission(submission, endpoint=team_url) == {"status": "already_stored", "submission_id": sid}
+    assert responses == [201, 200]
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT submission_id FROM submissions").fetchall() == [(sid,)]
+        assert db.execute("SELECT submission_id FROM submission_text").fetchall() == [(sid,)]
 
 
 @pytest.mark.parametrize("answer,flags,numbers,text,delivery", [

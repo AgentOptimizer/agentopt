@@ -28,7 +28,7 @@ python scripts/validate_submission.py validate submission.json
 ## Two consent options
 
 Both sharing options start selected. The benchmark runner asks for an explicit choice before
-the first evaluation for each local receiver.
+the first evaluation for each receiver.
 
 | Option | Section it controls | What it contains |
 |:---|:---|:---|
@@ -43,8 +43,8 @@ Rules that follow from this:
 
 Enter `1,2` for both, `1` for numerical results only, `2` for original questions and final agent
 answers only, or `0` to continue without sharing. A blank line repeats the prompt.
-The runner remembers the interactive choice under `~/.agentopt/sharing-v1/` for that local
-receiver port. Saving locally only has a separate preference. To change a remembered choice,
+The runner remembers the interactive choice under `~/.agentopt/sharing-v1/` for each local
+receiver port or team HTTPS URL. Saving locally only has a separate preference. To change a remembered choice,
 run with `--review-sharing`. A disabled command-line category stays off for that run.
 Without an interactive terminal or a saved choice, evaluation proceeds with sharing off.
 Unattended callers may explicitly pass `--confirm-sharing` and their category flags for one run.
@@ -70,6 +70,12 @@ if submission is not None:
 
 The benchmark runner automatically saves `submission.json` beside its main results file and
 sends the selected categories to the local receiver when evaluation finishes.
+For a team receiver, pass `--submission-url https://YOUR-TEAM-HOST/v1/submissions`
+to the runner, or pass the same full URL as `endpoint=` to `upload_submission`.
+The runner prints the destination and remembers choices separately for each HTTPS URL.
+A team can put an HTTPS reverse proxy in front of the loopback receiver and keep its
+SQLite database on a persistent volume outside the site directory. The existing
+`--explorer-site` option serves the numeric Explorer on that same backend.
 Use `--submission-output PATH` to choose a different filename. Use `--no-share-text`
 or `--no-share-numerical-results` to disable either category. Disabling both skips the
 sharing file and the request. Use `--no-upload` to keep the sharing file locally.
@@ -200,6 +206,9 @@ To retry a saved file manually, use the following command (`curl.exe` on Windows
 ```shell
 curl -i -H "Content-Type: application/json" --data-binary "@submission.json" http://127.0.0.1:8765/v1/submissions
 ```
+
+For a team upload, use the same HTTPS URL you passed to `--submission-url` in place
+of the localhost URL above. Send the saved file as-is to reuse its submission ID.
 
 The API validates each file (up to 32 MiB) and checks both sharing choices before opening a write
 transaction. A new submission returns HTTP 201 and its ID. Reposting the same JSON with the same ID

@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import json
+import statistics
 from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = "/assets/frontiers/data.json"
 
 
-def test_paper_and_complete_submitted_runs_on_refresh(tmp_path, monkeypatch):
+def test_paper_and_submitted_runs_on_refresh(tmp_path, monkeypatch):
     site = tmp_path / "site"
     data = site / DATA.lstrip("/")
     data.parent.mkdir(parents=True)
@@ -53,8 +54,26 @@ def test_paper_and_complete_submitted_runs_on_refresh(tmp_path, monkeypatch):
                 response = await client.post("/v1/submissions", json=doc)
                 assert response.status == status, await response.text()
             entries = await benchmarks()
-            assert entries[:-1] == paper
-            run = entries[-1]
+            assert entries[:len(paper)] == paper
+            submitted = {r["submission_id"]: r for r in entries[len(paper):]}
+            assert set(submitted) == {full["submission_id"], partial["submission_id"]}
+            run = submitted[full["submission_id"]]
+            observed = submitted[partial["submission_id"]]
+            assert observed["results_kind"] == "estimate"
+            assert (observed["evaluated_cells"], observed["total_cells"]) == (5488, 20000)
+            configs = {c[0]: c for c in observed["configs"]}
+            for entry, row in zip(partial["matrix"]["configurations"], partial["numerical_results"], strict=True):
+                cfg = configs[entry["id"]]
+                points = row["datapoints"]
+                assert cfg[5] == len(points)
+                assert cfg[2:5] == [statistics.fmean(p["score"] for p in points),
+                                    statistics.fmean(p["deployment_cost_usd"] for p in points) * 1000,
+                                    statistics.fmean(p["latency_seconds"] for p in points)]
+            def dominated(c):
+                return any(d[2] >= c[2] and d[3] <= c[3] and (d[2] > c[2] or d[3] < c[3])
+                           for d in configs.values())
+            assert {observed["configs"][i][0] for i in observed["frontier"]} == {
+                c[0] for c in configs.values() if not dominated(c)}
             truth = next(b for b in paper if b["id"] == "hotpotqa")
             assert run["submission_id"] == full["submission_id"]
             assert run["evaluated_cells"] == run["total_cells"] == 20_000
@@ -67,7 +86,7 @@ def test_paper_and_complete_submitted_runs_on_refresh(tmp_path, monkeypatch):
             second["submission_id"] = "67b1a114-ac63-4054-b261-f55ead83663c"
             assert (await client.post("/v1/submissions", json=second)).status == 201
             runs = (await benchmarks())[len(paper):]
-            assert {r["submission_id"] for r in runs} == {full["submission_id"], second["submission_id"]}
+            assert {r["submission_id"] for r in runs} == set(submitted) | {second["submission_id"]}
 
             import sqlite3
             def unavailable(database):
@@ -90,3 +109,14 @@ def test_consent_and_unknown_cost_excluded_but_zero_is_valid():
     for p in doc["numerical_results"][0]["datapoints"]:
         p["deployment_cost_usd"] = 0
     assert explorer_run(doc)["configs"][0][3] == 0
+
+
+def test_unmeasured_assignment_only_counts_toward_possible_cells():
+    from agentopt.submission_explorer import explorer_run
+    archive = json.loads((ROOT / "examples/selection/hotpotqa-upload-example.json").read_bytes())
+    first = archive["benchmark"]["configuration_axis"][0]["id"]
+    archive["observations"] = [p for p in archive["observations"] if p["configuration_id"] == first]
+    run = explorer_run(build_replay(archive))
+    assert run["total_cells"] == 6
+    assert [c[0] for c in run["configs"]] == [first]
+    assert run["configs"][0][5] == run["evaluated_cells"] == len(archive["observations"])

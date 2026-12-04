@@ -13,10 +13,10 @@ from .submission_format import MATRIX_VERSION
 
 
 def explorer_run(doc):
-    """Project a complete, priced matrix onto the existing Explorer row format."""
-    if (not doc["consent"]["numerical_results"] or doc["schema_version"] != MATRIX_VERSION
-            or doc["run"]["results_kind"] != "full"):
+    """Calculate assignment means over their observed questions in a validated matrix."""
+    if not doc["consent"]["numerical_results"] or doc["schema_version"] != MATRIX_VERSION:
         return None
+    sparse = doc["run"]["results_kind"] == "estimate"
     bench = doc["benchmark"]
     roles = bench["roles"]
     matrix = doc["matrix"]
@@ -28,19 +28,23 @@ def explorer_run(doc):
     for row in doc["numerical_results"]:
         assignment = tuple(row["config"].get(r) for r in roles)
         points = row.get("datapoints", [])
-        if assignment in seen or assignment not in ids or len(points) != questions:
+        samples = len(points)
+        if assignment in seen or assignment not in ids or (not sparse and samples != questions):
             return None
         seen.add(assignment)
+        if not samples:
+            continue
         if any(point["deployment_cost_usd"] is None for point in points):
             return None
         models = [-1 if model is None else model_indices.setdefault(model, len(model_indices)) for model in assignment]
         configurations.append([
             ids[assignment], models,
-            math.fsum(point["score"] for point in points) / questions,
-            math.fsum(point["deployment_cost_usd"] for point in points) / questions * 1000,
-            math.fsum(point["latency_seconds"] for point in points) / questions,
+            math.fsum(point["score"] for point in points) / samples,
+            math.fsum(point["deployment_cost_usd"] for point in points) / samples * 1000,
+            math.fsum(point["latency_seconds"] for point in points) / samples,
+            samples,
         ])
-    if not configurations or seen != ids.keys():
+    if not configurations or (not sparse and seen != ids.keys()):
         return None
     configurations.sort(key=lambda c: (c[3], -c[2], c[0]))
     frontier = []
@@ -53,7 +57,8 @@ def explorer_run(doc):
             "metric": bench.get("metric") or "Mean score", "roles": roles, "models": list(model_indices),
             "configs": configurations, "questions": questions, "frontier": frontier, "latency": True,
             "submission_id": sid, "evaluated_cells": doc["run"]["evaluated_cells"],
-            "total_cells": questions * len(configurations), "latency_metric": matrix["latency_metric"]}
+            "results_kind": doc["run"]["results_kind"], "total_cells": questions * len(ids),
+            "latency_metric": matrix["latency_metric"]}
 
 
 def read_explorer_runs(database):
@@ -61,9 +66,9 @@ def read_explorer_runs(database):
         records = db.execute("""
             SELECT result_json FROM submissions
             WHERE json_extract(result_json, '$.consent.numerical_results') = 1
-              AND json_extract(result_json, '$.run.results_kind') = 'full'
+              AND json_extract(result_json, '$.schema_version') = ?
             ORDER BY received_at DESC, submission_id
-        """)
+        """, (MATRIX_VERSION,))
         runs = []
         for (raw,) in records:
             run = explorer_run(json.loads(raw))

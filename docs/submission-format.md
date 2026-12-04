@@ -256,10 +256,12 @@ curl -H "Content-Type: application/json" --data-binary @hotpotqa-full.json http:
 
 Refresh the page and select HotpotQA under **Submitted runs**. The numerical
 view appends eligible runs to the built paper benchmarks on each request.
-It includes version 1.1 full matrices with numerical sharing enabled and a
-known cost for every cell. Distinct role assignments use the submitted model
+It includes version 1.1 full and sparse matrices with numerical sharing enabled and a
+known cost for every observed cell. Distinct role assignments use the submitted model
 mapping. Quality and latency are per-question averages, and deployment cost
 is USD per 1,000 queries. The chart identifies the latency definition and
 evaluated-cell coverage. Text records remain in the receiver's separate table.
-Partial runs and runs with unknown deployment cost stay in storage for later
-display policy decisions. The normal GitHub Pages build uses its static data.
+For sparse runs, each point averages only the questions measured for that assignment.
+Untested assignments contribute to the coverage denominator and have no point on the plot.
+The observed frontier can change as new questions are evaluated. Runs with unknown deployment
+cost remain in storage. The normal GitHub Pages build uses its static data.

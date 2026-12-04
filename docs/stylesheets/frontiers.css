@@ -110,3 +110,4 @@
 #fr-app .notes li { margin-bottom: 4px; }
 #fr-app .notes a { color: var(--text); }
 #fr-app .err { padding: 24px 8px; color: var(--text-2); }
+#fr-app .coverage-note { color: var(--text); border-inline-start: 3px solid var(--accent); padding-inline-start: .65rem; margin: .55rem 0; font-size: 14px; line-height: 1.5; }

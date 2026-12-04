@@ -15,6 +15,9 @@
   function sv(tag, attrs) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); return n; }
 
   var status = h('p', 'hint');
+  var coverageNote = h('p', 'coverage-note');
+  coverageNote.hidden = true;
+  $('#bmeta').after(coverageNote);
   status.setAttribute('role', 'status');
   status.hidden = true;
   root.prepend(status);
@@ -194,7 +197,8 @@
         var btn = h('button', 'card'); btn.type = 'button'; btn.dataset.i = i; btn.setAttribute('aria-pressed', 'false');
         btn.appendChild(thumb(b));
         btn.appendChild(h('span', 'name', b.name));
-        btn.appendChild(h('span', 'meta', b.configs.length.toLocaleString('en-US') + ' assignments'));
+        var detail = b.results_kind === 'estimate' ? 'Observed frontier' : b.configs.length.toLocaleString('en-US') + ' assignments';
+        btn.appendChild(h('span', 'meta', detail));
         btn.addEventListener('click', function () { chooseBenchmark(i, '2d'); });
         cards.appendChild(btn);
       });
@@ -446,6 +450,10 @@
       var s = h('div', 'stat'); s.appendChild(h('div', 'l', pr[0])); s.appendChild(h('div', 'n', pr[1])); stats.appendChild(s);
     });
     box.appendChild(stats);
+    if (b.results_kind === 'estimate') {
+      box.appendChild(h('p', 'note', 'Evaluated on ' + c[5].toLocaleString('en-US') + ' of ' +
+        b.questions.toLocaleString('en-US') + ' questions.'));
+    }
     if (!r) {
       var dom = dominator(b, sel);
       if (dom >= 0) {
@@ -528,6 +536,11 @@
     if (order === 'latency' && !(mode === '3d')) order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
     $('#bname').textContent = b.name;
+    coverageNote.hidden = b.results_kind !== 'estimate';
+    if (!coverageNote.hidden) {
+      var percent = (100 * b.evaluated_cells / b.total_cells).toLocaleString('en-US', {maximumFractionDigits: 2});
+      coverageNote.textContent = 'Observed frontier · ' + percent + '% coverage. Each point averages the questions evaluated for that assignment. Assignments can cover different questions.';
+    }
     $('#bmeta').textContent = b.configs.length.toLocaleString('en-US') + ' assignments · ' + b.questions.toLocaleString('en-US') + ' questions · ' + b.models.length + ' models';
     if (b.submission_id) {
       var latency = b.latency_metric === 'cumulative_llm_server_seconds' ? 'cumulative LLM server latency' : 'cache-adjusted agent runtime';

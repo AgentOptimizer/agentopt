@@ -89,7 +89,7 @@ def test_paper_and_submitted_runs_on_refresh(tmp_path, monkeypatch):
             assert {r["submission_id"] for r in runs} == set(submitted) | {second["submission_id"]}
 
             import sqlite3
-            def unavailable(database):
+            def unavailable(database, *, public=False):
                 raise sqlite3.OperationalError("database unavailable")
             monkeypatch.setattr("agentopt.submission_explorer.read_explorer_runs", unavailable)
             response = await client.get(DATA)

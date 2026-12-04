@@ -1,3 +1,6 @@
+hooks:
+  - scripts/configure_explorer.py
+
 site_name: AgentOpt
 site_url: https://agentoptimizer.github.io/agentopt
 site_description: Find the right LLM models for your AI agents

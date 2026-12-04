@@ -3,7 +3,7 @@
 This page defines the submission shared by the package, backend and website. Version **1.1** carries a sparse evaluation matrix. The builder and validator also support the **1.0** summary format described below.
 
 ```
-Benchmark runner --> submission file --> local backend API --> SQLite
+Runner or Python SDK --> submission JSON --> receiver --> SQLite index / optional private HF bucket
 ```
 
 A submission is built from the `results.json` that AgentOpt already writes (a dumped [`SelectionResults`](api/results.md)), plus a few facts the package cannot know on its own, such as the benchmark's name and the user's consent choices.
@@ -51,31 +51,52 @@ Unattended callers may explicitly pass `--confirm-sharing` and their category fl
 
 `consent.notice_version` is optional and records which wording the user saw.
 
-### Prepare a local submission from an evaluation
+### Submit from a runner or Python
 
-The Python selector with no explicit sharing options asks the same numbered question about local
-recording before evaluation. Passing `SharingOptions` explicitly selects the categories for that run.
-In Python, build the submission with your benchmark name and call `upload_submission` to send it.
+A configured release uses the team's HTTPS receiver. During a pilot the team can set
+`AGENTOPT_SUBMISSION_URL` to its full `/v1/submissions` URL. With no team URL,
+runs stay local. For development, the runner's explicit `--submission-port`
+selects the loopback receiver. The installed command is `agentopt-benchmark`.
+
+The runner saves the export beside the results. The Python selector also submits on
+completion, including a cooperative stop. It saves each remote export under
+`~/.agentopt/submissions/<submission_id>.json` before transmission. With the team
+URL configured, the usual Python entry point handles consent and upload:
 
 ```python
-from agentopt import ModelSelector, SharingOptions, upload_submission
-
 selector = ModelSelector(agent=Agent, models=models, dataset=dataset, eval_fn=score,
-                         sharing=SharingOptions(numerical_results=True, questions_and_responses=False))
+                         benchmark_name="My benchmark")
 result = selector.select_best()
-submission = result.build_submission(name="My benchmark")  # dict, or None if neither category was enabled
-if submission is not None:
-    receipt = upload_submission(submission)
 ```
 
-The benchmark runner automatically saves `submission.json` beside its main results file and
-sends the selected categories to the local receiver when evaluation finishes.
-For a team receiver, pass `--submission-url https://YOUR-TEAM-HOST/v1/submissions`
-to the runner, or pass the same full URL as `endpoint=` to `upload_submission`.
-The runner prints the destination and remembers choices separately for each HTTPS URL.
-A team can put an HTTPS reverse proxy in front of the loopback receiver and keep its
-SQLite database on a persistent volume outside the site directory. The existing
-`--explorer-site` option serves the numeric Explorer on that same backend.
+For unattended Python runs pass both an explicit HTTPS `submission_url` and
+`sharing=SharingOptions(numerical_results=True, questions_and_responses=False)`
+to authorize that transfer. Use `upload=False` for local export only.
+Replay a failed upload with the saved JSON and `upload_submission(doc, endpoint=url)`.
+A successful immutable snapshot receives a receipt. The same ID and content can
+be retried safely. Reusing an ID with different content returns HTTP 409.
+
+### Private storage and the public Explorer
+
+Run a single receiver with `agentopt serve-submissions --hf-bucket OWNER/BUCKET --database /path/to/index.sqlite3`.
+Install the `submission-hub`
+extra and provision a private bucket and a scoped write credential on the receiver.
+Each accepted JSON is archived at `submissions/<submission_id>.json`. On startup
+the receiver rebuilds or verifies its SQLite index from the bucket. Use one writer
+per bucket. The default bind address is loopback; configure HTTPS on your host.
+
+The numeric-only endpoint is `GET /v1/explorer/runs`. Public entries require the
+public Explorer sharing notice, numerical consent and plottable observations.
+Earlier local-only consents stay private. Set GitHub repository variable
+`AGENTOPT_EXPLORER_FEED_URL` to this full HTTPS URL and deploy the docs once.
+Subsequent refreshes load new runs without a docs deployment. Dataset text, cache
+records and storage credentials stay on the receiver.
+
+Each independent selection gets a random `run_id`. Resuming an existing checkpoint
+reuses that ID. The default view keeps a snapshot when no other snapshot of the
+same run has all its measured cells with matching values plus additional coverage.
+Incomparable snapshots and independent repetitions remain visible. Older submissions
+without lineage keep their own entry.
 Use `--submission-output PATH` to choose a different filename. Use `--no-share-text`
 or `--no-share-numerical-results` to disable either category. Disabling both skips the
 sharing file and the request. Use `--no-upload` to keep the sharing file locally.

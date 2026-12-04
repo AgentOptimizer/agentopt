@@ -582,7 +582,18 @@
     }
   }
 
-  fetch(root.dataset.src).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (data) {
+  function loadJSON(url) {
+    return fetch(url, {credentials: 'omit'}).then(function (response) {
+      if (!response.ok) throw new Error(response.status);
+      return response.json();
+    });
+  }
+  var feed = root.dataset.runsSrc;
+  var community = feed ? loadJSON(feed).catch(function () { return null; }) : Promise.resolve({benchmarks: []});
+  Promise.all([loadJSON(root.dataset.src), community]).then(function (sources) {
+    var data = sources[0], runs = sources[1];
+    if (runs && Array.isArray(runs.benchmarks)) data.benchmarks = data.benchmarks.concat(runs.benchmarks);
+    else data.submitted_runs_unavailable = true;
     if (dead) return;
     D = data; drawRail();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });

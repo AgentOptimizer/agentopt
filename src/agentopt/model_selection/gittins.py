@@ -363,8 +363,8 @@ class GittinsModelSelector(BaseModelSelector):
         max_concurrent limits both phases. A dollar cap reserves estimated spend
         for in-flight cells after an initial price probe.
 
-        By default, multi-objective Gittins opens its window at a local Python
-        prompt with a desktop backend. Scripts can opt in with show_ui=True.
+        Desktop scripts and interactive sessions open the live selection window
+        by default. Pass show_ui=False to disable it.
         A configured LiveParetoPlot can also be supplied as show_ui for custom
         titles and exports. Its owner controls the window lifetime.
         """
@@ -376,43 +376,12 @@ class GittinsModelSelector(BaseModelSelector):
             warm_start_max_concurrent = self.batch_size if has_warmup else 1
         if show_ui is None:
             from ..visualization.live_pareto import local_desktop_available
-            show_ui = has_warmup and self.objective_mode == "multi" and local_desktop_available()
+            show_ui = local_desktop_available()
         if show_ui is False:
             return self._select_with_tracking(parallel, max_concurrent, on_update, stop_event,
                                               warm_start_max_concurrent=warm_start_max_concurrent,
                                               warm_resume=_warm_resume)
-        if self.objective_mode != "multi" or not hasattr(self, "warm_size"):
-            raise ValueError("The live UI requires multi-objective Gittins")
-        from threading import current_thread, main_thread
-        from ..visualization import LiveParetoPlot
-        if current_thread() is not main_thread():
-            raise RuntimeError("The live UI must be opened on the main thread")
-        owns_view = show_ui is True
-        if owns_view:
-            export_dir = Path.cwd() / ".agentopt_cache" / "exports" / uuid4().hex
-            plot = LiveParetoPlot(output=export_dir / "frontier.png", total_questions=len(self.dataset),
-                                  warm_total=len(self._all_combos()) * self.warm_size,
-                                  stop_event=stop_event)
-        elif isinstance(show_ui, LiveParetoPlot):
-            plot = show_ui
-            if stop_event is not None and stop_event is not plot.stop_event:
-                raise ValueError("Use the same stop_event for the plot and selector")
-        else:
-            raise TypeError("show_ui must be a boolean or a LiveParetoPlot")
-        try:
-            if owns_view:
-                export_dir.mkdir(parents=True, exist_ok=False)
-            results = plot.run(self, parallel=parallel, max_concurrent=max_concurrent, on_update=on_update,
-                               warm_start_max_concurrent=warm_start_max_concurrent)
-            if owns_view:
-                output = export_dir / "results.json"
-                save_json(output, results.model_dump(mode="json"))
-                plot.show_saved_results(output)
-                plot.wait_for_close()
-            return results
-        finally:
-            if owns_view:
-                plot.plt.close(plot.figure)
+        return self._run_window(show_ui, parallel, max_concurrent, on_update, stop_event, warm_start_max_concurrent)
 
     def _run_selection(self, parallel=False, max_concurrent=None, *, warm_start_max_concurrent=1, warm_resume=None):
         warm_width = _integer(warm_start_max_concurrent, "warm_start_max_concurrent")
@@ -453,6 +422,7 @@ class GittinsModelSelector(BaseModelSelector):
             journal.validate(names=[self._combo_name(combo) for combo in self._run_combos],
                              questions=len(self._run_dataset), score_bounds=self.score_bounds,
                              prices=self._custom_prices, warm_cells=len(self._run_combos) * self.warm_size)
+            self._submission_run_id = journal.submission_run_id()
             self._journal = journal
             self.restored_cells = journal.saved_cells
             try:

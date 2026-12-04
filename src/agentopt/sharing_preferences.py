@@ -11,7 +11,7 @@ def _preference_path(port, endpoint):
     scope = "local-file" if port is None else f"localhost-{port}"
     if endpoint is not None:
         scope = "https-" + hashlib.sha256(endpoint.encode("utf-8")).hexdigest()
-    return Path.home() / ".agentopt" / "sharing-v1" / f"{scope}.json"
+    return Path.home() / ".agentopt" / ("sharing-public-v1" if endpoint else "sharing-v1") / f"{scope}.json"
 
 
 def _read_choices(path):
@@ -30,7 +30,7 @@ def choose_sharing(*, port=None, endpoint=None, numbers=None, text=None, review=
     requested = SharingOptions(defaults.numerical_results if numbers is None else numbers,
                                defaults.questions_and_responses if text is None else text)
     if endpoint is not None:
-        print(f"AgentOpt will send selected data to {endpoint}. Shared numerical results may appear in the team Explorer.", flush=True)
+        print(f"AgentOpt will send selected data to {endpoint}. Shared numerical summaries will be public in the team Explorer. Shared question and answer text stays private.", flush=True)
     elif port is None:
         print("AgentOpt will record your selection for local export.", flush=True)
     else:

@@ -258,7 +258,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
 
     def select_best(
         self, parallel: bool = False, max_concurrent: int = 20, *,
-        on_update=None, stop_event=None,
+        on_update=None, stop_event=None, show_ui=None,
     ) -> SelectionResults:
         """Run matrix UCB.
 
@@ -267,7 +267,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
         at once.
         """
         return super().select_best(parallel=False, max_concurrent=max_concurrent,
-                                   on_update=on_update, stop_event=stop_event)
+                                   on_update=on_update, stop_event=stop_event, show_ui=show_ui)
 
     def _run_selection(
         self, parallel: bool = False, max_concurrent: int = 20,

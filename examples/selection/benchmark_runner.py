@@ -21,7 +21,7 @@ from threading import Event, Lock
 
 from agentopt.model_selection.base import save_json
 from agentopt.sharing_preferences import choose_sharing
-from agentopt.submission_client import DEFAULT_PORT, SubmissionUploadError, https_endpoint, upload_submission
+from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, SubmissionUploadError, https_endpoint, team_endpoint, upload_submission
 
 
 METHODS = {
@@ -218,7 +218,7 @@ def make_parser():
     parser.add_argument("--no-upload", action="store_true", help="Save the sharing file locally without sending it")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--submission-url", type=https_endpoint, help="Full HTTPS URL of the team submission receiver")
-    destination.add_argument("--submission-port", type=int, default=DEFAULT_PORT, help="Local submission receiver port")
+    destination.add_argument("--submission-port", type=int, help="Local test receiver port")
     consent = parser.add_mutually_exclusive_group()
     consent.add_argument("--review-sharing", action="store_true", help="Choose new sharing preferences")
     consent.add_argument("--confirm-sharing", action="store_true",
@@ -233,7 +233,7 @@ def make_parser():
     parser.add_argument("--no-checkpoint", action="store_true",
                         help="Disable Gittins checkpoint saving and start a fresh run")
     parser.add_argument("--live-plot", action=argparse.BooleanOptionalAction, default=None,
-                        help="show the Pareto window (default: local interactive multi-objective Gittins)")
+                        help="show the Pareto window (default: local interactive desktop)")
     parser.add_argument("--plot-output", type=Path,
                         help="save the final estimated Pareto plot as an image")
     return parser
@@ -243,10 +243,6 @@ def selector_options(args):
     """Route only supported options, before creating a tracker or making requests."""
     if args.method not in METHODS[args.objective_mode]:
         raise ValueError(f"{args.method} does not support {args.objective_mode} mode")
-    if (args.live_plot or args.plot_output is not None) and (
-        args.objective_mode != "multi" or args.method not in ("auto", "gittins")
-    ):
-        raise ValueError("Pareto plotting requires --objective-mode multi with Gittins")
     single_gittins = args.method in ("auto", "gittins") and args.objective_mode == "single"
     if (args.cost_scaling_factor is not None or args.stop_on_recommendation) and not single_gittins:
         raise ValueError("--cost-scaling-factor and --stop-on-recommendation apply only to single Gittins")
@@ -381,7 +377,7 @@ def run_selection(selector, *, max_concurrent, output, failures=None, plot=None,
         print("Press Ctrl+C to stop after the scheduled batch; its completed results will be saved.", flush=True)
         results = selector.select_best(
             parallel=True, max_concurrent=max_concurrent, on_update=update, stop_event=stop_event,
-            **({"show_ui": plot or False} if plot is not None or hasattr(selector, "warm_size") else {}),
+            **({"show_ui": plot or False} if plot is not None or hasattr(selector, "_run_window") or hasattr(selector, "warm_size") else {}),
             **({"warm_start_max_concurrent": warm_start_max_concurrent} if warm_start_max_concurrent is not None else {}),
         )
         if failures.message is not None:
@@ -428,9 +424,15 @@ def validate_output_paths(args):
 def main(argv=None):
     parser = make_parser()
     args = parser.parse_args(argv)
+    if args.submission_port is None and args.submission_url is None:
+        args.submission_url = team_endpoint()
+        if args.submission_url is None:
+            args.no_upload = True
+    if args.submission_port is None:
+        args.submission_port = DEFAULT_PORT
     if not 1 <= args.submission_port <= 65535:
         parser.error("--submission-port must be between 1 and 65535")
-    if args.live_plot is None and args.objective_mode == "multi" and args.method in ("auto", "gittins"):
+    if args.live_plot is None:
         from agentopt.visualization.live_pareto import local_desktop_available
         args.live_plot = local_desktop_available(cli=True)
     try:
@@ -451,6 +453,7 @@ def main(argv=None):
                              numbers=args.share_numerical_results, text=args.share_text,
                              review=args.review_sharing, confirmed=args.confirm_sharing)
     options["sharing"] = sharing
+    options["upload"] = False  # The runner submits after checking workflow errors and saving results.
     sharing_enabled = sharing.numerical_results or sharing.questions_and_responses
     if sharing_enabled:
         args.submission_output = args.submission_output or args.output.with_name("submission.json")
@@ -499,7 +502,8 @@ def main(argv=None):
         try:
             plot = LiveParetoPlot(
                 total_questions=len(dataset),
-                warm_total=len(args.models) * min(selector.warm_start_batch_size, len(dataset)),
+                warm_total=len(args.models) * min(selector.warm_start_batch_size, len(dataset)) if hasattr(selector, "warm_start_batch_size") else None,
+                objective_mode=args.objective_mode, algorithm=type(selector).__name__.removesuffix("ModelSelector"),
                 output=args.plot_output,
                 show_window=args.live_plot,
                 stop_event=failures.stop_event,
@@ -515,6 +519,8 @@ def main(argv=None):
     if sharing_enabled:
         try:
             submission = result.build_submission(name=args.dataset.stem)
+            if args.submission_url and not args.no_upload:
+                submission["consent"]["notice_version"] = PUBLIC_NOTICE
             save_json(args.submission_output, submission)
             print(f"Saved local submission to {args.submission_output}", flush=True)
             if not args.no_upload:
@@ -530,5 +536,9 @@ def main(argv=None):
     return result
 
 
-if __name__ == "__main__":
+def cli():
     main()
+
+
+if __name__ == "__main__":
+    cli()

@@ -300,7 +300,7 @@ def _matrix(doc, errors):
 def validate(doc):
     """Return a list of human-readable problems; an empty list means valid."""
     errors = _Errors()
-    top_optional = ["agentopt_version", "numerical_results", "questions_and_responses"]
+    top_optional = ["run_id", "agentopt_version", "numerical_results", "questions_and_responses"]
     if isinstance(doc, dict) and doc.get("schema_version") == MATRIX_VERSION:
         top_optional.append("matrix")
     if not _keys(doc, "submission", ["schema_version", "submission_id", "created_at", "consent", "benchmark", "run"],
@@ -311,6 +311,8 @@ def validate(doc):
     sid = doc.get("submission_id")
     if not isinstance(sid, str) or not UUID_RE.fullmatch(sid):
         errors.add("submission_id", "must be a lowercase UUID string")
+    if "run_id" in doc and (not isinstance(doc["run_id"], str) or not UUID_RE.fullmatch(doc["run_id"])):
+        errors.add("run_id", "must be a lowercase UUID string")
     created = doc.get("created_at")
     if not isinstance(created, str) or not TIME_RE.fullmatch(created):
         errors.add("created_at", "must be a UTC timestamp like 2026-11-29T22:00:00Z")

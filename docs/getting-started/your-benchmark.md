@@ -69,7 +69,7 @@ and the OpenAI SDK in a Python 3.12+ environment:
 python -m pip install -e . openai
 ```
 
-Before the first evaluation for a local receiver, the runner shows two sharing options.
+Before the first evaluation for a receiver, the runner shows two sharing options.
 
 1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
 2. **Question and answer text** includes the original question and the agent's actual final answer.
@@ -190,14 +190,14 @@ results = selector.select_best(
 )
 ```
 
-Multi-objective Gittins opens a window by default when called at a local Python
-prompt with a desktop backend. Python scripts run without a window even when
-launched from a terminal. Single-objective runs, headless jobs, and worker
-threads also default to no window. Use `selector.select_best(show_ui=False)`
+On a local desktop, the benchmark command and Python selectors open a live window.
+Single-objective runs show selection progress and the current best configuration.
+Multi-objective runs show the quality–cost frontier. Headless jobs and worker
+threads run without a window. Use `selector.select_best(show_ui=False)`
 to disable it, or `show_ui=True` to request it explicitly. Both UI modes honor
 the same execution settings. The existing `LiveParetoPlot.run(selector, ...)`
 API remains available for custom views. The automatically created window
-offers **Open results** and **Open folder** for the JSON and frontier PNG saved
+offers **Open results** and **Open folder** for the JSON and selection plot saved
 in a new `.agentopt_cache/exports/` subdirectory for each run.
 
 Warm-up samples the same seeded questions at every concurrency level. Parallel

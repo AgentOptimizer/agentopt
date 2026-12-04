@@ -11,6 +11,7 @@ import math
 import os
 import tempfile
 import time
+from uuid import uuid4
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -167,6 +168,7 @@ class SelectionResults(BaseModel):
         default=None, description="Total selection cost in USD.",
     )
 
+    _run_id: Optional[str] = PrivateAttr(default=None)
     _share_numbers: bool = PrivateAttr(default=False)
     _share_text: bool = PrivateAttr(default=False)
 
@@ -199,6 +201,8 @@ class SelectionResults(BaseModel):
                                captured, self.total_evaluations)
         doc = build(self.model_dump(mode="json"), name=name, num_questions=len(self.matrix.question_ids),
                     share_numbers=self._share_numbers, text_records=records)
+        if self._run_id is not None:
+            doc["run_id"] = self._run_id
         problems = validate(doc)
         if problems:
             raise ValueError("Invalid submission: " + " | ".join(problems))
@@ -864,6 +868,11 @@ class BaseModelSelector(ABC):
 
         if sharing is not None and not isinstance(sharing, SharingOptions):
             raise TypeError("sharing must be SharingOptions or None")
+        from ..submission_client import team_endpoint
+        self._submission_run_id = None
+        self._confirmed_destination = False
+        self._submission_url = team_endpoint()
+        self._benchmark_name = "Benchmark"
         self._configured_sharing = sharing
         self._sharing = sharing or SharingOptions(False, False)
         self._pending_text = {}
@@ -1566,6 +1575,7 @@ class BaseModelSelector(ABC):
         snapshot = result.model_copy(deep=True)
         snapshot.is_final = final
         if final:
+            snapshot._run_id = self._submission_run_id
             snapshot._share_numbers = self._sharing.numerical_results
             snapshot._share_text = self._sharing.questions_and_responses
             # Gittins freezes its inputs when checkpointing. Use the axes that
@@ -1604,7 +1614,7 @@ class BaseModelSelector(ABC):
     def select_best(
         self, parallel: bool = False, max_concurrent: int = 20, *,
         on_update: Optional[Callable[[SelectionResults], Optional[bool]]] = None,
-        stop_event: Optional[Event] = None,
+        stop_event: Optional[Event] = None, show_ui=None,
     ) -> SelectionResults:
         """Evaluate candidates and return a final result.
 
@@ -1615,7 +1625,47 @@ class BaseModelSelector(ABC):
         cancel requests already scheduled. Read :attr:`latest_results` to
         inspect progress without a callback.
         """
+        from ..visualization.live_pareto import local_desktop_available
+        if show_ui is None:
+            show_ui = local_desktop_available()
+        if show_ui is not False:
+            return self._run_window(show_ui, parallel, max_concurrent, on_update, stop_event)
         return self._select_with_tracking(parallel, max_concurrent, on_update, stop_event)
+
+    def _run_window(self, show_ui, parallel, max_concurrent, on_update, stop_event, warm_start_max_concurrent=None):
+        from threading import current_thread, main_thread
+        from ..visualization import LiveParetoPlot
+        if current_thread() is not main_thread():
+            raise RuntimeError("The live UI must be opened on the main thread")
+        owns_view = show_ui is True
+        if owns_view:
+            export_dir = Path.cwd() / ".agentopt_cache" / "exports" / uuid4().hex
+            mode = getattr(self, "objective_mode", "single")
+            plot = LiveParetoPlot(output=export_dir / ("frontier.png" if mode == "multi" else "selection.png"),
+                                  total_questions=len(self.dataset), objective_mode=mode,
+                                  algorithm=type(self).__name__.removesuffix("ModelSelector"),
+                                  warm_total=len(self._all_combos()) * self.warm_size if hasattr(self, "warm_size") else None,
+                                  stop_event=stop_event)
+        elif isinstance(show_ui, LiveParetoPlot):
+            plot = show_ui
+            if stop_event is not None and stop_event is not plot.stop_event:
+                raise ValueError("Use the same stop_event for the plot and selector")
+        else:
+            raise TypeError("show_ui must be a boolean or a LiveParetoPlot")
+        try:
+            if owns_view:
+                export_dir.mkdir(parents=True, exist_ok=False)
+            results = plot.run(self, parallel=parallel, max_concurrent=max_concurrent, on_update=on_update,
+                               warm_start_max_concurrent=warm_start_max_concurrent)
+            if owns_view:
+                output = export_dir / "results.json"
+                save_json(output, results.model_dump(mode="json"))
+                plot.show_saved_results(output)
+                plot.wait_for_close()
+            return results
+        finally:
+            if owns_view:
+                plot.plt.close(plot.figure)
 
     def _select_with_tracking(self, parallel, max_concurrent, on_update, stop_event, **run_options):
         if not self._selection_lock.acquire(blocking=False):
@@ -1624,9 +1674,20 @@ class BaseModelSelector(ABC):
         self._external_stop_event = stop_event
         self._latest_results = None
         try:
-            if self._configured_sharing is None:
+            self._submission_run_id = str(uuid4())
+            if self._submission_url or self._configured_sharing is None:
                 from ..sharing_preferences import choose_sharing
-                self._sharing = choose_sharing()
+                if self._submission_url:
+                    from dataclasses import replace
+                    limit = self._configured_sharing
+                    consent = choose_sharing(endpoint=self._submission_url,
+                                             confirmed=self._confirmed_destination and limit is not None,
+                                             numbers=limit.numerical_results if limit else None,
+                                             text=limit.questions_and_responses if limit else None)
+                    self._sharing = replace(limit, numerical_results=consent.numerical_results,
+                                            questions_and_responses=consent.questions_and_responses) if limit else consent
+                else:
+                    self._sharing = choose_sharing()
             self._selection_started = time.monotonic()
             if self._tracker is None:
                 self._tracker = LLMTracker()
@@ -1636,7 +1697,14 @@ class BaseModelSelector(ABC):
             self._unknown_charge_ids = set()
             result = self._run_selection(parallel, max_concurrent, **run_options)
             # Read the ledger before stop() archives tracker sessions.
-            return self._publish_update(result, final=True)
+            final = self._publish_update(result, final=True)
+            if self._submission_url:
+                from ..submission_client import submit_sdk_result
+                try:
+                    submit_sdk_result(final, name=self._benchmark_name, endpoint=self._submission_url)
+                except (OSError, ValueError) as exc:
+                    logger.warning("Evaluation finished; could not prepare submission: %s", exc)
+            return final
         finally:
             try:
                 if self._tracker is not None:

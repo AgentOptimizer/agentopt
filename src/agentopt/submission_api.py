@@ -46,7 +46,7 @@ def _initialize(database):
         """)
 
 
-def _receive(database, body):
+def _receive(database, body, bucket=None):
     try:
         doc = json.loads(body.decode("utf-8-sig"), object_pairs_hook=_unique_fields)
         canonical = _canonical_json(doc)
@@ -78,15 +78,24 @@ def _receive(database, body):
             if previous != digest:
                 return 409, {"error": "This submission ID already exists with different content."}
             return 200, {"status": "already_stored", "submission_id": submission_id}
+        if bucket is not None:
+            from .submission_bucket import BucketConflict
+            try:
+                bucket.put(submission_id, canonical)
+            except BucketConflict as exc:
+                db.rollback()
+                return 409, {"error": str(exc)}
         if text is not None:
             db.execute("INSERT INTO submission_text(submission_id, records_json) VALUES (?, ?)",
                        (submission_id, _canonical_json(text)))
     return 201, {"status": "stored", "submission_id": submission_id}
 
 
-def create_app(database, *, explorer_site=None):
+def create_app(database, *, explorer_site=None, bucket=None, public_preview=False):
     database = Path(database).resolve()
     _initialize(database)
+    if bucket is not None:
+        bucket.restore(database)
     app = web.Application(client_max_size=MAX_BODY_BYTES)
 
     async def submit(request):
@@ -94,28 +103,43 @@ def create_app(database, *, explorer_site=None):
             return web.json_response({"error": "Use Content-Type: application/json."}, status=415)
         body = await request.read()
         try:
-            status, reply = await asyncio.to_thread(_receive, database, body)
+            status, reply = await asyncio.to_thread(_receive, database, body, bucket)
         except sqlite3.OperationalError:
             return web.json_response({"error": "Submission database unavailable."}, status=503)
         return web.json_response(reply, status=status)
 
+    async def public_runs(request):
+        from .submission_explorer import read_explorer_runs
+        runs = await asyncio.to_thread(read_explorer_runs, database, public=True)
+        return web.json_response({"benchmarks": runs}, headers={
+            "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store",
+        })
+
     app.router.add_post("/v1/submissions", submit)
+    app.router.add_get("/v1/explorer/runs", public_runs)
     if explorer_site is not None:
         from .submission_explorer import mount_explorer
-        mount_explorer(app, explorer_site, database)
+        mount_explorer(app, explorer_site, database, public_only=public_preview or bucket is not None)
     return app
 
 
 def _serve(args):
     database = args.database.resolve()
-    app = create_app(database, explorer_site=args.explorer_site)
+    bucket = None
+    if args.hf_bucket:
+        from .submission_bucket import SubmissionBucket
+        bucket = SubmissionBucket(args.hf_bucket)
+    app = create_app(database, explorer_site=args.explorer_site, bucket=bucket,
+                     public_preview=args.host not in ("localhost", "127.0.0.1", "::1"))
     print(f"Submission database: {database}", flush=True)
-    web.run_app(app, host="127.0.0.1", port=args.port)
+    web.run_app(app, host=args.host, port=args.port)
 
 
 def register_submission_subparser(subparsers):
     parser = subparsers.add_parser("serve-submissions", help="Receive benchmark submissions on localhost")
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE, help=f"SQLite path (default {DEFAULT_DATABASE})")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--hf-bucket", help="Existing private owner/bucket for durable single-writer storage")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind address of the receiver")
     parser.add_argument("--explorer-site", type=Path, help="Serve the local Explorer from this MkDocs build directory")
     parser.set_defaults(func=_serve)

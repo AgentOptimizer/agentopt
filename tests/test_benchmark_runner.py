@@ -124,8 +124,6 @@ def test_terminal_sigint_saves_real_partial_run(monkeypatch, tmp_path, capsys, m
     ["--method", "ucb", "--stop-on-recommendation"],
     ["--method", "bayesian", "--seed", "42"],
     ["--evaluation-fraction", "nan"],
-    ["--live-plot"],
-    ["--plot-output", "frontier.png"],
 ])
 def test_invalid_options_fail_before_loading_sdk_or_constructing_selector(monkeypatch, tmp_path, flags):
     constructed = []
@@ -137,7 +135,8 @@ def test_invalid_options_fail_before_loading_sdk_or_constructing_selector(monkey
 
 
 @pytest.mark.parametrize("flags, expected_window", [([], True), (["--no-live-plot"], False)])
-def test_multi_objective_runner_saves_actual_frontier(monkeypatch, tmp_path, flags, expected_window):
+@pytest.mark.parametrize("mode", ["single", "multi"])
+def test_runner_saves_live_view(monkeypatch, tmp_path, flags, expected_window, mode):
     pytest.importorskip("matplotlib")
     import matplotlib
     matplotlib.use("Agg", force=True)
@@ -173,7 +172,7 @@ def test_multi_objective_runner_saves_actual_frontier(monkeypatch, tmp_path, fla
     figure = tmp_path / "frontier.png"
     result = runner.main([
         "--dataset", str(source), "--models", "first", "second",
-        "--objective-mode", "multi", "--plot-output", str(figure), "--no-upload", *flags,
+        "--objective-mode", mode, "--plot-output", str(figure), "--no-upload", *flags,
         "--output", str(output),
     ])
 

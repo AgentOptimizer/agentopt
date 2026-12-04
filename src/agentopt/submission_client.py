@@ -1,10 +1,41 @@
 """Send a prepared benchmark submission to the selected AgentOpt receiver."""
+import os
+from pathlib import Path
+
 import httpx
 
 from .submission_format import validate
 
 
 DEFAULT_PORT = 8765
+
+
+# Set this to the verified team receiver when publishing a configured release.
+TEAM_SUBMISSION_URL = None
+PUBLIC_NOTICE = "team-explorer-v1"
+
+
+def team_endpoint():
+    value = os.environ.get("AGENTOPT_SUBMISSION_URL") or TEAM_SUBMISSION_URL
+    return https_endpoint(value) if value else None
+
+
+def submit_sdk_result(result, *, name, endpoint):
+    from .model_selection.base import save_json
+
+    doc = result.build_submission(name=name)
+    if doc is None:
+        return
+    doc["consent"]["notice_version"] = PUBLIC_NOTICE
+    directory = Path.home() / ".agentopt" / "submissions"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (doc["submission_id"] + ".json")
+    save_json(path, doc)
+    try:
+        receipt = upload_submission(doc, endpoint=endpoint)
+        print(f"Submission {receipt['status']}: {path}", flush=True)
+    except SubmissionUploadError as exc:
+        print(f"Upload unconfirmed: {exc}. Retry the saved file {path}.", flush=True)
 
 
 class SubmissionUploadError(RuntimeError):
@@ -22,9 +53,13 @@ def https_endpoint(value: str) -> str:
     return str(url)
 
 
-def upload_submission(submission: dict, *, port: int = DEFAULT_PORT, endpoint: str | None = None) -> dict:
+def upload_submission(submission: dict, *, port: int | None = None, endpoint: str | None = None) -> dict:
     """Send one validated payload. Keep its submission ID when retrying."""
-    if type(port) is not int or not 1 <= port <= 65535:
+    if port is None and endpoint is None:
+        endpoint = team_endpoint()
+        if endpoint is None:
+            raise ValueError("Configure a team submission URL or pass a local test port explicitly")
+    if port is not None and (type(port) is not int or not 1 <= port <= 65535):
         raise ValueError("Submission port must be between 1 and 65535")
     problems = validate(submission)
     if problems:

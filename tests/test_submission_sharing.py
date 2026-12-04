@@ -10,7 +10,7 @@ from agentopt.submission_format import validate
 from tests.test_gittins import RecordingTracker
 
 
-def local_selector(sharing, *, asynchronous=False, checkpoint=None, structured=False):
+def local_selector(sharing, *, asynchronous=False, checkpoint=None, structured=False, **options):
     tracker = RecordingTracker()
     questions = ["Question α", "Question β", "Question γ"]
 
@@ -35,7 +35,7 @@ def local_selector(sharing, *, asynchronous=False, checkpoint=None, structured=F
         eval_fn=lambda expected, actual: float(expected == actual),
         dataset=[(item, "withheld reference") for item in inputs],
         tracker=tracker, model_prices={m: {"input_price": 1, "output_price": 2} for m in ["cheap", "strong"]},
-        sharing=sharing, batch_size=2, checkpoint_path=checkpoint, checkpoint_id="local-sharing-test",
+        sharing=sharing, **options, batch_size=2, checkpoint_path=checkpoint, checkpoint_id="local-sharing-test",
     ), tracker
 
 

@@ -115,7 +115,7 @@ _MODE_METHODS = {
 
 def ModelSelector(
     agent=None, models=None, eval_fn=None, dataset=None, method="auto",
-    *, objective_mode="single", **kwargs,
+    *, objective_mode="single", submission_url=None, upload=True, benchmark_name="Benchmark", **kwargs,
 ):
     """Create a selector for a single score or an accuracy/cost frontier.
 
@@ -147,7 +147,15 @@ def ModelSelector(
     elif cls is RandomSearchModelSelector:
         kwargs["objective_mode"] = objective_mode
         kwargs["sampling"] = "questions" if method == "random_questions" else "configurations"
-    return cls(agent=agent, models=models, eval_fn=eval_fn, dataset=dataset, **kwargs)
+    from .submission_client import https_endpoint
+    selector = cls(agent=agent, models=models, eval_fn=eval_fn, dataset=dataset, **kwargs)
+    if not upload:
+        selector._submission_url = None
+    elif submission_url is not None:
+        selector._confirmed_destination = True
+        selector._submission_url = https_endpoint(submission_url)
+    selector._benchmark_name = benchmark_name
+    return selector
 
 
 __all__ = [

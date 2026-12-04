@@ -1,4 +1,4 @@
-"""Local, same-origin Explorer preview over validated SQLite submissions."""
+"""Numeric Explorer feed and local site preview over validated submissions."""
 import asyncio
 import json
 import logging
@@ -61,7 +61,8 @@ def explorer_run(doc):
             "latency_metric": matrix["latency_metric"]}
 
 
-def read_explorer_runs(database):
+def read_explorer_runs(database, *, public=False):
+    from .submission_client import PUBLIC_NOTICE
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         records = db.execute("""
             SELECT result_json FROM submissions
@@ -69,15 +70,38 @@ def read_explorer_runs(database):
               AND json_extract(result_json, '$.schema_version') = ?
             ORDER BY received_at DESC, submission_id
         """, (MATRIX_VERSION,))
+        groups = {}
+        hidden = set()
         runs = []
         for (raw,) in records:
-            run = explorer_run(json.loads(raw))
-            if run is not None:
+            doc = json.loads(raw)
+            if public and doc["consent"].get("notice_version") != PUBLIC_NOTICE:
+                continue
+            run = explorer_run(doc)
+            if run is None:
+                continue
+            lineage = doc.get("run_id")
+            if lineage is None:
                 runs.append(run)
-        return runs
+                continue
+            # Keep incomparable snapshots. Counts alone cannot tell whether two
+            # runs measured the same cells, or whether a shared cell changed.
+            axes = json.dumps([doc["benchmark"], doc["matrix"]], sort_keys=True)
+            key = (lineage, axes)
+            cells = frozenset((tuple(sorted(row["config"].items())),
+                               json.dumps(point, sort_keys=True))
+                              for row in doc["numerical_results"] for point in row.get("datapoints", []))
+            previous = groups.setdefault(key, [])
+            if any(cells <= other for other, _ in previous):
+                continue
+            hidden.update(prior["id"] for other, prior in previous if other < cells)
+            previous[:] = [(other, prior) for other, prior in previous if not other < cells]
+            previous.append((cells, run))
+            runs.append(run)
+        return [r for r in runs if r["id"] not in hidden]
 
 
-def mount_explorer(app, site_dir, database):
+def mount_explorer(app, site_dir, database, *, public_only=False):
     """Serve a dedicated MkDocs build and overlay its frontier data on refresh."""
     site = Path(site_dir).resolve()
     data_file = site / "assets/frontiers/data.json"
@@ -89,7 +113,7 @@ def mount_explorer(app, site_dir, database):
 
     async def data(request):
         try:
-            runs = await asyncio.to_thread(read_explorer_runs, database)
+            runs = await asyncio.to_thread(read_explorer_runs, database, public=public_only)
         except sqlite3.OperationalError:
             logging.getLogger(__name__).exception("Could not load submitted runs for the local preview")
             payload = {"benchmarks": paper, "submitted_runs_unavailable": True}

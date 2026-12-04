@@ -51,6 +51,7 @@ examples = [
     "python-dotenv",
 ]
 plot = ["matplotlib>=3.5"]
+macsql = ["langgraph>=1,<2"]
 dev = ["pytest>=8.0"]
 docs = ["mkdocs-material", "mkdocstrings[python]"]
 

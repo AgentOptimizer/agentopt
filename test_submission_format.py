@@ -1,0 +1,103 @@
+"""The submission format: examples validate, and each rule rejects what it should."""
+
+import copy
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[1]
+spec = importlib.util.spec_from_file_location("validate_submission", ROOT / "scripts" / "validate_submission.py")
+vs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vs)
+
+EXAMPLES = ROOT / "examples" / "submission"
+FULL = json.loads((EXAMPLES / "submission.example.json").read_text())
+NUMBERS_ONLY = json.loads((EXAMPLES / "submission.numbers-only.example.json").read_text())
+RESULTS = json.loads((EXAMPLES / "results.example.json").read_text())
+
+
+def problems(doc):
+    return " | ".join(vs.validate(doc))
+
+
+def test_examples_are_valid():
+    assert vs.validate(FULL) == []
+    assert vs.validate(NUMBERS_ONLY) == []
+
+
+def test_examples_match_the_json_schema():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((ROOT / "schemas" / "submission.schema.json").read_text())
+    jsonschema.Draft202012Validator.check_schema(schema)
+    validator = jsonschema.Draft202012Validator(schema)
+    assert list(validator.iter_errors(FULL)) == []
+    assert list(validator.iter_errors(NUMBERS_ONLY)) == []
+
+
+def test_schema_and_validator_agree_on_consent():
+    jsonschema = pytest.importorskip("jsonschema")
+    validator = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas" / "submission.schema.json").read_text()))
+    bad = copy.deepcopy(NUMBERS_ONLY)
+    bad["questions_and_responses"] = FULL["questions_and_responses"]
+    assert list(validator.iter_errors(bad)) and vs.validate(bad)
+
+
+def test_build_from_real_results_json():
+    doc = vs.build(RESULTS, name="Example QA benchmark", num_questions=3)
+    assert vs.validate(doc) == []
+    assert doc["run"]["results_kind"] == "full"
+    assert doc["consent"] == {"numerical_results": True, "questions_and_responses": False}
+    assert "questions_and_responses" not in doc
+    assert {r["label"] for r in doc["numerical_results"]} == {r["model_name"] for r in RESULTS["results"]}
+
+
+def test_declining_numbers_keeps_text_separate():
+    doc = vs.build(RESULTS, name="x", num_questions=3, share_numbers=False, text_records=FULL["questions_and_responses"])
+    assert vs.validate(doc) == []
+    assert "numerical_results" not in doc and doc["consent"]["questions_and_responses"] is True
+
+
+def test_partial_run_is_an_estimate():
+    partial = copy.deepcopy(RESULTS)
+    for result in partial["results"][2:]:
+        result["datapoint_results"] = result["datapoint_results"][:1]
+        result["accuracy"] = result["datapoint_results"][0]["score"]
+    partial["total_evaluations"] = 8
+    doc = vs.build(partial, name="x", num_questions=3)
+    assert doc["run"]["results_kind"] == "estimate"
+    assert vs.validate(doc) == []
+
+
+@pytest.mark.parametrize("mutate,expected", [
+    (lambda d: d["consent"].update(questions_and_responses=False), "present although consent"),
+    (lambda d: d.pop("questions_and_responses"), "section is required"),
+    (lambda d: d["run"].update(results_kind="estimate"), "every cell was evaluated"),
+    (lambda d: d["run"].update(evaluated_cells=11), "'full' requires"),
+    (lambda d: d["numerical_results"][1].update(config=d["numerical_results"][0]["config"]), "duplicate configuration"),
+    (lambda d: d["numerical_results"][0]["config"].update(reviewer="gpt-4o"), "not listed in benchmark.roles"),
+    (lambda d: d["numerical_results"][0].update(accuracy=0.123), "does not match the mean"),
+    (lambda d: d["numerical_results"][0].update(latency_seconds=-1), "latency_seconds"),
+    (lambda d: d["numerical_results"][0].update(is_best=True), "at most one"),
+    (lambda d: d["questions_and_responses"][0].update(question="key sk-abcdefghijklmnopqrstuvwxyz123456"), "credential"),
+    (lambda d: d["questions_and_responses"][1].update(datapoint_index=0), "duplicate datapoint_index"),
+    (lambda d: d.update(schema_version="2.0"), "schema_version"),
+    (lambda d: d.update(submission_id="not-a-uuid"), "submission_id"),
+    (lambda d: d.update(extra="x"), "unexpected field"),
+    (lambda d: d["benchmark"].update(num_questions=0), "num_questions"),
+])
+def test_rejects(mutate, expected):
+    doc = copy.deepcopy(FULL)
+    mutate(doc)
+    assert expected in problems(doc)
+
+
+def test_cli_roundtrip(tmp_path, capsys):
+    out = tmp_path / "s.json"
+    assert vs.main(["build", str(EXAMPLES / "results.example.json"), "--name", "x", "--num-questions", "3", "--out", str(out)]) == 0
+    assert vs.main(["validate", str(out)]) == 0
+    broken = json.loads(out.read_text())
+    broken["consent"]["numerical_results"] = False
+    out.write_text(json.dumps(broken))
+    assert vs.main(["validate", str(out)]) == 1

@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""Validate, and optionally build, an AgentOpt results submission (format v1.0).
+
+    python scripts/validate_submission.py validate submission.json
+    python scripts/validate_submission.py build results.json --name "My QA set" \\
+        --num-questions 200 --out submission.json [--no-numerical-results] [--text-records records.json]
+
+The validator uses only the standard library, so it can run in a client or a
+backend without extra installs. ``schemas/submission.schema.json`` describes the
+same structure for tools that read JSON Schema; the rules that a schema cannot
+express (consistency between fields, secret scan) live here. A server must
+re-run these checks and its own sanitising; client-side validation is a courtesy.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import re
+import sys
+import uuid
+from pathlib import Path
+
+SCHEMA_VERSION = "1.0"
+MAX_CONFIGS = 10_000
+MAX_QUESTIONS = 100_000
+MAX_ROLES = 20
+MAX_TEXT = 20_000
+MAX_RESPONSE_TEXT = 50_000
+MEAN_TOLERANCE = 1e-4
+
+# Strings that look like credentials are rejected anywhere free text is allowed.
+SECRET_PATTERNS = [
+    re.compile(r"sk-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}"),
+    re.compile(r"AIza[0-9A-Za-z_\-]{30,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+]
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _str(v, lo=0, hi=None):
+    return isinstance(v, str) and len(v) >= lo and (hi is None or len(v) <= hi)
+
+
+class _Errors(list):
+    def add(self, path, message):
+        self.append(f"{path}: {message}")
+
+
+def _keys(obj, path, required, optional, errors):
+    if not isinstance(obj, dict):
+        errors.add(path, "must be an object")
+        return False
+    for k in required:
+        if k not in obj:
+            errors.add(path, f"missing required field '{k}'")
+    for k in obj:
+        if k not in required and k not in optional:
+            errors.add(path, f"unexpected field '{k}'")
+    return True
+
+
+def _scan_secrets(value, path, errors):
+    if isinstance(value, str):
+        for pattern in SECRET_PATTERNS:
+            if pattern.search(value):
+                errors.add(path, "looks like a credential or secret; remove it before sharing")
+                return
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            _scan_secrets(v, f"{path}.{k}", errors)
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            _scan_secrets(v, f"{path}[{i}]", errors)
+
+
+def _tokens(obj, path, errors):
+    if not isinstance(obj, dict):
+        errors.add(path, "must be an object mapping model name to a token count")
+        return
+    for model, count in obj.items():
+        if not _str(model, 1, 200):
+            errors.add(path, "model names must be 1 to 200 characters")
+        if not _int(count) or count < 0:
+            errors.add(f"{path}.{model}", "must be an integer >= 0")
+
+
+def _config(obj, path, roles, errors):
+    if not isinstance(obj, dict) or not obj:
+        errors.add(path, "must be a non-empty object mapping role to model")
+        return None
+    for role, model in obj.items():
+        if role not in roles:
+            errors.add(path, f"role '{role}' is not listed in benchmark.roles")
+        if not _str(model, 1, 200):
+            errors.add(f"{path}.{role}", "model name must be 1 to 200 characters")
+    return json.dumps(obj, sort_keys=True)
+
+
+def _datapoints(points, path, num_questions, errors):
+    seen = set()
+    scores = []
+    if not isinstance(points, list):
+        errors.add(path, "must be a list")
+        return scores
+    if len(points) > num_questions:
+        errors.add(path, f"has {len(points)} entries but benchmark.num_questions is {num_questions}")
+    for i, point in enumerate(points):
+        p = f"{path}[{i}]"
+        if not _keys(point, p, ["index", "score", "latency_seconds"], ["input_tokens", "output_tokens"], errors):
+            continue
+        idx = point.get("index")
+        if not _int(idx) or not 0 <= idx < num_questions:
+            errors.add(p, "index must be an integer from 0 to num_questions - 1")
+        elif idx in seen:
+            errors.add(p, f"duplicate index {idx}")
+        else:
+            seen.add(idx)
+        if not _num(point.get("score")):
+            errors.add(p, "score must be a finite number")
+        else:
+            scores.append(point["score"])
+        lat = point.get("latency_seconds")
+        if not _num(lat) or lat < 0:
+            errors.add(p, "latency_seconds must be a number >= 0")
+        for key in ("input_tokens", "output_tokens"):
+            if key in point:
+                _tokens(point[key], f"{p}.{key}", errors)
+    return scores
+
+
+def _numerical(items, doc, errors):
+    path = "numerical_results"
+    benchmark, run = doc["benchmark"], doc["run"]
+    roles = set(benchmark["roles"]) if isinstance(benchmark.get("roles"), list) else set()
+    nq = benchmark["num_questions"] if _int(benchmark.get("num_questions")) else 1
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_CONFIGS:
+        errors.add(path, f"must be a list of 1 to {MAX_CONFIGS} configurations")
+        return
+    total = run.get("total_configurations")
+    if _int(total) and len(items) > total:
+        errors.add(path, f"has {len(items)} entries but run.total_configurations is {total}")
+    if run.get("results_kind") == "full" and _int(total) and len(items) != total:
+        errors.add(path, "a full result must include every configuration (run.total_configurations)")
+    seen, best = set(), 0
+    for i, item in enumerate(items):
+        p = f"{path}[{i}]"
+        if not _keys(item, p, ["config", "accuracy", "latency_seconds", "num_samples"],
+                     ["label", "cost_usd_per_sample", "input_tokens", "output_tokens", "is_best", "datapoints"], errors):
+            continue
+        key = _config(item.get("config"), f"{p}.config", roles, errors)
+        if key is not None:
+            if key in seen:
+                errors.add(p, "duplicate configuration")
+            seen.add(key)
+        if "label" in item and not _str(item["label"], 0, 500):
+            errors.add(p, "label must be a string of at most 500 characters")
+        if not _num(item.get("accuracy")):
+            errors.add(p, "accuracy must be a finite number")
+        lat = item.get("latency_seconds")
+        if not _num(lat) or lat < 0:
+            errors.add(p, "latency_seconds must be a number >= 0")
+        cost = item.get("cost_usd_per_sample")
+        if "cost_usd_per_sample" in item and cost is not None and (not _num(cost) or cost < 0):
+            errors.add(p, "cost_usd_per_sample must be null or a number >= 0")
+        for k in ("input_tokens", "output_tokens"):
+            if k in item:
+                _tokens(item[k], f"{p}.{k}", errors)
+        ns = item.get("num_samples")
+        if not _int(ns) or not 1 <= ns <= nq:
+            errors.add(p, "num_samples must be an integer from 1 to benchmark.num_questions")
+        elif run.get("results_kind") == "full" and ns != nq:
+            errors.add(p, "a full result must evaluate every question (num_samples == num_questions)")
+        if "is_best" in item:
+            if not isinstance(item["is_best"], bool):
+                errors.add(p, "is_best must be true or false")
+            elif item["is_best"]:
+                best += 1
+        if "datapoints" in item:
+            scores = _datapoints(item["datapoints"], f"{p}.datapoints", nq, errors)
+            if _int(ns) and len(item["datapoints"]) != ns:
+                errors.add(p, "num_samples must equal the number of datapoints")
+            if scores and _num(item.get("accuracy")) and abs(sum(scores) / len(scores) - item["accuracy"]) > MEAN_TOLERANCE:
+                errors.add(p, "accuracy does not match the mean of the datapoint scores")
+    if best > 1:
+        errors.add(path, "at most one configuration may have is_best true")
+
+
+def _text(items, doc, errors):
+    path = "questions_and_responses"
+    benchmark = doc["benchmark"]
+    roles = set(benchmark["roles"]) if isinstance(benchmark.get("roles"), list) else set()
+    nq = benchmark["num_questions"] if _int(benchmark.get("num_questions")) else 1
+    if not isinstance(items, list) or len(items) > min(nq, MAX_QUESTIONS):
+        errors.add(path, "must be a list with at most one entry per question")
+        return
+    seen = set()
+    for i, item in enumerate(items):
+        p = f"{path}[{i}]"
+        if not _keys(item, p, ["datapoint_index", "question", "responses"], ["reference_answer"], errors):
+            continue
+        idx = item.get("datapoint_index")
+        if not _int(idx) or not 0 <= idx < nq:
+            errors.add(p, "datapoint_index must be an integer from 0 to num_questions - 1")
+        elif idx in seen:
+            errors.add(p, f"duplicate datapoint_index {idx}")
+        else:
+            seen.add(idx)
+        if not _str(item.get("question"), 1, MAX_TEXT):
+            errors.add(p, f"question must be 1 to {MAX_TEXT} characters")
+        ref = item.get("reference_answer")
+        if "reference_answer" in item and ref is not None and not _str(ref, 0, MAX_TEXT):
+            errors.add(p, f"reference_answer must be null or at most {MAX_TEXT} characters")
+        responses = item.get("responses")
+        if not isinstance(responses, list) or len(responses) > MAX_CONFIGS:
+            errors.add(p, "responses must be a list")
+            continue
+        for j, resp in enumerate(responses):
+            rp = f"{p}.responses[{j}]"
+            if not _keys(resp, rp, ["config", "response"], ["score"], errors):
+                continue
+            _config(resp.get("config"), f"{rp}.config", roles, errors)
+            if not _str(resp.get("response"), 0, MAX_RESPONSE_TEXT):
+                errors.add(rp, f"response must be at most {MAX_RESPONSE_TEXT} characters")
+            if "score" in resp and not _num(resp["score"]):
+                errors.add(rp, "score must be a finite number")
+    _scan_secrets(items, path, errors)
+
+
+def validate(doc):
+    """Return a list of human-readable problems; an empty list means valid."""
+    errors = _Errors()
+    top_optional = ["agentopt_version", "numerical_results", "questions_and_responses"]
+    if not _keys(doc, "submission", ["schema_version", "submission_id", "created_at", "consent", "benchmark", "run"],
+                 top_optional, errors):
+        return list(errors)
+    if doc.get("schema_version") != SCHEMA_VERSION:
+        errors.add("schema_version", f"must be '{SCHEMA_VERSION}'")
+    sid = doc.get("submission_id")
+    if not isinstance(sid, str) or not UUID_RE.match(sid):
+        errors.add("submission_id", "must be a lowercase UUID string")
+    created = doc.get("created_at")
+    if not isinstance(created, str) or not TIME_RE.match(created):
+        errors.add("created_at", "must be a UTC timestamp like 2026-11-29T22:00:00Z")
+    else:
+        try:
+            dt.datetime.fromisoformat(created.replace("Z", "+00:00"))
+        except ValueError:
+            errors.add("created_at", "is not a real date and time")
+    if "agentopt_version" in doc and not _str(doc["agentopt_version"], 1, 64):
+        errors.add("agentopt_version", "must be 1 to 64 characters")
+
+    consent = doc.get("consent")
+    consent_ok = _keys(consent, "consent", ["numerical_results", "questions_and_responses"], ["notice_version"], errors)
+    if consent_ok:
+        for k in ("numerical_results", "questions_and_responses"):
+            if not isinstance(consent.get(k), bool):
+                errors.add(f"consent.{k}", "must be true or false")
+        if "notice_version" in consent and not _str(consent["notice_version"], 1, 64):
+            errors.add("consent.notice_version", "must be 1 to 64 characters")
+
+    bench = doc.get("benchmark")
+    bench_ok = _keys(bench, "benchmark", ["name", "roles", "num_questions"], ["description", "metric"], errors)
+    if bench_ok:
+        if not _str(bench.get("name"), 1, 200):
+            errors.add("benchmark.name", "must be 1 to 200 characters")
+        for k, hi in (("description", 2000), ("metric", 200)):
+            if k in bench and not _str(bench[k], 0, hi):
+                errors.add(f"benchmark.{k}", f"must be at most {hi} characters")
+        roles = bench.get("roles")
+        if (not isinstance(roles, list) or not 1 <= len(roles) <= MAX_ROLES or len(set(map(str, roles))) != len(roles)
+                or not all(_str(r, 1, 64) for r in roles)):
+            errors.add("benchmark.roles", f"must be 1 to {MAX_ROLES} unique role names of 1 to 64 characters")
+            bench_ok = False
+        nq = bench.get("num_questions")
+        if not _int(nq) or not 1 <= nq <= MAX_QUESTIONS:
+            errors.add("benchmark.num_questions", f"must be an integer from 1 to {MAX_QUESTIONS}")
+            bench_ok = False
+        _scan_secrets({k: bench.get(k) for k in ("name", "description", "metric")}, "benchmark", errors)
+
+    run = doc.get("run")
+    run_ok = _keys(run, "run", ["results_kind", "total_configurations", "evaluated_cells"],
+                   ["method", "objective_mode", "stop_reason", "selection_cost_usd", "selection_wall_time_seconds"], errors)
+    if run_ok:
+        if run.get("results_kind") not in ("full", "estimate"):
+            errors.add("run.results_kind", "must be 'full' or 'estimate'")
+        tc, cells = run.get("total_configurations"), run.get("evaluated_cells")
+        if not _int(tc) or not 1 <= tc <= MAX_CONFIGS:
+            errors.add("run.total_configurations", f"must be an integer from 1 to {MAX_CONFIGS}")
+            run_ok = False
+        if not _int(cells) or cells < 0:
+            errors.add("run.evaluated_cells", "must be an integer >= 0")
+            run_ok = False
+        if run.get("objective_mode") not in (None, "single", "multi"):
+            errors.add("run.objective_mode", "must be 'single' or 'multi'")
+        for k in ("method", "stop_reason"):
+            if run.get(k) is not None and not _str(run[k], 1, 64):
+                errors.add(f"run.{k}", "must be null or 1 to 64 characters")
+        for k in ("selection_cost_usd", "selection_wall_time_seconds"):
+            if run.get(k) is not None and (not _num(run[k]) or run[k] < 0):
+                errors.add(f"run.{k}", "must be null or a number >= 0")
+        if run_ok and bench_ok:
+            cells_max = tc * bench["num_questions"]
+            if cells > cells_max:
+                errors.add("run.evaluated_cells", "exceeds total_configurations x num_questions")
+            elif run.get("results_kind") == "full" and cells != cells_max:
+                errors.add("run.results_kind", "'full' requires every configuration on every question; use 'estimate'")
+            elif run.get("results_kind") == "estimate" and cells == cells_max:
+                errors.add("run.results_kind", "every cell was evaluated, so this is 'full'")
+
+    if consent_ok and isinstance(consent.get("numerical_results"), bool):
+        if consent["numerical_results"] and "numerical_results" not in doc:
+            errors.add("numerical_results", "consent.numerical_results is true, so this section is required")
+        if not consent["numerical_results"] and "numerical_results" in doc:
+            errors.add("numerical_results", "present although consent.numerical_results is false")
+    if consent_ok and isinstance(consent.get("questions_and_responses"), bool):
+        if consent["questions_and_responses"] and "questions_and_responses" not in doc:
+            errors.add("questions_and_responses", "consent.questions_and_responses is true, so this section is required")
+        if not consent["questions_and_responses"] and "questions_and_responses" in doc:
+            errors.add("questions_and_responses", "present although consent.questions_and_responses is false")
+
+    if bench_ok and run_ok and "numerical_results" in doc and consent_ok and consent.get("numerical_results") is True:
+        _numerical(doc["numerical_results"], doc, errors)
+    if bench_ok and "questions_and_responses" in doc and consent_ok and consent.get("questions_and_responses") is True:
+        _text(doc["questions_and_responses"], doc, errors)
+    return list(errors)
+
+
+# ---------------------------------------------------------------- build ----
+
+def _combo_from_label(label):
+    combo, prev = {}, None
+    for part in label.split(" + "):
+        if "=" in part:
+            prev, model = part.split("=", 1)
+            combo[prev] = model
+        elif prev is not None:
+            combo[prev] += " + " + part
+        else:
+            combo[part] = part
+    return combo
+
+
+def _cost(model_result):
+    try:
+        from agentopt.model_price import compute_price
+    except ImportError:
+        return None
+    total = compute_price(model_result.get("input_tokens", {}), model_result.get("output_tokens", {}))
+    n = len(model_result.get("datapoint_results") or []) or 1
+    return None if total is None else total / n
+
+
+def build(results, *, name, num_questions, description=None, metric=None, share_numbers=True,
+          text_records=None, agentopt_version=None, notice_version=None, include_datapoints=True):
+    """Convert a ``results.json`` (a dumped ``SelectionResults``) to a submission.
+
+    ``text_records`` is the optional questions and responses section; it is only
+    included when given, and the consent flag follows from that.
+    """
+    items = results.get("results", [])
+    roles = []
+    configs = []
+    for r in items:
+        combo = r.get("combo") or _combo_from_label(r["model_name"])
+        for role in combo:
+            if role not in roles:
+                roles.append(role)
+        configs.append((r, combo))
+    cells = results.get("total_evaluations") or sum(len(r.get("datapoint_results") or []) for r in items)
+    total = max(len(items), 1)
+    doc = {
+        "schema_version": SCHEMA_VERSION,
+        "submission_id": str(uuid.uuid4()),
+        "created_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "consent": {"numerical_results": bool(share_numbers), "questions_and_responses": text_records is not None},
+        "benchmark": {"name": name, "roles": roles, "num_questions": num_questions},
+        "run": {
+            "results_kind": "full" if cells == total * num_questions else "estimate",
+            "total_configurations": total,
+            "evaluated_cells": cells,
+            "stop_reason": results.get("stop_reason"),
+            "selection_cost_usd": results.get("selection_cost"),
+            "selection_wall_time_seconds": results.get("selection_wall_time_seconds"),
+        },
+    }
+    if notice_version:
+        doc["consent"]["notice_version"] = notice_version
+    if agentopt_version:
+        doc["agentopt_version"] = agentopt_version
+    if description:
+        doc["benchmark"]["description"] = description
+    if metric:
+        doc["benchmark"]["metric"] = metric
+    if results.get("objective_mode"):
+        doc["run"]["objective_mode"] = results["objective_mode"]
+    if share_numbers:
+        out = []
+        for r, combo in configs:
+            row = {
+                "config": combo, "label": r["model_name"], "accuracy": r["accuracy"],
+                "latency_seconds": r["latency_seconds"], "cost_usd_per_sample": _cost(r),
+                "input_tokens": r.get("input_tokens", {}), "output_tokens": r.get("output_tokens", {}),
+                "num_samples": len(r.get("datapoint_results") or []) or 1, "is_best": bool(r.get("is_best")),
+            }
+            if include_datapoints and r.get("datapoint_results"):
+                row["datapoints"] = [{"index": d["datapoint_index"], "score": d["score"],
+                                      "latency_seconds": d["latency_seconds"],
+                                      "input_tokens": d.get("input_tokens", {}),
+                                      "output_tokens": d.get("output_tokens", {})} for d in r["datapoint_results"]]
+            out.append(row)
+        doc["numerical_results"] = out
+    if text_records is not None:
+        doc["questions_and_responses"] = text_records
+    return doc
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    v = sub.add_parser("validate", help="check a submission file")
+    v.add_argument("file", type=Path)
+    b = sub.add_parser("build", help="convert results.json into a submission file")
+    b.add_argument("results", type=Path)
+    b.add_argument("--name", required=True)
+    b.add_argument("--num-questions", type=int, required=True)
+    b.add_argument("--description")
+    b.add_argument("--metric")
+    b.add_argument("--no-numerical-results", action="store_true", help="user declined sharing numerical results")
+    b.add_argument("--text-records", type=Path, help="JSON list of questions and responses; omit if the user declined")
+    b.add_argument("--no-datapoints", action="store_true", help="leave out the per-question breakdown")
+    b.add_argument("--out", type=Path, default=Path("submission.json"))
+    args = parser.parse_args(argv)
+
+    if args.command == "validate":
+        doc = json.loads(args.file.read_text(encoding="utf-8"))
+    else:
+        text = json.loads(args.text_records.read_text(encoding="utf-8")) if args.text_records else None
+        doc = build(json.loads(args.results.read_text(encoding="utf-8")), name=args.name,
+                    num_questions=args.num_questions, description=args.description, metric=args.metric,
+                    share_numbers=not args.no_numerical_results, text_records=text,
+                    include_datapoints=not args.no_datapoints)
+    problems = validate(doc)
+    if problems:
+        print(f"{len(problems)} problem(s):", file=sys.stderr)
+        for p in problems:
+            print(f"  - {p}", file=sys.stderr)
+        return 1
+    if args.command == "build":
+        args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        print(f"Wrote {args.out}")
+    else:
+        print("Valid")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

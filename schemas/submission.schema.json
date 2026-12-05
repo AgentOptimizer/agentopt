@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentoptimizer.github.io/agentopt/schemas/submission.schema.json",
+  "title": "AgentOpt results submission",
+  "description": "Format v1.0. Rules that a schema cannot express (consistency between fields, duplicate configurations, secret scan) are checked by scripts/validate_submission.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "submission_id",
+    "created_at",
+    "consent",
+    "benchmark",
+    "run"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "submission_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "agentopt_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "consent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "numerical_results",
+        "questions_and_responses"
+      ],
+      "properties": {
+        "numerical_results": {
+          "type": "boolean"
+        },
+        "questions_and_responses": {
+          "type": "boolean"
+        },
+        "notice_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "benchmark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "roles",
+        "num_questions"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "num_questions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "results_kind",
+        "total_configurations",
+        "evaluated_cells"
+      ],
+      "properties": {
+        "results_kind": {
+          "enum": [
+            "full",
+            "estimate"
+          ]
+        },
+        "total_configurations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "evaluated_cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "objective_mode": {
+          "enum": [
+            "single",
+            "multi",
+            null
+          ]
+        },
+        "stop_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "selection_cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "selection_wall_time_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "numerical_results": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "config",
+          "accuracy",
+          "latency_seconds",
+          "num_samples"
+        ],
+        "properties": {
+          "config": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "description": "Role name to model name, e.g. {\"planner\": \"gpt-4o-mini\", \"solver\": \"gpt-4o\"}."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 500
+          },
+          "accuracy": {
+            "type": "number"
+          },
+          "latency_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cost_usd_per_sample": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "input_tokens": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "output_tokens": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "num_samples": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "is_best": {
+            "type": "boolean"
+          },
+          "datapoints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "index",
+                "score",
+                "latency_seconds"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "score": {
+                  "type": "number"
+                },
+                "latency_seconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "input_tokens": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "output_tokens": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions_and_responses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "datapoint_index",
+          "question",
+          "responses"
+        ],
+        "properties": {
+          "datapoint_index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "reference_answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20000
+          },
+          "responses": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "config",
+                "response"
+              ],
+              "properties": {
+                "config": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "description": "Role name to model name, e.g. {\"planner\": \"gpt-4o-mini\", \"solver\": \"gpt-4o\"}."
+                },
+                "response": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 50000
+                },
+                "score": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "consent": {
+            "properties": {
+              "numerical_results": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "numerical_results"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "numerical_results"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "consent": {
+            "properties": {
+              "questions_and_responses": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "questions_and_responses"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "questions_and_responses"
+          ]
+        }
+      }
+    }
+  ]
+}

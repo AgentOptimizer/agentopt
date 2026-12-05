@@ -1,0 +1,132 @@
+# Results Submission Format
+
+This page defines the file a user's AgentOpt client uploads when they choose to share results. It is the contract between the package (which writes it), the backend API (which validates and sanitizes it), and the website (which displays what is stored). Format version: **1.0**.
+
+```
+AgentOpt package --opt in--> submission file --upload--> backend API --> database --> website
+  results.json                (this page)               (validate, sanitize)
+```
+
+A submission is built from the `results.json` that AgentOpt already writes (a dumped [`SelectionResults`](api/results.md)), plus a few facts the package cannot know on its own, such as the benchmark's name and the user's consent choices.
+
+## Two consent options
+
+A user chooses each of these separately. **Both are on by default**, because the more results that are shared, the more useful the comparison is. They are never mixed: turning one off removes only its section.
+
+| Option | Section it controls | What it contains |
+|:---|:---|:---|
+| Share numerical results | `numerical_results` | For each model assignment: the model for each workflow role, mean score, mean latency, token counts, cost, and optionally per-question scores. No question or response text. |
+| Share questions and responses | `questions_and_responses` | The text of the benchmark questions, optional reference answers, and each assignment's responses. This is the sensitive one: questions can contain private or proprietary content. |
+
+Rules that follow from this:
+
+- `consent` always records the user's actual choice, and the matching section must be present when it is `true` and **absent** when it is `false`. The validator rejects both mismatches.
+- The two options are independent. A user can share only numbers, only text, both, or neither (in which case nothing is uploaded).
+- The client should tell the user, before the first upload, what each option sends and how to change it. Suggested wording:
+
+> **Share results with the AgentOpt community?** If you choose to share, AgentOpt uploads (1) **numerical results**: which models you compared, their scores, costs and latencies; and (2) **questions and responses**: the text of your benchmark questions and the models' answers. Both are on by default. You can turn either one off, now or later in settings, and each works independently. Questions and responses may contain private information, so turn that option off if your data is sensitive.
+
+`consent.notice_version` is optional and records which wording the user saw.
+
+## Structure
+
+```json
+{
+  "schema_version": "1.0",
+  "submission_id": "3f2b6c1e-8d4a-4a57-9f0e-5c2d7b9a1e40",
+  "created_at": "2026-11-29T22:00:00Z",
+  "agentopt_version": "0.1.1",
+  "consent": {"numerical_results": true, "questions_and_responses": true, "notice_version": "2026-11"},
+  "benchmark": {"name": "...", "roles": ["planner", "solver"], "num_questions": 3},
+  "run": {"results_kind": "full", "total_configurations": 4, "evaluated_cells": 12},
+  "numerical_results": [ ... ],
+  "questions_and_responses": [ ... ]
+}
+```
+
+Full examples are in [`examples/submission/`](https://github.com/AgentOptimizer/agentopt/tree/main/examples/submission): `results.example.json` (input), `submission.example.json` (both options on), and `submission.numbers-only.example.json` (text option off). The machine-readable schema is `schemas/submission.schema.json`.
+
+### Top level
+
+| Field | Required | Meaning |
+|:---|:---|:---|
+| `schema_version` | yes | Always `"1.0"`. A change that breaks readers bumps this. |
+| `submission_id` | yes | Random lowercase UUID made by the client. The backend can use it to ignore a retried upload. It identifies the file, not the person. |
+| `created_at` | yes | UTC time, like `2026-11-29T22:00:00Z`. |
+| `agentopt_version` | no | Package version that produced the file. |
+| `consent` | yes | The two choices above, plus optional `notice_version`. |
+| `benchmark` | yes | What was evaluated. |
+| `run` | yes | How complete the results are. |
+| `numerical_results`, `questions_and_responses` | by consent | See above. |
+
+### `benchmark`
+
+| Field | Required | Meaning |
+|:---|:---|:---|
+| `name` | yes | Short name chosen by the user (1 to 200 characters). |
+| `description` | no | Up to 2,000 characters. |
+| `metric` | no | What `accuracy` measures, for example `exact match`. |
+| `roles` | yes | The workflow roles being assigned models, for example `["planner", "solver"]`. |
+| `num_questions` | yes | Number of questions in the benchmark. |
+
+### `run`: full results or estimates
+
+AgentOpt can stop a search early, so a file may hold partial evaluations. `results_kind` makes that explicit:
+
+| Field | Meaning |
+|:---|:---|
+| `results_kind` | `"full"` when every configuration was evaluated on every question; otherwise `"estimate"`. |
+| `total_configurations` | Size of the search space. |
+| `evaluated_cells` | Number of successful configuration and question evaluations (`total_evaluations` in `results.json`). |
+| `method`, `objective_mode`, `stop_reason`, `selection_cost_usd`, `selection_wall_time_seconds` | Optional context copied from `results.json`. |
+
+`results_kind` must agree with the counts: `full` exactly when `evaluated_cells = total_configurations x num_questions`. Websites should label estimates as such and should not mix them into full-result frontiers without saying so.
+
+### `numerical_results`
+
+One entry per evaluated configuration.
+
+| Field | Required | Source in `results.json` |
+|:---|:---|:---|
+| `config` | yes | `combo`, for example `{"planner": "gpt-4o-mini", "solver": "gpt-4o"}`. Older files without `combo` are parsed from `model_name`. |
+| `label` | no | `model_name`. |
+| `accuracy` | yes | `accuracy`: mean score over the evaluated questions. |
+| `latency_seconds` | yes | `latency_seconds`: mean per question, as measured by the package. |
+| `cost_usd_per_sample` | no | Computed at export time from `input_tokens` and `output_tokens` with the package's price table (`price` in the API). `null` when pricing is unknown. `results.json` does not store it. |
+| `input_tokens`, `output_tokens` | no | Token counts by model. |
+| `num_samples` | yes | Questions evaluated for this configuration. |
+| `is_best` | no | Whether the run marked it best. At most one. |
+| `datapoints` | no | Per-question `index`, `score`, `latency_seconds`, optional tokens. When present, `num_samples` must equal its length and `accuracy` must equal the mean score. |
+
+### `questions_and_responses`
+
+| Field | Required | Meaning |
+|:---|:---|:---|
+| `datapoint_index` | yes | Question index, matching `datapoints[].index` when both sections are shared. |
+| `question` | yes | Question text (up to 20,000 characters). |
+| `reference_answer` | no | Expected answer, or `null`. |
+| `responses` | yes | List of `{config, response, score?}`, one per configuration whose answer is shared. |
+
+This section does not depend on `numerical_results`, so it stays valid when the numbers are turned off.
+
+## Validation
+
+The validator uses only the Python standard library:
+
+```bash
+python scripts/validate_submission.py validate submission.json
+python scripts/validate_submission.py build results.json --name "My benchmark" --num-questions 200 \
+    --text-records records.json --out submission.json     # leave out --text-records if the user declined
+```
+
+It checks types and size limits, rejects unknown fields, enforces the consent rules, checks that counts, means and `results_kind` agree, rejects duplicate configurations and question indexes, and rejects strings that look like credentials (API keys, private keys) anywhere free text is allowed. `build` runs the same checks before writing the file.
+
+Size limits in 1.0: up to 10,000 configurations, 100,000 questions, 20 roles, 20,000 characters per question and 50,000 per response. The backend may set lower request limits.
+
+## Notes for the backend
+
+- Treat every upload as untrusted. Re-run these checks on the server and apply your own sanitizing; client-side validation is a courtesy only.
+- Store `questions_and_responses` separately from `numerical_results`, with its own access and retention rules, because of the privacy difference.
+- The file has no user identifier or API key by design. Authentication, rate limiting, and deleting a user's data on request are backend decisions that this format does not cover.
+- Display only `numerical_results` by default. Showing question or response text publicly should be a separate decision.
+- Latency is the package's own measurement. Benchmarks that report latency differently, such as HotpotQA and MathQA in the paper data, should say so in `benchmark.description` rather than assume it matches.

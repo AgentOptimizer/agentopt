@@ -1,0 +1,239 @@
+{
+  "results": [
+    {
+      "model_name": "planner=gpt-4o-mini + solver=gpt-4o-mini",
+      "combo": {
+        "planner": "gpt-4o-mini",
+        "solver": "gpt-4o-mini"
+      },
+      "accuracy": 0.6666666666666666,
+      "latency_seconds": 1.0,
+      "input_tokens": {
+        "gpt-4o-mini": 960
+      },
+      "output_tokens": {
+        "gpt-4o-mini": 300
+      },
+      "attribute": "accuracy",
+      "is_best": false,
+      "datapoint_results": [
+        {
+          "datapoint_index": 0,
+          "score": 1.0,
+          "latency_seconds": 1.1,
+          "input_tokens": {
+            "gpt-4o-mini": 320
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 100
+          }
+        },
+        {
+          "datapoint_index": 1,
+          "score": 0.0,
+          "latency_seconds": 0.9,
+          "input_tokens": {
+            "gpt-4o-mini": 320
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 100
+          }
+        },
+        {
+          "datapoint_index": 2,
+          "score": 1.0,
+          "latency_seconds": 1.0,
+          "input_tokens": {
+            "gpt-4o-mini": 320
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 100
+          }
+        }
+      ],
+      "combined_objective": null
+    },
+    {
+      "model_name": "planner=gpt-4o-mini + solver=gpt-4o",
+      "combo": {
+        "planner": "gpt-4o-mini",
+        "solver": "gpt-4o"
+      },
+      "accuracy": 1.0,
+      "latency_seconds": 1.5,
+      "input_tokens": {
+        "gpt-4o-mini": 360,
+        "gpt-4o": 600
+      },
+      "output_tokens": {
+        "gpt-4o-mini": 120,
+        "gpt-4o": 180
+      },
+      "attribute": "accuracy",
+      "is_best": true,
+      "datapoint_results": [
+        {
+          "datapoint_index": 0,
+          "score": 1.0,
+          "latency_seconds": 1.6,
+          "input_tokens": {
+            "gpt-4o-mini": 120,
+            "gpt-4o": 200
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 40,
+            "gpt-4o": 60
+          }
+        },
+        {
+          "datapoint_index": 1,
+          "score": 1.0,
+          "latency_seconds": 1.4,
+          "input_tokens": {
+            "gpt-4o-mini": 120,
+            "gpt-4o": 200
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 40,
+            "gpt-4o": 60
+          }
+        },
+        {
+          "datapoint_index": 2,
+          "score": 1.0,
+          "latency_seconds": 1.5,
+          "input_tokens": {
+            "gpt-4o-mini": 120,
+            "gpt-4o": 200
+          },
+          "output_tokens": {
+            "gpt-4o-mini": 40,
+            "gpt-4o": 60
+          }
+        }
+      ],
+      "combined_objective": null
+    },
+    {
+      "model_name": "planner=gpt-4o + solver=gpt-4o-mini",
+      "combo": {
+        "planner": "gpt-4o",
+        "solver": "gpt-4o-mini"
+      },
+      "accuracy": 0.3333333333333333,
+      "latency_seconds": 1.2,
+      "input_tokens": {
+        "gpt-4o": 360,
+        "gpt-4o-mini": 600
+      },
+      "output_tokens": {
+        "gpt-4o": 120,
+        "gpt-4o-mini": 180
+      },
+      "attribute": "accuracy",
+      "is_best": false,
+      "datapoint_results": [
+        {
+          "datapoint_index": 0,
+          "score": 1.0,
+          "latency_seconds": 1.3,
+          "input_tokens": {
+            "gpt-4o": 120,
+            "gpt-4o-mini": 200
+          },
+          "output_tokens": {
+            "gpt-4o": 40,
+            "gpt-4o-mini": 60
+          }
+        },
+        {
+          "datapoint_index": 1,
+          "score": 0.0,
+          "latency_seconds": 1.2,
+          "input_tokens": {
+            "gpt-4o": 120,
+            "gpt-4o-mini": 200
+          },
+          "output_tokens": {
+            "gpt-4o": 40,
+            "gpt-4o-mini": 60
+          }
+        },
+        {
+          "datapoint_index": 2,
+          "score": 0.0,
+          "latency_seconds": 1.1,
+          "input_tokens": {
+            "gpt-4o": 120,
+            "gpt-4o-mini": 200
+          },
+          "output_tokens": {
+            "gpt-4o": 40,
+            "gpt-4o-mini": 60
+          }
+        }
+      ],
+      "combined_objective": null
+    },
+    {
+      "model_name": "planner=gpt-4o + solver=gpt-4o",
+      "combo": {
+        "planner": "gpt-4o",
+        "solver": "gpt-4o"
+      },
+      "accuracy": 1.0,
+      "latency_seconds": 1.9000000000000001,
+      "input_tokens": {
+        "gpt-4o": 960
+      },
+      "output_tokens": {
+        "gpt-4o": 300
+      },
+      "attribute": "accuracy",
+      "is_best": false,
+      "datapoint_results": [
+        {
+          "datapoint_index": 0,
+          "score": 1.0,
+          "latency_seconds": 2.0,
+          "input_tokens": {
+            "gpt-4o": 320
+          },
+          "output_tokens": {
+            "gpt-4o": 100
+          }
+        },
+        {
+          "datapoint_index": 1,
+          "score": 1.0,
+          "latency_seconds": 1.8,
+          "input_tokens": {
+            "gpt-4o": 320
+          },
+          "output_tokens": {
+            "gpt-4o": 100
+          }
+        },
+        {
+          "datapoint_index": 2,
+          "score": 1.0,
+          "latency_seconds": 1.9,
+          "input_tokens": {
+            "gpt-4o": 320
+          },
+          "output_tokens": {
+            "gpt-4o": 100
+          }
+        }
+      ],
+      "combined_objective": null
+    }
+  ],
+  "is_final": true,
+  "stop_reason": "all_arms_completed",
+  "stop_recommended": false,
+  "search_cost_overshoot_usd": 0.0,
+  "total_evaluations": 12,
+  "selection_wall_time_seconds": 41.2,
+  "selection_cost": 0.0123
+}

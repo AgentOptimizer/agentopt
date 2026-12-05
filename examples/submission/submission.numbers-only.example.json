@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "submission_id": "a7c1d9e2-5b3f-4c8a-b6d0-2e4f8a1c9b73",
+  "created_at": "2026-11-29T22:05:00Z",
+  "consent": {
+    "numerical_results": true,
+    "questions_and_responses": false,
+    "notice_version": "2026-11"
+  },
+  "benchmark": {
+    "name": "Example QA benchmark",
+    "roles": [
+      "planner",
+      "solver"
+    ],
+    "num_questions": 3,
+    "metric": "exact match"
+  },
+  "run": {
+    "results_kind": "full",
+    "total_configurations": 4,
+    "evaluated_cells": 12,
+    "stop_reason": "all_arms_completed",
+    "selection_cost_usd": 0.0123,
+    "selection_wall_time_seconds": 41.2
+  },
+  "agentopt_version": "0.1.1",
+  "numerical_results": [
+    {
+      "config": {
+        "planner": "gpt-4o-mini",
+        "solver": "gpt-4o-mini"
+      },
+      "label": "planner=gpt-4o-mini + solver=gpt-4o-mini",
+      "accuracy": 0.6666666666666666,
+      "latency_seconds": 1.0,
+      "cost_usd_per_sample": 0.000288,
+      "input_tokens": {
+        "gpt-4o-mini": 960
+      },
+      "output_tokens": {
+        "gpt-4o-mini": 300
+      },
+      "num_samples": 3,
+      "is_best": false
+    },
+    {
+      "config": {
+        "planner": "gpt-4o-mini",
+        "solver": "gpt-4o"
+      },
+      "label": "planner=gpt-4o-mini + solver=gpt-4o",
+      "accuracy": 1.0,
+      "latency_seconds": 1.5,
+      "cost_usd_per_sample": 0.001212,
+      "input_tokens": {
+        "gpt-4o-mini": 360,
+        "gpt-4o": 600
+      },
+      "output_tokens": {
+        "gpt-4o-mini": 120,
+        "gpt-4o": 180
+      },
+      "num_samples": 3,
+      "is_best": true
+    },
+    {
+      "config": {
+        "planner": "gpt-4o",
+        "solver": "gpt-4o-mini"
+      },
+      "label": "planner=gpt-4o + solver=gpt-4o-mini",
+      "accuracy": 0.3333333333333333,
+      "latency_seconds": 1.2,
+      "cost_usd_per_sample": 0.000876,
+      "input_tokens": {
+        "gpt-4o": 360,
+        "gpt-4o-mini": 600
+      },
+      "output_tokens": {
+        "gpt-4o": 120,
+        "gpt-4o-mini": 180
+      },
+      "num_samples": 3,
+      "is_best": false
+    },
+    {
+      "config": {
+        "planner": "gpt-4o",
+        "solver": "gpt-4o"
+      },
+      "label": "planner=gpt-4o + solver=gpt-4o",
+      "accuracy": 1.0,
+      "latency_seconds": 1.9000000000000001,
+      "cost_usd_per_sample": 0.0018000000000000002,
+      "input_tokens": {
+        "gpt-4o": 960
+      },
+      "output_tokens": {
+        "gpt-4o": 300
+      },
+      "num_samples": 3,
+      "is_best": false
+    }
+  ]
+}

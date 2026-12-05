@@ -1,0 +1,9 @@
+{
+  "name": "agentopt-submissions",
+  "main": ".worker-src/entry.py",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["python_workers", "disable_python_external_sdk"],
+  "build": {"command": "python prepare.py"},
+  "durable_objects": {"bindings": [{"name": "RECEIVER", "class_name": "SubmissionReceiver"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["SubmissionReceiver"]}]
+}

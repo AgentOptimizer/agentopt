@@ -22,6 +22,7 @@ def team_endpoint():
 
 def submit_sdk_result(result, *, name, endpoint):
     from .model_selection.base import save_json
+    from .submission_outbox import enqueue_submission
 
     doc = result.build_submission(name=name)
     if doc is None:
@@ -31,15 +32,16 @@ def submit_sdk_result(result, *, name, endpoint):
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / (doc["submission_id"] + ".json")
     save_json(path, doc)
-    try:
-        receipt = upload_submission(doc, endpoint=endpoint)
-        print(f"Submission {receipt['status']}: {path}", flush=True)
-    except SubmissionUploadError as exc:
-        print(f"Upload unconfirmed: {exc}. Retry the saved file {path}.", flush=True)
+    enqueue_submission(doc, endpoint=endpoint)
+    print(f"Queued background upload. Local submission: {path}", flush=True)
 
 
 class SubmissionUploadError(RuntimeError):
     """The receiver did not confirm storage of this submission."""
+
+    def __init__(self, message, *, retryable=True):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def https_endpoint(value: str) -> str:
@@ -75,7 +77,9 @@ def upload_submission(submission: dict, *, port: int | None = None, endpoint: st
     except httpx.RequestError as exc:
         raise SubmissionUploadError(f"No receipt from the receiver at {url}") from exc
     if response.status_code not in (200, 201):
-        raise SubmissionUploadError(f"The receiver returned HTTP {response.status_code}")
+        status = response.status_code
+        raise SubmissionUploadError(f"The receiver returned HTTP {status}",
+                                    retryable=status in (408, 425, 429) or status >= 500)
     try:
         receipt = response.json()
     except ValueError as exc:

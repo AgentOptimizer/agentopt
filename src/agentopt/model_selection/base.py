@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import os
+import sqlite3
 import tempfile
 import time
 from uuid import uuid4
@@ -871,6 +872,7 @@ class BaseModelSelector(ABC):
         from ..submission_client import team_endpoint
         self._submission_run_id = None
         self._confirmed_destination = False
+        self._resume_uploads = True
         self._submission_url = team_endpoint()
         self._benchmark_name = "Benchmark"
         self._configured_sharing = sharing
@@ -1675,6 +1677,9 @@ class BaseModelSelector(ABC):
         self._latest_results = None
         try:
             self._submission_run_id = str(uuid4())
+            if self._resume_uploads:
+                from ..submission_outbox import resume_pending
+                resume_pending()
             if self._submission_url or self._configured_sharing is None:
                 from ..sharing_preferences import choose_sharing
                 if self._submission_url:
@@ -1702,7 +1707,7 @@ class BaseModelSelector(ABC):
                 from ..submission_client import submit_sdk_result
                 try:
                     submit_sdk_result(final, name=self._benchmark_name, endpoint=self._submission_url)
-                except (OSError, ValueError) as exc:
+                except (OSError, ValueError, sqlite3.Error) as exc:
                     logger.warning("Evaluation finished; could not prepare submission: %s", exc)
             return final
         finally:

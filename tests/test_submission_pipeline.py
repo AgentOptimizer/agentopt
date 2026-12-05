@@ -14,6 +14,7 @@ from agentopt import SharingOptions
 from agentopt.submission_api import _initialize, _receive, create_app
 from agentopt.submission_bucket import SubmissionBucket
 from agentopt.submission_client import PUBLIC_NOTICE
+from agentopt import submission_outbox
 from agentopt.submission_explorer import read_explorer_runs
 from agentopt.submission_format import build_replay
 from tests.test_submission_sharing import local_selector
@@ -55,6 +56,7 @@ def test_sdk_sends_once_per_export_and_reuses_checkpoint_lineage(tmp_path, monke
         return httpx.Response(code, json=receipt)
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
     monkeypatch.setattr(httpx, "post", receive)
     checkpoint = tmp_path / "resume.db"
     for path, partial in [(checkpoint, True), (checkpoint, False), (None, False)]:
@@ -62,6 +64,7 @@ def test_sdk_sends_once_per_export_and_reuses_checkpoint_lineage(tmp_path, monke
                                      submission_url=url, benchmark_name="Local QA")
         selector.select_best(show_ui=False, parallel=False,
                              on_update=lambda s: not partial or s.total_evaluations < 2)
+        submission_outbox.drain(submission_outbox._database())
     assert len(packets) == len(list((tmp_path / ".agentopt/submissions").glob("*.json"))) == 3
     old, resumed, independent = packets
     assert old["run"]["evaluated_cells"] < resumed["run"]["evaluated_cells"]

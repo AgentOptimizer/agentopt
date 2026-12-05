@@ -58,7 +58,7 @@ A configured release uses the team's HTTPS receiver. During a pilot the team can
 runs stay local. For development, the runner's explicit `--submission-port`
 selects the loopback receiver. The installed command is `agentopt-benchmark`.
 
-The runner saves the export beside the results. The Python selector also submits on
+The runner saves the export beside the results. The Python selector also queues a submission on
 completion, including a cooperative stop. It saves each remote export under
 `~/.agentopt/submissions/<submission_id>.json` before transmission. With the team
 URL configured, the usual Python entry point handles consent and upload:
@@ -72,11 +72,22 @@ result = selector.select_best()
 For unattended Python runs pass both an explicit HTTPS `submission_url` and
 `sharing=SharingOptions(numerical_results=True, questions_and_responses=False)`
 to authorize that transfer. Use `upload=False` for local export only.
-Replay a failed upload with the saved JSON and `upload_submission(doc, endpoint=url)`.
-A successful immutable snapshot receives a receipt. The same ID and content can
-be retried safely. Reusing an ID with different content returns HTTP 409.
+The runner and selector commit a copy of the selected JSON and its original destination
+to `~/.agentopt/outbox/pending.sqlite3` before returning. A detached process sends
+it and retries transient failures with a delay starting at two seconds and capped at
+five minutes. Closing the terminal after the local result returns leaves delivery running.
+After a shutdown, the next upload-enabled benchmark or selector run resumes pending
+deliveries, including ones queued for a previous destination. Explicit `--no-upload`
+and `upload=False` skip starting delivery. Sharing choices apply to the current run.
+Only a matching stored or already-stored receipt removes a pending item. Permanent
+rejections, including conflicting content (HTTP 409), remain in the queue with a
+`rejection` message. The saved JSON can also be replayed with the synchronous
+`upload_submission(doc, endpoint=url)` helper.
 
 ### Private storage and the public Explorer
+
+The Cloudflare Workers receiver and offline integration instructions are in
+`deploy/cloudflare/README.md` in the source checkout.
 
 Run a single receiver with `agentopt serve-submissions --hf-bucket OWNER/BUCKET --database /path/to/index.sqlite3`.
 Install the `submission-hub`

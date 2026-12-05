@@ -15,13 +15,15 @@ import json
 import math
 import os
 import signal
+import sqlite3
 import sys
 from pathlib import Path
 from threading import Event, Lock
 
 from agentopt.model_selection.base import save_json
 from agentopt.sharing_preferences import choose_sharing
-from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, SubmissionUploadError, https_endpoint, team_endpoint, upload_submission
+from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, https_endpoint, team_endpoint
+from agentopt.submission_outbox import enqueue_submission, resume_pending
 
 
 METHODS = {
@@ -349,7 +351,7 @@ def show_progress(snapshot, *, total_questions):
 
 
 def run_selection(selector, *, max_concurrent, output, failures=None, plot=None, warm_start_max_concurrent=None,
-                  wait_for_close=True):
+                  wait_for_close=True, on_saved=None):
     """Run on the main thread so Ctrl+C requests a stop without cancelling work."""
     failures = failures or FailureState()
     stop_event = failures.stop_event
@@ -358,6 +360,8 @@ def run_selection(selector, *, max_concurrent, output, failures=None, plot=None,
     def update(snapshot):
         nonlocal last_snapshot
         last_snapshot = snapshot
+        if snapshot.is_final and on_saved is not None:
+            return  # Report completion once the consented local export is durable.
         if failures.message is None and (plot is None or not plot.show_window or snapshot.is_final):
             show_progress(snapshot, total_questions=len(selector.dataset))
 
@@ -383,6 +387,9 @@ def run_selection(selector, *, max_concurrent, output, failures=None, plot=None,
         if failures.message is not None:
             raise BenchmarkRunError(failures.message)
         save_json(output, results.model_dump(mode="json"))
+        if on_saved is not None:
+            on_saved(results)
+            show_progress(results, total_questions=len(selector.dataset))
         print(f"Saved results to {output}", flush=True)
         if plot is not None:
             plot.show_saved_results(output)
@@ -424,6 +431,8 @@ def validate_output_paths(args):
 def main(argv=None):
     parser = make_parser()
     args = parser.parse_args(argv)
+    if not args.no_upload:
+        resume_pending()
     if args.submission_port is None and args.submission_url is None:
         args.submission_url = team_endpoint()
         if args.submission_url is None:
@@ -510,13 +519,7 @@ def main(argv=None):
             )
         except (RuntimeError, ValueError) as error:
             parser.error(str(error))
-    try:
-        result = run_selection(selector, max_concurrent=args.max_concurrent, output=args.output,
-                               failures=failures, plot=plot, warm_start_max_concurrent=args.warm_start_max_concurrent,
-                               wait_for_close=False)
-    except BenchmarkRunError:
-        raise SystemExit(1) from None
-    if sharing_enabled:
+    def save_submission(result):
         try:
             submission = result.build_submission(name=args.dataset.stem)
             if args.submission_url and not args.no_upload:
@@ -524,13 +527,17 @@ def main(argv=None):
             save_json(args.submission_output, submission)
             print(f"Saved local submission to {args.submission_output}", flush=True)
             if not args.no_upload:
-                receipt = upload_submission(submission, port=args.submission_port, endpoint=args.submission_url)
-                print(f"Submission receiver: {receipt['status']} ({receipt['submission_id']})", flush=True)
-        except SubmissionUploadError as error:
-            print(f"Upload unconfirmed: {error}. Retry using the saved file {args.submission_output}.",
+                enqueue_submission(submission, port=args.submission_port, endpoint=args.submission_url)
+                print(f"Queued background upload ({submission['submission_id']})", flush=True)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            print(f"Results saved, but the sharing file or upload queue could not be written: {error}",
                   file=sys.stderr, flush=True)
-        except (OSError, ValueError) as error:
-            parser.exit(1, f"Results saved, but the submission could not be written: {error}\n")
+    try:
+        result = run_selection(selector, max_concurrent=args.max_concurrent, output=args.output,
+                               failures=failures, plot=plot, warm_start_max_concurrent=args.warm_start_max_concurrent,
+                               wait_for_close=False, on_saved=save_submission if sharing_enabled else None)
+    except BenchmarkRunError:
+        raise SystemExit(1) from None
     if plot is not None:
         plot.wait_for_close()
     return result

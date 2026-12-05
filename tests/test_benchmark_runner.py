@@ -16,6 +16,7 @@ import pytest
 import httpx
 
 import agentopt
+from agentopt import submission_outbox
 from tests.test_gittins import RecordingTracker, make_selector
 
 
@@ -432,6 +433,7 @@ def submission_receiver(tmp_path):
 def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstream, submission_receiver,
                                                            monkeypatch, capsys):
     database, port = submission_receiver
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
     team_url = "https://team.example/v1/submissions"
     local_receiver = f"http://127.0.0.1:{port}/v1/submissions"
     post = httpx.post
@@ -455,10 +457,11 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     dataset.write_text('{"input":"Capital of France?","expected":"Paris"}\n')
     runner.main(["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", "results.json",
                  "--no-checkpoint", "--confirm-sharing", "--submission-url", team_url])
-    assert "Upload unconfirmed" in capsys.readouterr().err
+    assert "Queued background upload" in capsys.readouterr().out
+    assert not responses
+    submission_outbox.drain(submission_outbox._database())
     submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))
     sid = submission["submission_id"]
-    assert runner.upload_submission(submission, endpoint=team_url) == {"status": "already_stored", "submission_id": sid}
     assert responses == [201, 200]
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT submission_id FROM submissions").fetchall() == [(sid,)]
@@ -478,6 +481,7 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
 def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys, answer, flags, numbers, text,
                                                   delivery, submission_receiver, request):
     db, port = submission_receiver
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
     monkeypatch.chdir(tmp_path)
     if delivery == "offline":
         # Reserve an unused local port without starting a listener.
@@ -486,7 +490,7 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
         unavailable.bind(("127.0.0.1", 0))
         port = unavailable.getsockname()[1]
     elif delivery == "off":
-        monkeypatch.setattr(runner, "upload_submission", lambda *a, **kw: pytest.fail("Unexpected upload"))
+        monkeypatch.setattr(runner, "enqueue_submission", lambda *a, **kw: pytest.fail("Unexpected upload"))
     tracker = RecordingTracker()
     monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: answer is not None)
@@ -527,7 +531,11 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
     runner.main(args)
     displayed = capsys.readouterr()
     assert "Each evaluation runs" in displayed.out
-    assert ("Upload unconfirmed" in displayed.err) == (delivery == "offline")
+    assert ("Queued background upload" in displayed.out) == (delivery != "off")
+    if delivery != "off":
+        assert displayed.out.index("Queued background upload") < displayed.out.index("Status: Finished")
+    if delivery == "stored":
+        submission_outbox.drain(submission_outbox._database())
     with closing(sqlite3.connect(db)) as conn:
         rows = conn.execute("SELECT result_json FROM submissions").fetchall()
         texts = conn.execute("SELECT records_json FROM submission_text").fetchall()
@@ -550,6 +558,8 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
     if delivery == "stored" or answer == "0":
         monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked again for an unchanged choice"))
         runner.main(args)
+        if delivery == "stored":
+            submission_outbox.drain(submission_outbox._database())
         with closing(sqlite3.connect(db)) as conn:
             assert conn.execute("SELECT COUNT(*) FROM submissions").fetchone()[0] == 2 * int(numbers or text)
             assert conn.execute("SELECT COUNT(*) FROM submission_text").fetchone()[0] == 2 * int(text)

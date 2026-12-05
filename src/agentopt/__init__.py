@@ -150,6 +150,7 @@ def ModelSelector(
     from .submission_client import https_endpoint
     selector = cls(agent=agent, models=models, eval_fn=eval_fn, dataset=dataset, **kwargs)
     if not upload:
+        selector._resume_uploads = False
         selector._submission_url = None
     elif submission_url is not None:
         selector._confirmed_destination = True

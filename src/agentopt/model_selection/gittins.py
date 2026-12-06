@@ -492,6 +492,8 @@ class GittinsModelSelector(BaseModelSelector):
         if self._sharing.questions_and_responses and "shared_text" in item:
             question, response = item["shared_text"]
             dp._shared_text = (question, response)
+            dp._transcript = item.get("transcript", [])
+            dp._workflow_trace = item.get("workflow_trace", [])
         dp.deployment_cost_usd = item["cost"]
         return dp, item["cost"], item["charge"]
 
@@ -555,6 +557,10 @@ class GittinsModelSelector(BaseModelSelector):
         cell = {"datapoint": dp.model_dump(mode="json"), "cost": cost, "charge": charge}
         if dp._shared_text is not None:
             cell["shared_text"] = dp._shared_text
+            if dp._workflow_trace:
+                cell["workflow_trace"] = dp._workflow_trace
+            if dp._transcript:
+                cell["transcript"] = dp._transcript
         return cell
 
     def _record_cell(self, arm, observation, position):

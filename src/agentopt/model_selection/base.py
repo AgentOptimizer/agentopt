@@ -22,6 +22,8 @@ from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 from pydantic import BaseModel, Field, PrivateAttr
 
 from agentopt.proxy import LLMTracker
+from agentopt.proxy.output_text import assistant_text, model_inputs
+from agentopt.workflow_trace import capture_workflow_trace
 
 from ..base_models import (
     Dataset,
@@ -69,7 +71,9 @@ class SharingOptions:
 class DatapointResult(BaseModel):
     """Metrics for a single datapoint evaluation."""
 
-    _shared_text: Optional[Tuple[str, str]] = PrivateAttr(default=None)
+    _shared_text: Optional[Tuple[str, Optional[str]]] = PrivateAttr(default=None)
+    _workflow_trace: list = PrivateAttr(default_factory=list)
+    _transcript: list = PrivateAttr(default_factory=list)
     datapoint_index: int
     score: float
     latency_seconds: float
@@ -194,7 +198,20 @@ class SelectionResults(BaseModel):
                     })
                     if record["question"] != question:
                         raise ValueError(f"Inconsistent shared question text at dataset index {dp.datapoint_index}")
-                    record["responses"].append({"config": row.combo, "response": response})
+                    entry = {"config": row.combo, "response": response}
+                    if dp._workflow_trace:
+                        entry["workflow_trace"] = dp._workflow_trace
+                    if dp._transcript:
+                        steps = []
+                        for step in dp._transcript:
+                            role = step["role"]
+                            if role is None:
+                                matches = [r for r, model in row.combo.items() if model == step["model"]]
+                                if len(matches) == 1:
+                                    role = matches[0]
+                            steps.append({**step, "role": role})
+                        entry["transcript"] = steps
+                    record["responses"].append(entry)
                     captured += 1
             records = [by_question[i] for i in sorted(by_question)]
             if captured < self.total_evaluations:
@@ -879,6 +896,7 @@ class BaseModelSelector(ABC):
         self._configured_sharing = sharing
         self._sharing = sharing or SharingOptions(False, False)
         self._pending_text = {}
+        self._trace_paths = {}
         validate_dataset(dataset)
         self._search_cost_limit = None
         if max_search_cost_usd is not None:
@@ -998,8 +1016,12 @@ class BaseModelSelector(ABC):
     def _capture_response(self, dp_id, question, actual):
         if question:
             response = self._sharing_text(actual, self._sharing.response_text)
-            if response is not None:
+            if response is not None or dp_id in self._trace_paths:
                 self._pending_text[dp_id] = (question, response)
+
+    def _capture_workflow(self, dp_id):
+        return capture_workflow_trace(self._sharing.questions_and_responses, self._submission_run_id,
+                                      dp_id, self._trace_paths)
 
     def _tracking_datapoint(self, label: str, number: int) -> str:
         # A caller may reuse its tracker across selections with the same model and questions.
@@ -1030,7 +1052,7 @@ class BaseModelSelector(ABC):
             dp_id = self._tracking_datapoint(label, dp_offset + i)
             try:
                 question = self._sharing_text(input_data, self._sharing.question_text)
-                with self._tracker.track(data_id=dp_id, combo_id=label) as session:
+                with self._capture_workflow(dp_id), self._tracker.track(data_id=dp_id, combo_id=label) as session:
                     start_time = time.monotonic()
                     actual_result = self._invoke_agent(agent, input_data)
                     wall_clock = time.monotonic() - start_time
@@ -1094,7 +1116,7 @@ class BaseModelSelector(ABC):
                     return
                 try:
                     question = self._sharing_text(input_data, self._sharing.question_text)
-                    with self._tracker.track(data_id=dp_id, combo_id=label) as session:
+                    with self._capture_workflow(dp_id), self._tracker.track(data_id=dp_id, combo_id=label) as session:
                         start_time = time.monotonic()
                         if is_async:
                             actual_result = await self._invoke_agent(agent, input_data)
@@ -1388,6 +1410,19 @@ class BaseModelSelector(ABC):
         """Build per-datapoint result objects with token attribution."""
         dp_tokens = self._fetch_tokens_by_datapoint(datapoint_ids)
         results: List[DatapointResult] = []
+        transcripts = {}
+        if self._sharing.questions_and_responses:
+            transcripts = {key: [] for key in datapoint_ids}
+            for call in self._tracker.get_records()[self._selection_record_offset:]:
+                if call.data_id in transcripts:
+                    output = getattr(call, "output_text", None)
+                    if output is None:
+                        output = assistant_text(getattr(call, "response_body", None)) or None
+                    step = {"role": getattr(call, "agent_id", None), "model": call.model, "output": output}
+                    inputs = model_inputs(getattr(call, "request_body", None))
+                    if inputs:
+                        step["input"] = inputs
+                    transcripts[call.data_id].append(step)
         for j, dp_id in enumerate(datapoint_ids):
             inp_tok, out_tok = dp_tokens.get(dp_id, ({}, {}))
             point = DatapointResult(
@@ -1403,6 +1438,11 @@ class BaseModelSelector(ABC):
             )
             if self._sharing.questions_and_responses:
                 point._shared_text = self._pending_text.get(dp_id)
+                point._transcript = transcripts[dp_id]
+                path = self._trace_paths.get(dp_id)
+                if path is not None:
+                    with path.open(encoding="utf-8") as events:
+                        point._workflow_trace = [json.loads(line) for line in events]
             results.append(point)
         return results
 
@@ -1721,6 +1761,7 @@ class BaseModelSelector(ABC):
                 self._external_stop_event = None
                 self._stop_requested.clear()
                 self._pending_text.clear()
+                self._trace_paths.clear()
                 self._selection_lock.release()
 
     @abstractmethod

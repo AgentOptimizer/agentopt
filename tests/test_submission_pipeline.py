@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import json
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -122,3 +123,59 @@ def test_refuses_public_bucket():
     api = SimpleNamespace(bucket_info=lambda _: SimpleNamespace(private=False))
     with pytest.raises(ValueError, match="private"):
         SubmissionBucket("team/public", api=api)
+
+def test_workflow_trace_reaches_private_bucket_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/test", api=hub)
+    database = tmp_path / "receiver.db"
+    _initialize(database)
+    selector, _ = local_selector(SharingOptions(True, True), upload=False)
+    doc = selector.select_best(show_ui=False).build_submission(name="Trace archive test")
+    doc["consent"]["notice_version"] = PUBLIC_NOTICE
+    status, _ = _receive(database, json.dumps(doc).encode(), bucket=bucket)
+    assert status == 201
+    archived = json.loads(next(iter(hub.objects.values())))
+    assert archived == doc
+    assert archived["questions_and_responses"][0]["responses"][0]["workflow_trace"][0]["event"] == "fallback"
+    public = read_explorer_runs(database, public=True)
+    assert public and "fallback" not in json.dumps(public) and "workflow_trace" not in json.dumps(public)
+
+def test_large_trace_is_archived_in_order_and_retries_without_duplicate_files(tmp_path, monkeypatch):
+    from agentopt.submission_client import upload_submission
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr("agentopt.trace_archive.MAX_UPLOAD_BYTES", 12000)
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/test", api=hub)
+    database = tmp_path / "receiver.db"
+    _initialize(database)
+    selector, _ = local_selector(SharingOptions(True, True), upload=False)
+    document = selector.select_best(show_ui=False).build_submission(name="Partition test")
+    document["consent"]["notice_version"] = PUBLIC_NOTICE
+    events = [{"event": "execution", "feedback": ("row" * 1000) + str(i)} for i in range(12)]
+    document["questions_and_responses"][0]["responses"][0]["workflow_trace"] = events
+
+    def receive(url, *, json, **kwargs):
+        from json import dumps
+        payload = dumps(json, ensure_ascii=False, separators=(",", ":")).encode()
+        assert len(payload) <= 12000
+        code, receipt = _receive(database, payload, bucket=bucket)
+        return httpx.Response(code, json=receipt)
+
+    monkeypatch.setattr(httpx, "post", receive)
+    assert upload_submission(document, port=8765)["status"] == "stored"
+    assert upload_submission(document, port=8765)["status"] == "already_stored"
+    archived = {d["submission_id"]: d for d in map(json.loads, hub.objects.values())}
+    manifest = archived[document["submission_id"]]
+    assert len(archived) == 1 + len(manifest["trace_parts"])
+    recovered = []
+    config = document["questions_and_responses"][0]["responses"][0]["config"]
+    for sid in manifest["trace_parts"]:
+        for item in archived[sid]["questions_and_responses"]:
+            if item["datapoint_index"] == 0:
+                for response in item["responses"]:
+                    if response["config"] == config:
+                        recovered.extend(response.get("workflow_trace", []))
+    assert recovered == events
+    assert len(read_explorer_runs(database, public=True)) == 1

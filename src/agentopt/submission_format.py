@@ -241,11 +241,34 @@ def _text(items, doc, errors):
             continue
         for j, resp in enumerate(responses):
             rp = f"{p}.responses[{j}]"
-            if not _keys(resp, rp, ["config", "response"], ["score"], errors):
+            if not _keys(resp, rp, ["config", "response"], ["score", "transcript", "workflow_trace"], errors):
                 continue
             _config(resp.get("config"), f"{rp}.config", roles, errors)
-            if not _str(resp.get("response"), 0, MAX_RESPONSE_TEXT):
+            missing_final = resp.get("response") is None and bool(resp.get("workflow_trace") or resp.get("transcript") or doc.get("trace_parts"))
+            if not missing_final and not _str(resp.get("response"), 0, MAX_RESPONSE_TEXT):
                 errors.add(rp, f"response must be at most {MAX_RESPONSE_TEXT} characters")
+            if "workflow_trace" in resp:
+                events = resp["workflow_trace"]
+                if not isinstance(events, list) or not all(
+                    isinstance(e, dict) and _str(e.get("event"), 1) for e in events
+                ):
+                    errors.add(rp, "workflow_trace must be an ordered list of named event objects")
+            if "transcript" in resp:
+                steps = resp["transcript"]
+                if not isinstance(steps, list):
+                    errors.add(rp, "transcript must be an ordered list")
+                else:
+                    for k, step in enumerate(steps):
+                        sp = f"{rp}.transcript[{k}]"
+                        if _keys(step, sp, ["role", "model", "output"], ["input"], errors):
+                            if "input" in step and not isinstance(step["input"], dict):
+                                errors.add(sp, "input must be an object")
+                            if step.get("role") is not None and not _str(step["role"], 1, 200):
+                                errors.add(sp, "invalid role")
+                            if not _str(step.get("model"), 1, 200):
+                                errors.add(sp, "invalid model")
+                            if step.get("output") is not None and not isinstance(step["output"], str):
+                                errors.add(sp, "output must be text or null")
             if "score" in resp and doc["consent"].get("numerical_results") is False:
                 errors.add(rp, "response scores require numerical sharing")
             if "score" in resp and not _num(resp["score"]):
@@ -300,7 +323,7 @@ def _matrix(doc, errors):
 def validate(doc):
     """Return a list of human-readable problems; an empty list means valid."""
     errors = _Errors()
-    top_optional = ["run_id", "agentopt_version", "numerical_results", "questions_and_responses"]
+    top_optional = ["trace_parts", "run_id", "agentopt_version", "numerical_results", "questions_and_responses"]
     if isinstance(doc, dict) and doc.get("schema_version") == MATRIX_VERSION:
         top_optional.append("matrix")
     if not _keys(doc, "submission", ["schema_version", "submission_id", "created_at", "consent", "benchmark", "run"],
@@ -332,6 +355,14 @@ def validate(doc):
                 errors.add(f"consent.{k}", "must be true or false")
         if "notice_version" in consent and not _str(consent["notice_version"], 1, 64):
             errors.add("consent.notice_version", "must be 1 to 64 characters")
+
+    if "trace_parts" in doc:
+        parts = doc["trace_parts"]
+        if (not consent_ok or consent.get("questions_and_responses") is not True
+                or not isinstance(parts, list) or not parts
+                or not all(isinstance(p, str) and UUID_RE.fullmatch(p) for p in parts)
+                or len(set(parts)) != len(parts) or sid in parts):
+            errors.add("trace_parts", "expected unique private submission IDs with text sharing enabled")
 
     bench = doc.get("benchmark")
     bench_ok = _keys(bench, "benchmark", ["name", "roles", "num_questions"], ["description", "metric"], errors)

@@ -5,21 +5,27 @@ import sqlite3
 
 import pytest
 
-from agentopt import ModelSelector, SharingOptions
+from agentopt import ModelSelector, SharingOptions, record_trace_event
 from agentopt.submission_format import validate
 from tests.test_gittins import RecordingTracker
 
 
 def local_selector(sharing, *, asynchronous=False, checkpoint=None, structured=False, **options):
     tracker = RecordingTracker()
-    questions = ["Question α", "Question β", "Question γ"]
+    questions = ["Question 伪", "Question 尾", "Question 纬"]
 
     class Agent:
         def __init__(self, models):
             self.model = models["solver"]
 
         def run(self, item):
-            tracker.record(self.model, 12)
+            question = item["question"] if structured else item
+            record_trace_event({"event": "fallback", "question": question, "reason": "retry"})
+            for role in ("selector", "decomposer", "refiner"):
+                tracker.record(self.model, 4)
+                tracker.records[-1].request_body = {"messages": [{"role": "user", "content": question}]}
+                tracker.records[-1].agent_id = role
+                tracker.records[-1].response_body = {"choices": [{"message": {"content": f"{role} for {self.model}"}}]}
             question = item["question"] if structured else item
             answer = f"{self.model} answered {question}"
             return {"answer": answer, "private": "internal context"} if structured else answer
@@ -56,10 +62,19 @@ def check_submission(doc, numbers, text):
     if numbers:
         assert sum(len(row["datapoints"]) for row in doc["numerical_results"]) == 6
     if text:
+        for item in doc["questions_and_responses"]:
+            for entry in item["responses"]:
+                model = entry["config"]["solver"]
+                assert entry["workflow_trace"] == [{"event": "fallback", "question": item["question"], "reason": "retry"}]
+                assert entry["transcript"] == [
+                    {"role": role, "model": model, "output": f"{role} for {model}",
+                     "input": {"messages": [{"role": "user", "content": item["question"]}]}}
+                    for role in ("selector", "decomposer", "refiner")
+                ]
         pairs = [(item["datapoint_index"], item["question"], entry["config"]["solver"], entry["response"])
                  for item in doc["questions_and_responses"] for entry in item["responses"]]
         assert sorted(pairs) == sorted((i, q, m, f"{m} answered {q}")
-                                       for i, q in enumerate(["Question α", "Question β", "Question γ"])
+                                       for i, q in enumerate(["Question 伪", "Question 尾", "Question 纬"])
                                        for m in ("cheap", "strong"))
 
 
@@ -87,16 +102,19 @@ def test_selector_dataset_names():
 
 @pytest.mark.parametrize("numbers,text", [(True, True), (True, False), (False, True), (False, False)])
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
-def test_live_sharing_choices(tmp_path, numbers, text, asynchronous):
+def test_live_sharing_choices(tmp_path, monkeypatch, numbers, text, asynchronous):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     path = tmp_path / "run.sqlite3"
     selector, tracker = local_selector(SharingOptions(numbers, text), asynchronous=asynchronous, checkpoint=path)
     result = selector.select_best(parallel=asynchronous, max_concurrent=3, show_ui=False)
-    assert len(tracker.records) == 6
+    assert len(tracker.records) == 18
     assert "Question " not in result.model_dump_json()
     check_submission(result.build_submission(name="Local QA"), numbers, text)
     with sqlite3.connect(path) as db:
         cells = [json.loads(payload) for (payload,) in db.execute("SELECT data FROM cells")]
-    assert all(("shared_text" in cell) == text for cell in cells)
+    assert bool(list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))) == text
+    assert all(("workflow_trace" in cell) == text for cell in cells)
+    assert all(("shared_text" in cell) == text and ("transcript" in cell) == text for cell in cells)
 
 
 @pytest.mark.parametrize("initial,resume", [(True, True), (True, False), (False, True)])
@@ -107,7 +125,7 @@ def test_resume_respects_choices_for_old_and_new_cells(tmp_path, initial, resume
     selector, tracker = local_selector(SharingOptions(True, resume), checkpoint=path)
     doc = selector.select_best(parallel=False).build_submission(name="Local QA")
     assert validate(doc) == []
-    assert 0 < len(tracker.records) == 6 - first.total_evaluations < 6
+    assert 0 < len(tracker.records) == 3 * (6 - first.total_evaluations) < 18
     if resume:
         captured = {(r["datapoint_index"], a["config"]["solver"]) for r in doc["questions_and_responses"]
                     for a in r["responses"]}
@@ -128,3 +146,14 @@ def test_default_sharing_and_structured_field_selection(monkeypatch, tmp_path):
         selector, _ = local_selector(options, structured=options is not None)
         result = selector.select_best()
         check_submission(result.build_submission(name="QA"), True, True)
+
+def test_streamed_transcript_uses_visible_text_in_order():
+    from agentopt.proxy.output_text import streamed_text
+    frames = [
+        {"choices": [{"delta": {"reasoning_content": "private"}}]},
+        {"choices": [{"delta": {"content": "SELECT "}}]},
+        {"choices": [{"delta": {"content": "1"}}]},
+        {"usage": {"completion_tokens": 2}},
+    ]
+    wire = b"\n\n".join(b"data: " + json.dumps(f).encode() for f in frames)
+    assert streamed_text(wire + b"\n\ndata: [DONE]") == "SELECT 1"

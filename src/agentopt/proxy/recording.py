@@ -19,6 +19,7 @@ from typing import Optional, Set
 from urllib.parse import urlparse
 
 from .models import CallRecord
+from .output_text import streamed_text
 from .session import SessionInfo, SessionManager
 from .usage import (
     PARSE_FAILED_MODEL,
@@ -117,6 +118,9 @@ class Recorder:
                 request_url=request_url,
                 request_body=request_body_json,
                 response_body=resp_body_for_record,
+                output_text=(streamed_text(response_body) or None)
+                if response_body and status_code == 200 and (is_streaming or response_body.lstrip().startswith(b"["))
+                else None,
                 timestamp=datetime.now(timezone.utc).isoformat(),
                 cached=cached,
                 status_code=status_code,

@@ -41,7 +41,7 @@ Rules that follow from this:
 - The two options are independent. A user can share only numbers, only text, both, or neither (in which case nothing is uploaded).
 - Before evaluation, the runner prints the enabled categories, how to disable each, where the file will be saved and whether it will be shared remotely.
 
-Answer the numerical-results question first, then the question about sharing original questions and final answers.
+Answer the numerical-results question first, then the question about sharing original questions, intermediate role outputs and final answers.
 Each accepts `y` or `n`. Press Enter to accept the capitalized default for that question (yes on first use).
 The runner remembers both answers for each receiver. Saving locally only has a separate preference. To change a remembered choice,
 run with `--review-sharing`. A disabled command-line category stays off for that run.
@@ -114,6 +114,22 @@ or `--no-share-numerical-results` to disable either category. Disabling both ski
 sharing file and the request. Use `--no-upload` to keep the sharing file locally.
 If the receiver is offline, the run keeps both files and reports that delivery is unconfirmed.
 Retry the saved file before another run writes to the same path.
+
+Each response can include a private `transcript` array, one entry per tracked model call in recorded completion order, including repeated roles. Each entry has `role`, `model` and visible assistant `output`. An unknown role or unavailable output is null. Calls from an uninstrumented tool are not observed. Custom trackers can supply `CallRecord.agent_id` and `output_text`. Model-facing requests, when available, are included under `input`. Older exports may omit the array.
+
+Pass `agentopt.record_trace_event` as the workflow's event callback, or call it with
+a JSON object such as `{"event": "sql_executed", "sql": sql, "rows": rows}` inside
+`agent.run`. When question/answer sharing is enabled the SDK writes emitted events
+in order to a per-attempt JSONL under `~/.agentopt/traces/<run-id>/`. A completed
+cell with captured question and answer text includes these events under
+`responses[].workflow_trace` in its private submission. SQL drivers and arbitrary
+Python branches require instrumentation. Forward only data intended for the private
+archive. For snapshots over 32 MiB the uploader sends private text-only parts before sending the
+main snapshot. Its `trace_parts` IDs are in order. To reconstruct the trace, read
+the parts in that order and concatenate the trace arrays for each question index
+and model configuration. Retrying uses the same IDs. A single event and the main
+snapshot without traces must each fit the receiver limit. A failed attempt can leave a
+local JSONL even if there is no scored response to submit.
 
 Text capture pairs the input question with the final return value of `agent.run` for each successfully
 evaluated cell. The standard results JSON contains metrics only. For structured inputs or outputs,

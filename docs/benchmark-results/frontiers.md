@@ -10,7 +10,7 @@ Compare the measured **quality–cost Pareto frontiers** of **HotpotQA, MathQA, 
 
 The published benchmarks contain **complete measurements**. When a [submission feed](../submission-format.md#preview-stored-runs-in-the-local-pareto-explorer) is connected, **Submitted runs** also shows sparse evaluations with known costs for all observed cells. Their frontier compares mean metrics over the questions evaluated for each assignment. Check the coverage and each point’s sample size when comparing assignments that covered different questions.
 
-Drag a box on a plot to zoom, press Escape to cancel the drag, or use ↺ to restore the full range. To watch recommendations during a search, [run your benchmark with the live Pareto view](../getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
+For benchmarks with latency, drag the three-axis chart or use the arrow keys to rotate it. Its shaded steps show the highest measured quality available within each cost and latency limit. Select an assignment to locate it in the three projections. In a two-axis plot, drag a box to zoom, press Escape to cancel the drag, or use ↺ to restore the full range. To watch recommendations during a search, [run your benchmark with the live Pareto view](../getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
 
 <div id="fr-app" data-src="../../assets/frontiers/data.json"></div>
 

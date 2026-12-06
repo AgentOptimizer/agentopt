@@ -230,6 +230,16 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             assert_label_visible()
 
             page.locator("button[data-mode='3d']").click()
+            orbit = page.locator(".orbit-chart")
+            assert orbit.is_visible() and page.locator(".projections svg.chart").count() == 3
+            assert orbit.locator(".orbit-faces polygon").count() > 0
+            mark = orbit.locator(".orbit-point").first
+            initial_x = mark.get_attribute("cx")
+            orbit.focus()
+            page.keyboard.press("ArrowLeft")
+            assert mark.get_attribute("cx") != initial_x
+            page.keyboard.press("Home")
+            assert mark.get_attribute("cx") == initial_x
             page.locator("button[data-sort='quality']").click()
             rows = page.locator("#fl .fi")
             rows.nth(1).click()
@@ -265,7 +275,7 @@ def test_small_metrics_and_narrow_three_objective_plots():
             page.route("http://explorer.test/page", lambda route: route.fulfill(content_type="text/html",
                        body='<meta charset="utf-8"><main style="padding:0 16px"><div id="fr-app" data-src="/data"></div></main>'))
             page.route("http://explorer.test/data", lambda route: route.fulfill(json=data))
-            page.goto("http://explorer.test/page")
+            page.goto("http://explorer.test/page#precision")
             page.add_style_tag(path=docs / "stylesheets/frontiers.css")
             page.evaluate("""() => {
                 const input = document.createElement('input');

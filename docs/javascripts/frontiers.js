@@ -205,7 +205,7 @@
         var detail = b.results_kind === 'estimate' ? 'Observed frontier' : b.configs.length.toLocaleString('en-US') + ' assignments';
         if (b.submission_id) detail += ' · Submission ' + b.submission_id.slice(0, 8);
         btn.appendChild(h('span', 'meta', detail));
-        btn.addEventListener('click', function () { chooseBenchmark(i, '2d'); });
+        btn.addEventListener('click', function () { chooseBenchmark(i, b.latency ? '3d' : '2d'); });
         cards.appendChild(btn);
       });
       sec.appendChild(cards); rail.appendChild(sec);
@@ -216,12 +216,167 @@
   }
 
   /* ---------- chart panels ---------- */
+  var orbitAngles = [-53*Math.PI/180, 24*Math.PI/180], markOrbit = null;
+  // The research figures use log cost and latency with quality on the vertical axis.
+  // Each terrace is a measured quality attainable within both resource ceilings.
+  function orbitPlot(host) {
+    var b = B(), keys = ['cost', 'latency', 'quality'];
+    var scales = keys.map(function (key) { return axisScale(b, key, 0, 1); });
+    var points = b.configs.map(function (c) {
+      return keys.map(function (key, i) { return scales[i].fraction(val(c, key)); });
+    });
+    var frontier = new Set(ORD()), limits = Array.from(frontier, function (i) { return points[i]; });
+    function breaks(axis) {
+      var edges = Array.from(new Set(limits.map(function (p) { return p[axis]; }))).sort(function (a, b) { return a - b; });
+      // Bound the surface resolution on very large submissions. At each lower
+      // corner only configurations already within both limits are eligible.
+      if (edges.length > 48) edges = edges.filter(function (_, i) { return i % Math.ceil(edges.length / 48) === 0; });
+      return edges.concat(1);
+    }
+    var xs = breaks(0), ys = breaks(1), faces = [];
+    for (var i = 0; i < xs.length - 1; i++) {
+      var eligible = limits.filter(function (p) { return p[0] <= xs[i]; }).sort(function (a,b) { return a[1]-b[1]; });
+      var start = 0, height = -Infinity, pos = 0;
+      for (var j = 0; j < ys.length; j++) {
+        var next = height;
+        while (pos < eligible.length && eligible[pos][1] <= ys[j]) next = Math.max(next, eligible[pos++][2]);
+        if (next !== height || j === ys.length - 1) {
+          if (Number.isFinite(height)) faces.push([[xs[i],ys[start],height], [xs[i+1],ys[start],height],
+            [xs[i+1],ys[j],height], [xs[i],ys[j],height]]);
+          start = j; height = next;
+        }
+      }
+    }
+    var svg = sv('svg', {class:'orbit-chart', viewBox:'0 0 600 470', tabindex:0, role:'group',
+      'aria-label':'Three-objective frontier. Drag or use the arrow keys to rotate. Home restores the view.'});
+    var reset = h('button', 'orbit-reset', 'Reset view');
+    reset.type = 'button';
+    var head = h('div', 'orbit-head');
+    head.append(h('strong', '', 'Three-objective frontier'), reset);
+    var note = h('p', 'orbit-note');
+    host.append(head, svg, note);
+    host.appendChild(h('p','orbit-caption','Shading shows the best measured quality within each cost and latency limit.'));
+    var projected = [], hover = -1, held = null;
+    var angle = orbitAngles;
+    var markerLayer;
+    function paint() {
+      var ca=Math.cos(angle[0]), sa=Math.sin(angle[0]), ce=Math.cos(angle[1]), se=Math.sin(angle[1]);
+      function project(v) {
+        var x=(v[0]-.5)*282, y=(v[1]-.5)*232, z=(v[2]-.5)*212;
+        var near=x*ca+y*sa;
+        return [300-x*sa+y*ca, 229+near*se-z*ce, near*ce+z*se];
+      }
+      function polygon(vs) { return vs.map(function(v){ return project(v).slice(0,2).join(','); }).join(' '); }
+      function at(dim,t,base) { var v=base.slice(); v[dim]=t; return v; }
+      svg.replaceChildren();
+      function line(a,b,cls) {
+        svg.appendChild(sv('polyline',{points:polygon([a,b]),class:cls}));
+      }
+      function label(v,txt,dx,dy,anchor,cls) {
+        var p=project(v), el=sv('text',{x:p[0]+dx,y:p[1]+dy,'text-anchor':anchor,class:cls});
+        el.textContent=txt; svg.appendChild(el);
+      }
+      // Use the far walls for the grid and the near edges for the horizontal axes.
+      var fx=ca>0?0:1, fy=sa>0?0:1;
+      var bases=[[0,1-fy,0],[1-fx,0,0],[sa<0?0:1,ca>0?0:1,0]];
+      var names=['Cost / 1k queries','Latency (s)',b.metric || 'Mean score'];
+      scales.forEach(function(scale,k) {
+        var ticks=ticksFor(scale,190,60), gap=tickGap(ticks);
+        ticks.forEach(function(t) {
+          var n=scale.fraction(t);
+          if(k===0) line([n,0,0],[n,1,0],'orbit-grid');
+          if(k===1) line([0,n,0],[1,n,0],'orbit-grid');
+          if(k===2) { line([fx,1-fy,n],[fx,fy,n],'orbit-grid'); line([fx,fy,n],[1-fx,fy,n],'orbit-grid'); }
+          label(at(k,n,bases[k]),fmtAxis(keys[k],t,gap), k===2?-9:0,k===2?4:18,k===2?'end':'middle','orbit-tick');
+        });
+        line(at(k,0,bases[k]),at(k,1,bases[k]),'orbit-axis');
+        var offset = k === 2 ? 0 : (project(at(k,.5,bases[k]))[0] < 300 ? -14 : 14);
+        label(at(k,k===2?1:.5,bases[k]),names[k]+(scale.log?' (log)':''),offset,k===2?-15:51,'middle','orbit-label');
+      });
+      var facesLayer=sv('g',{class:'orbit-faces'});
+      faces.slice().sort(function(a,b){return project(a[0])[2]-project(b[0])[2];}).forEach(function(face){
+        facesLayer.appendChild(sv('polygon',{points:polygon(face)}));
+      });
+      svg.appendChild(facesLayer);
+      projected=points.map(project);
+      var dotLayer=sv('g',{}); svg.appendChild(dotLayer);
+      var dots='';
+      projected.forEach(function(p,i){if(!frontier.has(i)) dots+='M'+p[0].toFixed(1)+' '+p[1].toFixed(1)+'h0';});
+      dotLayer.appendChild(sv('path',{d:dots,class:'orbit-dots'}));
+      Array.from(frontier).sort(function(a,b){return projected[a][2]-projected[b][2];}).forEach(function(i){
+        var p=projected[i];
+        dotLayer.appendChild(sv('circle',{cx:p[0],cy:p[1],r:4.4,class:'orbit-point'}));
+      });
+      markerLayer=sv('g',{}); svg.appendChild(markerLayer); markers();
+    }
+    function markers() {
+      markerLayer.replaceChildren();
+      var row = b.configs[hover];
+      note.textContent = row
+        ? row[0] + ' · ' + fmtQ(row[2]) + ' quality · ' + fmtCost(row[3]) + ' / 1k · ' + fmtLat(row[4]) + ' · ' + questionCoverage(b,row)
+        : 'Drag to rotate · Select a point to inspect its assignment.';
+      [sel,hover].forEach(function(i){
+        if(i<0) return;
+        var p=projected[i];
+        markerLayer.appendChild(sv('circle',{cx:p[0],cy:p[1],r:7.4,class:'orbit-ring'}));
+      });
+    }
+    function nearest(ev) {
+      var q=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
+      var limit=9*600/svg.clientWidth, best=-1;
+      projected.forEach(function(p,i){
+        var d=Math.hypot(p[0]-q.x,p[1]-q.y);
+        if(d<limit || (d===limit && best>=0 && projected[best][2]<p[2])) {limit=d;best=i;}
+      });
+      return best;
+    }
+    function tilt(rad) { return Math.max(.09,Math.min(1.46,rad)); }
+    function home() { angle[0]=-53*Math.PI/180; angle[1]=24*Math.PI/180; paint(); }
+    reset.onclick=home;
+    svg.onkeydown=function(ev) {
+      if(ev.key==='Home') { ev.preventDefault(); home(); return; }
+      else if(ev.key==='ArrowLeft' || ev.key==='ArrowRight') angle[0]+=(ev.key==='ArrowLeft'?-1:1)*.12;
+      else if(ev.key==='ArrowUp' || ev.key==='ArrowDown') angle[1]=tilt(angle[1]+(ev.key==='ArrowUp'?.1:-.1));
+      else return;
+      ev.preventDefault();paint();
+    };
+    svg.onpointerdown=function(ev) {
+      if(held || ev.button!==0) return;
+      held={id:ev.pointerId,x:ev.clientX,y:ev.clientY,a:angle[0],e:angle[1],drag:false};
+      svg.setPointerCapture(ev.pointerId);
+    };
+    svg.onpointermove=function(ev){
+      if(!held) {setHover(nearest(ev),null);return;}
+      if(held.id!==ev.pointerId) return;
+      var dx=ev.clientX-held.x,dy=ev.clientY-held.y;
+      if(Math.hypot(dx,dy)>4) held.drag=true;
+      if(held.drag) {angle[0]=held.a-dx*.009;angle[1]=tilt(held.e+dy*.007);setHover(-1,null);paint();}
+    };
+    svg.onpointerup=function(ev) {
+      if(!held || held.id!==ev.pointerId) return;
+      var i=held.drag?-1:nearest(ev); held=null;
+      if(i>=0) selectConfig(i,true);
+    };
+    svg.onpointercancel=svg.onlostpointercapture=function(){held=null;};
+    svg.onpointerleave=function(){if(!held) setHover(-1,null);};
+    paint();
+    return function(i){hover=i;markers();};
+  }
+
+
   function renderPanels() {
     var b = B(), host = $('#plot'), specs = SPECS[mode];
-    host.replaceChildren(); panels = [];
+    host.replaceChildren(); panels = []; markOrbit = null;
     var grid = h('div', 'panels ' + (mode === '3d' ? 'p3' : 'p2'));
     host.appendChild(grid);
-    var wrappers = specs.map(function (sp, k) { var w = h('div', 'pw' + (mode === '3d' && k === 0 ? ' wide' : '')); grid.appendChild(w); return w; });
+    var projections = grid;
+    if (mode === '3d') {
+      var orbit = h('section','orbit');
+      projections = h('div','projections');
+      grid.append(orbit, projections);
+      markOrbit = orbitPlot(orbit);
+    }
+    var wrappers = specs.map(function () { var w = h('div','pw'); projections.appendChild(w); return w; });
     wrappers.forEach(function (wr, k) {
       drawPanel(wr, specs[k], k);
       attachBoxZoom(wr, specs[k], k);
@@ -306,9 +461,8 @@
     var b = B(), fset = new Set(ORD()), n = b.configs.length, big = spec.size === 'big';
     var w = Math.max(1, Math.floor(wr.clientWidth)), hgt;
     if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
-    else if (big) hgt = Math.round(Math.min(380, Math.max(300, w * 0.44)));
-    else hgt = Math.round(Math.min(300, Math.max(250, w * 0.68)));
-    var m = { l: big ? 58 : 52, r: 16, t: 38, b: big ? 50 : 46 };
+    else hgt = Math.round(Math.min(220, Math.max(170, w * 0.48)));
+    var m = { l: big ? 58 : 52, r: 16, t: mode === '3d' ? 16 : 38, b: big ? 50 : 46 };
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
       width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: '-1',
@@ -402,6 +556,7 @@
   }
 
   function setHover(i, src) {
+    if (markOrbit) markOrbit(i);
     var b = B();
     panels.forEach(function (p) {
       p.hovG.replaceChildren();
@@ -591,7 +746,7 @@
       return;
     }
     if (initial === true || $('.stage').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
-      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', true);
+      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : (D.benchmarks[0].latency ? '3d' : '2d'), true);
     }
   }
 

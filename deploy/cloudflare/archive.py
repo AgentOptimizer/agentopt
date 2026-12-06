@@ -4,7 +4,8 @@ from hashlib import sha256
 import hmac
 import json
 import re
-from urllib.parse import urljoin, urlsplit
+import unicodedata
+from urllib.parse import quote, urljoin, urlsplit
 
 from workers import fetch
 
@@ -25,7 +26,18 @@ def signed_headers(env, method, host, path, digest):
             f"SignedHeaders={fields}, Signature={sig}", "x-amz-date": stamp, "x-amz-content-sha256": digest}
 
 
-async def store(env, sid, body, digest):
+def reserve_filename(sql, sid, name):
+    slug = re.sub(r"[^\w]+", "-", unicodedata.normalize("NFC", name))
+    slug = slug.encode("utf-8")[:160].decode("utf-8", "ignore").strip("-_") or "Experiment"
+    compact_id = sid.replace("-", "")
+    for length in range(8, len(compact_id) + 1, 4):
+        filename = f"{slug}_{compact_id[:length]}.json"
+        if sql.exec("INSERT OR IGNORE INTO archive_names(id,filename) VALUES(?,?)", sid, filename).rowsWritten:
+            return sql.exec("SELECT filename,stored FROM archive_names WHERE id=?", sid).one()
+    raise RuntimeError("Unable to reserve a unique archive filename")
+
+
+async def store(env, filename, body, digest):
     owner, bucket = env.HF_BUCKET.split("/")
     if not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", part) for part in (owner, bucket)):
         raise ValueError("Invalid HF bucket")
@@ -34,7 +46,7 @@ async def store(env, sid, body, digest):
     if info.status != 200 or json.loads(await info.text()).get("private") is not True:
         raise RuntimeError("Private bucket verification failed")
     host = f"{owner.lower()}.s3.hf.co"
-    path = f"/{bucket}/submissions/{sid}.json"
+    path = f"/{bucket}/submissions/{quote(filename, safe='')}"
     url = "https://" + host + path
     old = await fetch(url, redirect="manual", headers=signed_headers(env, "GET", host, path, sha256(b"").hexdigest()))
     # HF's S3 gateway normally redirects existing objects to a signed CDN URL.

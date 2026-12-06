@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from workers import DurableObject, WorkerEntrypoint, Request, Response
 
-from archive import store
+from archive import reserve_filename, store
 from index_schema import SCHEMA
 from submission_format import validate
 from submission_projection import explorer_run
@@ -60,16 +60,24 @@ async def submit(request, env, storage):
     lineage = None
     if public and doc.get("run_id"):
         lineage = sha256(canonical([doc["run_id"], doc["benchmark"], doc["matrix"]]).encode()).hexdigest()
-    sql.exec("INSERT OR IGNORE INTO runs(id,digest,lineage,cells,visible) VALUES(?,?,NULLIF(?,''),?,?)",
-             sid, digest, lineage or "", public["evaluated_cells"] if public else 0, int(public is not None))
+    new_run = sql.exec("INSERT OR IGNORE INTO runs(id,digest,lineage,cells,visible) VALUES(?,?,NULLIF(?,''),?,?)",
+                       sid, digest, lineage or "", public["evaluated_cells"] if public else 0, int(public is not None)).rowsWritten
     saved = sql.exec("SELECT digest,ready FROM runs WHERE id=?", sid).one()
     if saved.digest != digest:
         return reply({"error": "Conflicting submission ID"}, 409)
-    if saved.ready:
-        return reply({"submission_id": sid, "status": "already_stored"})
-    if not await store(env, sid, body, digest):
+    if new_run:
+        archive = reserve_filename(sql, sid, doc["benchmark"]["name"])
+    else:
+        # Pre-upgrade submissions used the full UUID, even if their receipt was lost.
+        sql.exec("INSERT OR IGNORE INTO archive_names(id,filename,stored) VALUES(?,?,?)", sid, f"{sid}.json", saved.ready)
+        archive = sql.exec("SELECT filename,stored FROM archive_names WHERE id=?", sid).one()
+    receipt = {"submission_id": sid, "filename": archive.filename}
+    if saved.ready and archive.stored:
+        return reply({**receipt, "status": "already_stored"})
+    if not await store(env, archive.filename, body, digest):
         return reply({"error": "Conflicting archived content"}, 409)
     def publish():
+        sql.exec("UPDATE archive_names SET stored=1 WHERE id=?", sid)
         inserted = sql.exec("UPDATE runs SET ready=1 WHERE id=? AND ready=0", sid).rowsWritten
         if not inserted or not public:
             return inserted
@@ -94,7 +102,7 @@ async def submit(request, env, storage):
         return inserted
 
     inserted = storage.transactionSync(publish)
-    return reply({"submission_id": sid, "status": "stored" if inserted else "already_stored"}, 201 if inserted else 200)
+    return reply({**receipt, "status": "stored" if inserted else "already_stored"}, 201 if inserted else 200)
 
 
 class SubmissionReceiver(DurableObject):

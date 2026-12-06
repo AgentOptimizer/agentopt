@@ -3,6 +3,10 @@ CREATE TABLE IF NOT EXISTS runs (
     lineage TEXT, cells INTEGER NOT NULL, visible INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS run_lineage ON runs(lineage, cells);
+CREATE TABLE IF NOT EXISTS archive_names (
+    id TEXT PRIMARY KEY, filename TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    stored INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS summaries (
     id TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(id, part)
 );

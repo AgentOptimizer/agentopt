@@ -459,16 +459,18 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     dataset = tmp_path / "qa.jsonl"
     dataset.write_text('{"input":"Capital of France?","expected":"Paris"}\n')
     runner.main(["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", "results.json",
-                 "--no-checkpoint", "--confirm-sharing", *([] if use_default else ["--submission-url", team_url])])
+                 "--no-checkpoint", "--confirm-sharing",
+                 *([] if use_default else ["--submission-url", team_url, "--experiment-name", "Pilot run"])])
     output = capsys.readouterr().out
     assert "Queued background upload" in output
-    assert "Dataset: qa\n" in output
+    expected_name = "qa" if use_default else "Pilot run"
+    assert f"Dataset: {expected_name}\n" in output
     assert "The AgentOpt Explorer website uses shared metrics to show this dataset's Pareto frontier." in output
     assert not responses
     submission_outbox.drain(submission_outbox._database())
     submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))
     sid = submission["submission_id"]
-    assert submission["benchmark"]["name"] == "qa"
+    assert submission["benchmark"]["name"] == expected_name
     assert responses == [201, 200]
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT submission_id FROM submissions").fetchall() == [(sid,)]

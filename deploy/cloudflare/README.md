@@ -3,7 +3,15 @@
 The Python Worker forwards the request body to a SQLite-backed Durable Object at
 `POST /v1/submissions`. The object validates each document with the package validator, reserves its ID in SQLite,
 checks that the destination Hugging Face bucket is private and archives the JSON
-under `submissions/<id>.json`. A single receiver owns a dedicated bucket.
+under `submissions/<experiment-name>_<short-id>.json`. The package uses the dataset
+label when no experiment name is supplied. Use `benchmark_name` with the SDK or
+`--experiment-name` with the benchmark runner to supply a name. Each JSON
+document records its UTC creation timestamp in `created_at`. The receiver keeps letters and digits
+from the label and reserves a unique filename before writing. The ID suffix
+starts at eight hex characters and grows on collision. Retries and Explorer URLs
+still use the full submission ID. Retries of pre-upgrade submissions reuse the
+original UUID-only filename, including uploads interrupted before acknowledgement.
+A single receiver owns a dedicated bucket.
 Keep the Durable Object's index and bucket paired across deployments.
 
 The `auto-upload` pilot uses `agentopt-submissions-test.agentopt-lab.workers.dev`

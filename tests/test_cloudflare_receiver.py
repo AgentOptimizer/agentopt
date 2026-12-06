@@ -1,6 +1,7 @@
 """Opt-in local workerd integration. The mock Hub stays on loopback."""
 import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ from tempfile import TemporaryDirectory
 import threading
 import time
 from uuid import uuid4
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -69,6 +71,17 @@ def test_cloudflare_private_archive_and_public_feed(tmp_path, monkeypatch):
         template = ROOT / "deploy/cloudflare"
         stage = tmp_path / ".worker-src"
         subprocess.run([sys.executable, str(template / "prepare.py"), str(stage)], check=True)
+        # Start with a pre-upgrade upload that reached the bucket but lost its receipt.
+        replay = json.loads((ROOT / "examples/selection/hotpotqa-upload-adaptive.json").read_bytes())
+        legacy = build_replay(replay)
+        legacy_id = legacy["submission_id"] = str(uuid4())
+        legacy_body = json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
+        legacy_digest = sha256(legacy_body).hexdigest()
+        legacy_path = f"/test/submissions/{legacy_id}.json"
+        objects[legacy_path] = legacy_body
+        with (stage / "index_schema.py").open("a") as schema:
+            seed = f"INSERT OR IGNORE INTO runs(id,digest,cells,visible) VALUES('{legacy_id}','{legacy_digest}',0,0);"
+            schema.write(f"SCHEMA += {seed!r}\n")
         # Replace network transport only. Production privacy, signing, and object
         # paths still execute in workerd; all calls go to the local fake Hub.
         p = stage / "archive.py"
@@ -105,31 +118,42 @@ async def fetch(url, **kwargs):
                         time.sleep(.5)
                     else:
                         pytest.fail("Worker failed to start")
-                    replay = json.loads((ROOT / "examples/selection/hotpotqa-upload-adaptive.json").read_bytes())
+                    path = "/v1/submissions"
+                    for expected_status in (201, 200):
+                        receipt = client.post(path, json=legacy)
+                        assert receipt.status_code == expected_status and receipt.json()["filename"] == f"{legacy_id}.json"
+                    assert list(objects) == [legacy_path] and not writes
                     partial = build_replay(dict(replay, observations=replay["observations"][:5]))
                     partial["submission_id"] = str(uuid4())
                     doc = build_replay(replay)
                     for value in (partial, doc):
+                        value["benchmark"]["name"] = "HotpotQA / 回放"
                         value["run_id"] = replay["run_id"]
                         value["consent"]["notice_version"] = "team-explorer-v1"
-                    path = "/v1/submissions"
                     assert client.post(path, json=doc).status_code == 503
                     assert client.get("/v1/explorer/runs").json() == {"benchmarks": []}
-                    assert client.post(path, json=doc).status_code == 201
-                    assert client.post(path, json=doc).status_code == 200
-                    assert client.post(path, json=partial).status_code == 201
+                    first = client.post(path, json=doc)
+                    expected = f"HotpotQA-回放_{doc['submission_id'][:8]}.json"
+                    assert first.status_code == 201 and first.json()["filename"] == expected
+                    assert "/test/submissions/" + quote(expected) in objects
+                    retry = client.post(path, json=doc)
+                    assert retry.status_code == 200 and retry.json()["filename"] == expected
+                    partial["submission_id"] = doc["submission_id"][:8] + partial["submission_id"][8:]
+                    second = client.post(path, json=partial)
+                    longer = partial["submission_id"].replace("-", "")[:12]
+                    assert second.status_code == 201 and second.json()["filename"] == f"HotpotQA-回放_{longer}.json"
                     conflict = copy.deepcopy(doc)
                     conflict["benchmark"]["name"] = "changed"
                     assert client.post(path, json=conflict).status_code == 409
                     public = client.get("/v1/explorer/runs").json()["benchmarks"]
                     assert [(run["submission_id"], run["evaluated_cells"]) for run in public] == [
                         (doc["submission_id"], len(replay["observations"]))]
-                    assert public[0]["frontier"] and len(objects) == len(writes) == 2
+                    assert public[0]["frontier"] and len(objects) == 3 and len(writes) == 2
                     doc["submission_id"] = str(uuid4())
                     del doc["consent"]["notice_version"]
                     private = False
                     assert client.post(path, json=doc).status_code == 503
-                    assert len(objects) == 2
+                    assert len(objects) == 3
                     private = True
                     assert client.post(path, json=doc).status_code == 201
                     assert client.get("/v1/explorer/runs").json()["benchmarks"] == public
@@ -152,7 +176,7 @@ async def fetch(url, **kwargs):
                     by_id = {r["submission_id"]: r for r in client.get("/v1/explorer/runs").json()["benchmarks"]}
                     assert by_id[full["submission_id"]]["evaluated_cells"] == 20000
                     assert by_id[full["submission_id"]]["frontier"]
-                    assert len(objects) == len(writes) == 4
+                    assert len(objects) == 5 and len(writes) == 4
             finally:
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/PID", str(worker.pid), "/T", "/F"], capture_output=True)

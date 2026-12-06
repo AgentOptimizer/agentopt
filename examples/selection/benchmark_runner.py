@@ -196,6 +196,7 @@ def load_dataset(path):
 def make_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, required=True, help="JSONL file with input and expected strings")
+    parser.add_argument("--experiment-name", help="Name for this submission and Explorer entry (defaults to the dataset filename stem)")
     parser.add_argument("--models", nargs="+", required=True, help="OpenAI model names available to your account")
     parser.add_argument("--method", choices=METHODS["single"], default="auto")
     parser.add_argument("--objective-mode", choices=("single", "multi"), default="single")
@@ -431,6 +432,10 @@ def validate_output_paths(args):
 def main(argv=None):
     parser = make_parser()
     args = parser.parse_args(argv)
+    if args.experiment_name is not None:
+        args.experiment_name = args.experiment_name.strip()
+        if not 1 <= len(args.experiment_name) <= 200:
+            parser.error("--experiment-name must be 1 to 200 characters")
     if not args.no_upload:
         resume_pending()
     if args.submission_port is None and args.submission_url is None:
@@ -457,7 +462,7 @@ def main(argv=None):
         parser.error("This example requires the OpenAI SDK: pip install openai")
     from agentopt import ModelSelector
 
-    benchmark_name = args.dataset.stem[:200]
+    benchmark_name = args.experiment_name or args.dataset.stem[:200]
     sharing = choose_sharing(port=None if args.no_upload else args.submission_port,
                              benchmark_name=benchmark_name,
                              endpoint=None if args.no_upload else args.submission_url,

@@ -21,7 +21,7 @@ def _read_choices(path):
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
         return SharingOptions(doc["numerical_results"], doc["questions_and_responses"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except FileNotFoundError:
         return None
 
 
@@ -42,8 +42,15 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
                    review=False, confirmed=False):
     """Remember an interactive choice per destination. CLI overrides apply to this run."""
     path = _preference_path(port, endpoint)
-    saved = _read_choices(path)
-    defaults = saved or SharingOptions()
+    try:
+        saved = _read_choices(path)
+        defaults = saved or SharingOptions()
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Saved sharing choices could not be read. Review them or explicitly confirm this run.", flush=True)
+        if not confirmed and (not sys.stdin or not sys.stdin.isatty()):
+            return SharingOptions(False, False)
+        saved = None
+        defaults = SharingOptions() if confirmed else SharingOptions(False, False)
     requested = SharingOptions(defaults.numerical_results if numbers is None else numbers,
                                defaults.questions_and_responses if text is None else text)
     if endpoint is not None:

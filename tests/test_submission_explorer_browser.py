@@ -293,3 +293,40 @@ def test_small_metrics_and_narrow_three_objective_plots():
                                   else ["0.0002", "$0.0001", "0.01 s"])
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("link", ["#hotpotqa", "#run-pending"])
+def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
+    if os.environ.get("AGENTOPT_TEST_BROWSER") != "1":
+        pytest.skip("requires Playwright and Chromium")
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page()
+            page.route("http://explorer.test/page", lambda r: r.fulfill(content_type="text/html",
+                       body='<meta charset="utf-8"><div id="fr-app" data-src="/paper" data-runs-src="/runs"></div>'))
+            page.route("http://explorer.test/paper", lambda r: r.fulfill(content_type="application/json",
+                       path=docs / "assets/frontiers/data.json"))
+            page.goto("http://explorer.test/page" + link)
+            page.evaluate("""() => {
+              const nativeFetch = window.fetch;
+              window.fetch = (url, options) => url === '/runs'
+                ? new Promise(resolve => { window.deliver = data => resolve(Response.json(data)); })
+                : nativeFetch(url, options);
+            }""")
+            page.add_script_tag(path=docs / "javascripts/frontiers.js")
+            cards = page.locator("#rail .card")
+            cards.first.wait_for(timeout=4000)
+            assert cards.count() == 8
+            if link == "#hotpotqa":
+                cards.nth(1).click()
+            run = json.loads((docs / "assets/frontiers/data.json").read_text())["benchmarks"][0]
+            run.update(id="run-pending", name="Submitted QA")
+            page.evaluate("data => window.deliver(data)", {"benchmarks": [run]})
+            cards.nth(8).wait_for()
+            assert ("MathQA" if link == "#hotpotqa" else "Submitted QA") in page.locator("#bname").inner_text()
+        finally:
+            browser.close()

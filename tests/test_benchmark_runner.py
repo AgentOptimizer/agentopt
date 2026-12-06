@@ -462,7 +462,8 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
                  "--no-checkpoint", "--confirm-sharing", *([] if use_default else ["--submission-url", team_url])])
     output = capsys.readouterr().out
     assert "Queued background upload" in output
-    assert "Dataset shown in Explorer: qa\n" in output
+    assert "Dataset: qa\n" in output
+    assert "anyone can view the Pareto frontier and compare model configurations" in output
     assert not responses
     submission_outbox.drain(submission_outbox._database())
     submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))
@@ -533,12 +534,15 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
     runner.main(args)
     displayed = capsys.readouterr()
     if answer is not None:
-        assert prompts == ["Share numerical evaluation results? [Y/n]: ",
+        assert prompts == ["Share score, latency, cost and token counts for each configuration and question? [Y/n]: ",
                            "Share the original questions and the agent's final answers? [Y/n]: "]
-        assert "1. Numerical results [on]" in displayed.out
-        assert "2. Original questions and the agent's final answers [on]" in displayed.out
+        assert "[on]" not in displayed.out and "[off]" not in displayed.out
         assert ("for local export" if "--no-upload" in flags else
                 "send it to the receiver on this computer") in displayed.out
+    else:
+        selected = displayed.out.split("Selected for this run: ", 1)[1].splitlines()[0]
+        assert ("token counts" in selected) == numbers
+        assert ("final answers" in selected) == text
     assert "Each evaluation runs" in displayed.out
     assert ("Queued background upload" in displayed.out) == (delivery != "off")
     if delivery != "off":

@@ -55,7 +55,7 @@
 #fr-app .stage:has(.orbit) { grid-template-columns: minmax(0, 1fr); }
 #fr-app .stage:has(.orbit) .side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #fr-app .panels.p3 { grid-template-columns: minmax(0, 1.85fr) minmax(255px, 1fr); gap: 18px; align-items: stretch; }
-#fr-app .orbit { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; }
+#fr-app .orbit { position: relative; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; }
 #fr-app .orbit-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 #fr-app .orbit-reset { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
 #fr-app .orbit-chart { display: block; width: 100%; min-height: 0; flex: 1 1 auto; aspect-ratio: 600/470; touch-action: none; cursor: grab; user-select: none; }

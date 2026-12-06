@@ -255,6 +255,19 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             orbit.focus()
             page.keyboard.press("ArrowLeft")
             assert mark.get_attribute("cx") != initial_x
+            def hover_center(marker):
+                box = marker.bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+            hover_center(mark)
+            orbit_tip = page.locator(".orbit .tip")
+            assert orbit_tip.is_visible()
+            details = orbit_tip.inner_text()
+            assert "Evaluated on" in details and orbit_tip.locator("b").count() > 0
+            projection = page.locator(".projections svg.chart").first
+            hover_center(projection.locator(".hov-ring"))
+            assert not orbit_tip.is_visible()
+            assert page.locator(".projections .tip").first.inner_text() == details
             page.keyboard.press("Home")
             assert mark.get_attribute("cx") == initial_x
             page.locator("button[data-sort='quality']").click()

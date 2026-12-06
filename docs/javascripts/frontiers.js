@@ -261,8 +261,10 @@
     reset.type = 'button';
     var head = h('div', 'orbit-head');
     head.append(h('strong', '', 'Three-objective frontier'), reset);
-    var note = h('p', 'orbit-note');
-    host.append(head, svg, note);
+    var note = h('p', 'orbit-note', 'Drag to rotate · Select a point to inspect its assignment.');
+    var tip = h('div', 'tip');
+    tip.hidden = true;
+    host.append(head, svg, note, tip);
     if (mesh.faces.length) host.appendChild(h('p', 'orbit-caption',
       'The gray mesh connects measured frontier points. Its interior is a visual guide.'));
     var projected = [], hover = -1, held = null;
@@ -330,10 +332,6 @@
     }
     function markers() {
       markerLayer.replaceChildren();
-      var row = b.configs[hover];
-      note.textContent = row
-        ? row[0] + ' · ' + fmtQ(row[2]) + ' quality · ' + fmtCost(row[3]) + ' / 1k · ' + fmtLat(row[4]) + ' · ' + questionCoverage(b,row)
-        : 'Drag to rotate · Select a point to inspect its assignment.';
       [sel,hover].forEach(function(i){
         if(i<0) return;
         var p=projected[i];
@@ -341,8 +339,9 @@
       });
     }
     function nearest(ev) {
-      var q=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
-      var limit=9*600/svg.clientWidth, best=-1;
+      var matrix=svg.getScreenCTM();
+      var q=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(matrix.inverse());
+      var limit=9/Math.hypot(matrix.a,matrix.b), best=-1;
       projected.forEach(function(p,i){
         var d=Math.hypot(p[0]-q.x,p[1]-q.y);
         if(d<limit || (d===limit && best>=0 && projected[best][2]<p[2])) {limit=d;best=i;}
@@ -350,14 +349,14 @@
       return best;
     }
     function tilt(rad) { return Math.max(.09,Math.min(1.46,rad)); }
-    function home() { angle[0]=-53*Math.PI/180; angle[1]=24*Math.PI/180; paint(); }
+    function home() { angle[0]=-53*Math.PI/180; angle[1]=24*Math.PI/180; setHover(-1,null); paint(); }
     reset.onclick=home;
     svg.onkeydown=function(ev) {
       if(ev.key==='Home') { ev.preventDefault(); home(); return; }
       else if(ev.key==='ArrowLeft' || ev.key==='ArrowRight') angle[0]+=(ev.key==='ArrowLeft'?-1:1)*.12;
       else if(ev.key==='ArrowUp' || ev.key==='ArrowDown') angle[1]=tilt(angle[1]+(ev.key==='ArrowUp'?.1:-.1));
       else return;
-      ev.preventDefault();paint();
+      ev.preventDefault();setHover(-1,null);paint();
     };
     svg.onpointerdown=function(ev) {
       if(held || ev.button!==0) return;
@@ -365,7 +364,16 @@
       svg.setPointerCapture(ev.pointerId);
     };
     svg.onpointermove=function(ev){
-      if(!held) {setHover(nearest(ev),null);return;}
+      if(!held) {
+        var i=nearest(ev);
+        setHover(i,null);
+        if(i>=0) {
+          var point=new DOMPoint(projected[i][0],projected[i][1]).matrixTransform(svg.getScreenCTM());
+          var bounds=host.getBoundingClientRect();
+          showPointTip(i,tip,point.x-bounds.left-host.clientLeft,point.y-bounds.top-host.clientTop,host.clientWidth,host.clientHeight);
+        }
+        return;
+      }
       if(held.id!==ev.pointerId) return;
       var dx=ev.clientX-held.x,dy=ev.clientY-held.y;
       if(Math.hypot(dx,dy)>4) held.drag=true;
@@ -379,7 +387,7 @@
     svg.onpointercancel=svg.onlostpointercapture=function(){held=null;};
     svg.onpointerleave=function(){if(!held) setHover(-1,null);};
     paint();
-    return function(i){hover=i;markers();};
+    return function(i){tip.hidden=true;hover=i;markers();};
   }
 
 
@@ -593,14 +601,18 @@
 
   function setHover(i, src) {
     if (markOrbit) markOrbit(i);
-    var b = B();
     panels.forEach(function (p) {
       p.hovG.replaceChildren();
       if (i >= 0) p.hovG.appendChild(sv('circle', { class: 'hov-ring', cx: p.P[i].x, cy: p.P[i].y, r: 8 }));
       if (i < 0 || p !== src) p.tip.hidden = true;
     });
     if (i < 0 || !src) return;
-    var c = b.configs[i], p = src, r = RANK().get(i), tip = p.tip;
+    var q = src.P[i];
+    showPointTip(i, src.tip, q.x, q.y, src.w, src.h);
+  }
+
+  function showPointTip(i, tip, pointX, pointY, width, height) {
+    var b = B(), c = b.configs[i], r = RANK().get(i);
     tip.replaceChildren();
     tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(c[4]) : '')));
     tip.appendChild(h('div', 'r', questionCoverage(b, c)));
@@ -609,9 +621,9 @@
       row.appendChild(h('b', null, modelOf(b, c, k))); tip.appendChild(row);
     });
     tip.hidden = false;
-    var tw = tip.offsetWidth, th = tip.offsetHeight, q = p.P[i];
-    var x = q.x + 14; if (x + tw > p.w - 4) x = q.x - tw - 14; if (x < 4) x = 4;
-    var y = Math.min(Math.max(q.y - th / 2, 4), p.h - th - 4);
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = pointX + 14; if (x + tw > width - 4) x = pointX - tw - 14; if (x < 4) x = 4;
+    var y = Math.max(4, Math.min(pointY - th / 2, height - th - 4));
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
 

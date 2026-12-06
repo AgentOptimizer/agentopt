@@ -573,7 +573,7 @@
     if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
       $('.stage').hidden = true;
       root.querySelectorAll('#rail .card').forEach(function (card) { card.setAttribute('aria-pressed', 'false'); });
-      showStatus(D.submitted_runs_unavailable
+      showStatus(feedPending ? 'Loading submitted runs…' : D.submitted_runs_unavailable
         ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
         : 'This submitted run is unavailable in this Explorer. Choose a benchmark.');
       return;
@@ -583,18 +583,15 @@
     }
   }
 
-  function loadJSON(url) {
-    return fetch(url, {credentials: 'omit'}).then(function (response) {
+  function loadJSON(url, signal) {
+    return fetch(url, {credentials: 'omit', signal: signal}).then(function (response) {
       if (!response.ok) throw new Error(response.status);
       return response.json();
     });
   }
   var feed = root.dataset.runsSrc;
-  var community = feed ? loadJSON(feed).catch(function () { return null; }) : Promise.resolve({benchmarks: []});
-  Promise.all([loadJSON(root.dataset.src), community]).then(function (sources) {
-    var data = sources[0], runs = sources[1];
-    if (runs && Array.isArray(runs.benchmarks)) data.benchmarks = data.benchmarks.concat(runs.benchmarks);
-    else data.submitted_runs_unavailable = true;
+  var feedPending = Boolean(feed), controller = null, feedTimer = null;
+  loadJSON(root.dataset.src).then(function (data) {
     if (dead) return;
     D = data; drawRail();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
@@ -611,12 +608,38 @@
     ro.observe($('#plot'));
     onHash = selectFromHash;
     window.addEventListener('hashchange', onHash);
+    if (feed) {
+      controller = new AbortController();
+      feedTimer = setTimeout(function () { controller.abort(); }, 15000);
+      loadJSON(feed, controller.signal).then(function (runs) {
+        if (dead) return;
+        if (!runs || !Array.isArray(runs.benchmarks)) throw new Error('Invalid Explorer feed');
+        var ids = new Set(D.benchmarks.map(function (b) { return b.id; }));
+        var added = runs.benchmarks.filter(function (b) { return !ids.has(b.id); });
+        if (added.length) {
+          var focused = root.querySelector('#rail .card:focus');
+          D.benchmarks = D.benchmarks.concat(added);
+          drawRail(); markRail();
+          if (focused) root.querySelectorAll('#rail .card')[Number(focused.dataset.i)].focus({preventScroll: true});
+        }
+      }).catch(function () {
+        if (!dead) D.submitted_runs_unavailable = true;
+      }).finally(function () {
+        clearTimeout(feedTimer);
+        if (dead) return;
+        feedPending = false;
+        if ($('.stage').hidden) selectFromHash(false);
+        else if (D.submitted_runs_unavailable) showStatus('Submitted runs could not be loaded. Reload to retry.');
+      });
+    }
   }).catch(function () {
     $('#bname').textContent = 'Could not load the data';
     $('#plot').appendChild(h('p', 'err', 'The benchmark file (data.json) did not load. Reload the page to try again.'));
   });
     return function () {
       dead = true;
+      clearTimeout(feedTimer);
+      if (controller) controller.abort();
       if (ro) ro.disconnect();
       if (onHash) window.removeEventListener('hashchange', onHash);
     };

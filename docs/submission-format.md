@@ -46,6 +46,7 @@ Each accepts `y` or `n`. Press Enter to accept the capitalized default for that 
 The runner remembers both answers for each receiver. Saving locally only has a separate preference. To change a remembered choice,
 run with `--review-sharing`. A disabled command-line category stays off for that run.
 Without an interactive terminal, the run uses the saved settings or, on first use, enables both categories. Category flags override these settings for the run.
+If an existing preference file cannot be read, unattended runs skip sharing until the choices are reviewed or explicitly confirmed.
 Unattended callers may explicitly pass `--confirm-sharing` and their category flags for one run.
 
 `consent.notice_version` is optional and records which wording the user saw.

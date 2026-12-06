@@ -110,17 +110,19 @@
     var lo = Infinity, hi = -Infinity;
     b.configs.forEach(function (c) { lo = Math.min(lo, val(c, k)); hi = Math.max(hi, val(c, k)); });
     var log = KEYS[k].log && lo > 0;
+    var unitInterval = k === 'quality' && lo >= 0 && hi <= 1;
     if (log) {
       lo = Math.log10(lo) - Math.log10(1.15);
       hi = Math.log10(hi) + Math.log10(1.15);
     } else {
       var pad = (hi - lo) * 0.06;
       if (k === 'quality' || pad === 0) pad = Math.max(0.02, pad);
-      lo = lo < 0 ? lo - pad : Math.max(0, lo - pad);
-      hi = k === 'quality' && hi <= 1 ? Math.min(1, hi + pad) : hi + pad;
+      // Leave room for markers at both score endpoints, including zero.
+      lo = unitInterval || lo < 0 ? lo - pad : Math.max(0, lo - pad);
+      hi += pad;
     }
     var span = hi - lo, lower = lo + start * span, width = span * fraction;
-    return { log: log, domain: [lower, lower + width],
+    return { log: log, unitInterval: unitInterval, domain: [lower, lower + width],
       fraction: function (value) { return ((log ? Math.log10(value) : value) - lower) / width; } };
   }
   function makeMap(b, xk, yk, w, hgt, m, view) {
@@ -160,7 +162,10 @@
   }
   function ticksFor(axis, len, gap) {
     var d = axis.domain;
-    if (!axis.log) return linTicks(d, len, gap);
+    if (!axis.log) {
+      var ticks = linTicks(d, len, gap);
+      return axis.unitInterval ? ticks.filter(function (v) { return v >= 0 && v <= 1; }) : ticks;
+    }
     if (d[1] - d[0] < 0.6) return linTicks(d.map(function (v) { return Math.pow(10, v); }), len, gap);
     return logTicks(d, len, gap);
   }
@@ -407,6 +412,7 @@
     var c = b.configs[i], p = src, r = RANK().get(i), tip = p.tip;
     tip.replaceChildren();
     tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(c[4]) : '')));
+    tip.appendChild(h('div', 'r', questionCoverage(b, c)));
     b.roles.forEach(function (role, k) {
       var row = h('div', 'r'); row.appendChild(document.createTextNode(roleName(role) + ': '));
       row.appendChild(h('b', null, modelOf(b, c, k))); tip.appendChild(row);
@@ -419,6 +425,12 @@
   }
 
   /* ---------- selection panel ---------- */
+  function questionCoverage(b, c) {
+    // Bundled benchmark rows summarize the entire question set.
+    var measured = c[5] == null ? b.questions : c[5];
+    return 'Evaluated on ' + measured.toLocaleString('en-US') + ' of ' +
+      b.questions.toLocaleString('en-US') + ' questions.';
+  }
   function dominator(b, i) {
     var keys = frontierKeys(), ord = ORD();
     for (var k = 0; k < ord.length; k++) if (ord[k] !== i && dominates(b.configs[ord[k]], b.configs[i], keys)) return ord[k];
@@ -452,8 +464,7 @@
     });
     box.appendChild(stats);
     if (b.results_kind === 'estimate') {
-      box.appendChild(h('p', 'note', 'Evaluated on ' + c[5].toLocaleString('en-US') + ' of ' +
-        b.questions.toLocaleString('en-US') + ' questions.'));
+      box.appendChild(h('p', 'note', questionCoverage(b, c)));
     }
     if (!r) {
       var dom = dominator(b, sel);
@@ -542,7 +553,8 @@
       var percent = (100 * b.evaluated_cells / b.total_cells).toLocaleString('en-US', {maximumFractionDigits: 2});
       coverageNote.textContent = 'Observed frontier · ' + percent + '% coverage. Each point averages the questions evaluated for that assignment. Assignments can cover different questions.';
     }
-    $('#bmeta').textContent = b.configs.length.toLocaleString('en-US') + ' assignments · ' + b.questions.toLocaleString('en-US') + ' questions · ' + b.models.length + ' models';
+    $('#bmeta').textContent = b.questions.toLocaleString('en-US') + ' questions in this dataset · ' +
+      b.configs.length.toLocaleString('en-US') + ' assignments · ' + b.models.length + ' models';
     if (b.submission_id) {
       var latency = b.latency_metric === 'cumulative_llm_server_seconds' ? 'cumulative LLM server latency' : 'cache-adjusted agent runtime';
       $('#bmeta').textContent += ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +

@@ -253,9 +253,9 @@ def test_small_metrics_and_narrow_three_objective_plots():
 
     docs = Path(__file__).resolve().parents[1] / "docs"
     data = {"benchmarks": [{
-        "id": "precision", "name": "Precision", "group": "Submitted runs", "questions": 1,
+        "id": "precision", "name": "Precision", "group": "Submitted runs", "questions": 100,
         "metric": "Quality", "latency": True, "roles": ["solver"], "models": ["zero", "small", "tied"],
-        "configs": [["a", [0], 0, 0, 0], ["b", [1], .0002, .0001, .01], ["c", [2], .0002, .0001, .01]],
+        "configs": [["a", [0], 0, 0, 0, 4], ["b", [1], .0002, .0001, .01, 8], ["c", [2], .0002, .0001, .01, 8]],
         "frontier": [0, 1, 2],
     }]}
     with sync_playwright() as pw:
@@ -273,6 +273,20 @@ def test_small_metrics_and_narrow_three_objective_plots():
             }""")
             page.add_script_tag(path=docs / "javascripts/frontiers.js")
             page.locator("#fl .fi").first.wait_for()
+            assert "100 questions in this dataset" in page.locator("#bmeta").inner_text()
+            zero = page.locator("#plot .fp").first
+            assert zero.evaluate("""p => {
+                const rect = p.ownerSVGElement.querySelector('clipPath rect');
+                return p.cy.baseVal.value + p.r.baseVal.value <
+                       rect.y.baseVal.value + rect.height.baseVal.value;
+            }""")
+            zero.scroll_into_view_if_needed()
+            x, y = zero.evaluate("""p => {
+                const point = new DOMPoint(p.cx.baseVal.value, p.cy.baseVal.value).matrixTransform(p.getScreenCTM());
+                return [point.x, point.y];
+            }""")
+            page.mouse.move(x + 1, y + 3)
+            assert "Evaluated on 4 of 100 questions." in page.locator("#plot .tip").inner_text()
             selected = page.locator(".fi[aria-current=true]").get_attribute("data-i")
             page.keyboard.press("ArrowLeft")
             assert page.evaluate("document.activeElement.tagName === 'INPUT' && document.activeElement.selectionStart === 1")

@@ -23,6 +23,7 @@ def test_run_links_and_nearby_point_selection():
             page = browser.new_page(viewport={"width": 1250, "height": 950})
             page.route(origin + "/page", lambda r: r.fulfill(content_type="text/html",
                        body='<meta charset="utf-8"><div id="fr-app" data-src="/data"></div><script src="/app.js"></script>'))
+            page.add_init_script(path=root / "javascripts/vendor/delaunator/delaunator.js")
             page.route(origin + "/app.js", lambda r: r.fulfill(content_type="application/javascript",
                        path=root / "javascripts/frontiers.js"))
             page.route(origin + "/data", lambda r: r.fulfill(content_type="application/json", body=json.dumps(data)))
@@ -175,6 +176,7 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             page = browser.new_page(viewport={"width": 1450, "height": 1000})
             page.route(origin + "/page", lambda r: r.fulfill(content_type="text/html",
                        body='<meta charset="utf-8"><link rel="stylesheet" href="/style.css"><main style="position:relative; padding-top:400px"><div id="fr-app" data-src="/data"></div></main><script src="/app.js"></script>'))
+            page.add_init_script(path=docs / "javascripts/vendor/delaunator/delaunator.js")
             page.route(origin + "/style.css", lambda r: r.fulfill(content_type="text/css", path=docs / "stylesheets/frontiers.css"))
             page.route(origin + "/app.js", lambda r: r.fulfill(content_type="application/javascript", path=docs / "javascripts/frontiers.js"))
             page.route(origin + "/data", lambda r: r.fulfill(content_type="application/json", path=docs / "assets/frontiers/data.json"))
@@ -230,6 +232,44 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             assert_label_visible()
 
             page.locator("button[data-mode='3d']").click()
+            orbit = page.locator(".orbit-chart")
+            assert orbit.is_visible() and page.locator(".projections svg.chart").count() == 3
+            for height in (720, 900):
+                page.set_viewport_size({"width": 1450, "height": height})
+                page.wait_for_function("""() => {
+                    const plots = document.querySelector('.panels.p3').getBoundingClientRect();
+                    return plots.top >= 0 && plots.bottom <= innerHeight &&
+                        [...document.querySelectorAll('.projections .pw')].every(panel =>
+                            Math.abs(panel.clientHeight - panel.querySelector('svg.chart').getBoundingClientRect().height) <= 1);
+                }""")
+            assert orbit.evaluate("""svg => {
+                const verts = new Set([...svg.querySelectorAll('.orbit-point')].map(p => p.getAttribute('cx') + ',' + p.getAttribute('cy')));
+                const faces = [...svg.querySelectorAll('.orbit-faces polygon')];
+                return faces.length > 0 && faces.every(f => {
+                    const pts = f.getAttribute('points').split(' ');
+                    return pts.length === 3 && pts.every(v => verts.has(v));
+                });
+            }""")
+            mark = orbit.locator(".orbit-point").first
+            initial_x = mark.get_attribute("cx")
+            orbit.focus()
+            page.keyboard.press("ArrowLeft")
+            assert mark.get_attribute("cx") != initial_x
+            def hover_center(marker):
+                box = marker.bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+            hover_center(mark)
+            orbit_tip = page.locator(".orbit .tip")
+            assert orbit_tip.is_visible()
+            details = orbit_tip.inner_text()
+            assert "Evaluated on" in details and orbit_tip.locator("b").count() > 0
+            projection = page.locator(".projections svg.chart").first
+            hover_center(projection.locator(".hov-ring"))
+            assert not orbit_tip.is_visible()
+            assert page.locator(".projections .tip").first.inner_text() == details
+            page.keyboard.press("Home")
+            assert mark.get_attribute("cx") == initial_x
             page.locator("button[data-sort='quality']").click()
             rows = page.locator("#fl .fi")
             rows.nth(1).click()
@@ -265,12 +305,13 @@ def test_small_metrics_and_narrow_three_objective_plots():
             page.route("http://explorer.test/page", lambda route: route.fulfill(content_type="text/html",
                        body='<meta charset="utf-8"><main style="padding:0 16px"><div id="fr-app" data-src="/data"></div></main>'))
             page.route("http://explorer.test/data", lambda route: route.fulfill(json=data))
-            page.goto("http://explorer.test/page")
+            page.goto("http://explorer.test/page#precision")
             page.add_style_tag(path=docs / "stylesheets/frontiers.css")
             page.evaluate("""() => {
                 const input = document.createElement('input');
                 input.value = 'abc'; document.body.prepend(input); input.focus(); input.setSelectionRange(2,2);
             }""")
+            page.add_script_tag(path=docs / "javascripts/vendor/delaunator/delaunator.js")
             page.add_script_tag(path=docs / "javascripts/frontiers.js")
             page.locator("#fl .fi").first.wait_for()
             assert "100 questions in this dataset" in page.locator("#bmeta").inner_text()
@@ -331,6 +372,7 @@ def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
                 ? new Promise(resolve => { window.deliver = data => resolve(Response.json(data)); })
                 : nativeFetch(url, options);
             }""")
+            page.add_script_tag(path=docs / "javascripts/vendor/delaunator/delaunator.js")
             page.add_script_tag(path=docs / "javascripts/frontiers.js")
             cards = page.locator("#rail .card")
             cards.first.wait_for(timeout=4000)

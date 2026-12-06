@@ -205,7 +205,7 @@
         var detail = b.results_kind === 'estimate' ? 'Observed frontier' : b.configs.length.toLocaleString('en-US') + ' assignments';
         if (b.submission_id) detail += ' · Submission ' + b.submission_id.slice(0, 8);
         btn.appendChild(h('span', 'meta', detail));
-        btn.addEventListener('click', function () { chooseBenchmark(i, '2d'); });
+        btn.addEventListener('click', function () { chooseBenchmark(i, b.latency ? '3d' : '2d'); });
         cards.appendChild(btn);
       });
       sec.appendChild(cards); rail.appendChild(sec);
@@ -216,17 +216,210 @@
   }
 
   /* ---------- chart panels ---------- */
+  var orbitAngles = [-53*Math.PI/180, 24*Math.PI/180], markOrbit = null;
+  // Figure 6 triangulates on the plane perpendicular to the equally weighted
+  // improvement direction after normalizing the three measured axis ranges.
+  function frontierMesh(points, frontier) {
+    var indices = Array.from(frontier);
+    if (indices.length < 3) return {faces: [], edges: []};
+    var minima = [Infinity, Infinity, Infinity], maxima = [-Infinity, -Infinity, -Infinity];
+    points.forEach(function (point) {
+      point.forEach(function (v, k) {
+        minima[k] = Math.min(minima[k], v);
+        maxima[k] = Math.max(maxima[k], v);
+      });
+    });
+    var plane = indices.map(function (index) {
+      var v = points[index].map(function (value, k) {
+        var span = maxima[k] - minima[k];
+        return span ? (value - minima[k]) / span : 0;
+      });
+      return [(v[1] - v[0]) / Math.sqrt(2), (-v[0] - v[1] - 2 * v[2]) / Math.sqrt(6)];
+    });
+    var mesh = Delaunator.from(plane), faces = [], edges = [];
+    for (var e = 0; e < mesh.triangles.length; e += 3) {
+      faces.push([indices[mesh.triangles[e]], indices[mesh.triangles[e+1]], indices[mesh.triangles[e+2]]]);
+    }
+    mesh.halfedges.forEach(function (twin, edge) {
+      if (twin >= 0 && twin < edge) return;
+      var next = edge % 3 === 2 ? edge - 2 : edge + 1;
+      edges.push([indices[mesh.triangles[edge]], indices[mesh.triangles[next]], twin < 0]);
+    });
+    return {faces: faces, edges: edges};
+  }
+  function orbitPlot(host) {
+    var b = B(), keys = ['cost', 'latency', 'quality'];
+    var scales = keys.map(function (key) { return axisScale(b, key, 0, 1); });
+    var points = b.configs.map(function (c) {
+      return keys.map(function (key, i) { return scales[i].fraction(val(c, key)); });
+    });
+    var frontier = new Set(ORD());
+    var mesh = frontierMesh(points, frontier);
+    var svg = sv('svg', {class:'orbit-chart', viewBox:'0 0 600 470', tabindex:0, role:'group',
+      'aria-label':'Three-objective frontier. Drag or use the arrow keys to rotate. Home restores the view.'});
+    var reset = h('button', 'orbit-reset', 'Reset view');
+    reset.type = 'button';
+    var head = h('div', 'orbit-head');
+    head.append(h('strong', '', 'Three-objective frontier'), reset);
+    var note = h('p', 'orbit-note', 'Drag to rotate · Select a point to inspect its assignment.');
+    var tip = h('div', 'tip');
+    tip.hidden = true;
+    host.append(head, svg, note, tip);
+    if (mesh.faces.length) host.appendChild(h('p', 'orbit-caption',
+      'The gray mesh connects measured frontier points. Its interior is a visual guide.'));
+    var projected = [], hover = -1, held = null;
+    var angle = orbitAngles;
+    var markerLayer;
+    function paint() {
+      var ca=Math.cos(angle[0]), sa=Math.sin(angle[0]), ce=Math.cos(angle[1]), se=Math.sin(angle[1]);
+      function project(v) {
+        var x=(v[0]-.5)*282, y=(v[1]-.5)*232, z=(v[2]-.5)*212;
+        var near=x*ca+y*sa;
+        return [300-x*sa+y*ca, 229+near*se-z*ce, near*ce+z*se];
+      }
+      function polygon(vs) { return vs.map(function(v){ return project(v).slice(0,2).join(','); }).join(' '); }
+      function at(dim,t,base) { var v=base.slice(); v[dim]=t; return v; }
+      svg.replaceChildren();
+      function line(a,b,cls) {
+        svg.appendChild(sv('polyline',{points:polygon([a,b]),class:cls}));
+      }
+      function label(v,txt,dx,dy,anchor,cls) {
+        var p=project(v), el=sv('text',{x:p[0]+dx,y:p[1]+dy,'text-anchor':anchor,class:cls});
+        el.textContent=txt; svg.appendChild(el);
+      }
+      // Use the far walls for the grid and the near edges for the horizontal axes.
+      var fx=ca>0?0:1, fy=sa>0?0:1;
+      var bases=[[0,1-fy,0],[1-fx,0,0],[sa<0?0:1,ca>0?0:1,0]];
+      var names=['Cost / 1k queries','Latency (s)',b.metric || 'Mean score'];
+      scales.forEach(function(scale,k) {
+        var ticks=ticksFor(scale,190,60), gap=tickGap(ticks);
+        ticks.forEach(function(t) {
+          var n=scale.fraction(t);
+          if(k===0) line([n,0,0],[n,1,0],'orbit-grid');
+          if(k===1) line([0,n,0],[1,n,0],'orbit-grid');
+          if(k===2) { line([fx,1-fy,n],[fx,fy,n],'orbit-grid'); line([fx,fy,n],[1-fx,fy,n],'orbit-grid'); }
+          label(at(k,n,bases[k]),fmtAxis(keys[k],t,gap), k===2?-9:0,k===2?4:18,k===2?'end':'middle','orbit-tick');
+        });
+        line(at(k,0,bases[k]),at(k,1,bases[k]),'orbit-axis');
+        var offset = k === 2 ? 0 : (project(at(k,.5,bases[k]))[0] < 300 ? -14 : 14);
+        label(at(k,k===2?1:.5,bases[k]),names[k]+(scale.log?' (log)':''),offset,k===2?-15:51,'middle','orbit-label');
+      });
+      projected = points.map(project);
+      var dots = '';
+      projected.forEach(function(p,i){if(!frontier.has(i)) dots+='M'+p[0].toFixed(1)+' '+p[1].toFixed(1)+'h0';});
+      svg.appendChild(sv('path', {d: dots, class: 'orbit-dots'}));
+      function vertices(indices) {
+        return indices.map(function (i) { return projected[i].slice(0, 2).join(','); }).join(' ');
+      }
+      function depth(face) {
+        return projected[face[0]][2] + projected[face[1]][2] + projected[face[2]][2];
+      }
+      var facesLayer = sv('g', {class: 'orbit-faces'});
+      mesh.faces.slice().sort(function (a, b) { return depth(a) - depth(b); }).forEach(function (face) {
+        facesLayer.appendChild(sv('polygon', {points: vertices(face)}));
+      });
+      mesh.edges.forEach(function (edge) {
+        facesLayer.appendChild(sv('polyline', {points: vertices(edge.slice(0, 2)), class: edge[2] ? 'rim' : 'seam'}));
+      });
+      svg.appendChild(facesLayer);
+      var dotLayer = sv('g', {});
+      svg.appendChild(dotLayer);
+      Array.from(frontier).sort(function(a,b){return projected[a][2]-projected[b][2];}).forEach(function(i){
+        var p=projected[i];
+        dotLayer.appendChild(sv('circle',{cx:p[0],cy:p[1],r:4.4,class:'orbit-point'}));
+      });
+      markerLayer=sv('g',{}); svg.appendChild(markerLayer); markers();
+    }
+    function markers() {
+      markerLayer.replaceChildren();
+      [sel,hover].forEach(function(i){
+        if(i<0) return;
+        var p=projected[i];
+        markerLayer.appendChild(sv('circle',{cx:p[0],cy:p[1],r:7.4,class:'orbit-ring'}));
+      });
+    }
+    function nearest(ev) {
+      var matrix=svg.getScreenCTM();
+      var q=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(matrix.inverse());
+      var limit=9/Math.hypot(matrix.a,matrix.b), best=-1;
+      projected.forEach(function(p,i){
+        var d=Math.hypot(p[0]-q.x,p[1]-q.y);
+        if(d<limit || (d===limit && best>=0 && projected[best][2]<p[2])) {limit=d;best=i;}
+      });
+      return best;
+    }
+    function tilt(rad) { return Math.max(.09,Math.min(1.46,rad)); }
+    function home() { angle[0]=-53*Math.PI/180; angle[1]=24*Math.PI/180; setHover(-1,null); paint(); }
+    reset.onclick=home;
+    svg.onkeydown=function(ev) {
+      if(ev.key==='Home') { ev.preventDefault(); home(); return; }
+      else if(ev.key==='ArrowLeft' || ev.key==='ArrowRight') angle[0]+=(ev.key==='ArrowLeft'?-1:1)*.12;
+      else if(ev.key==='ArrowUp' || ev.key==='ArrowDown') angle[1]=tilt(angle[1]+(ev.key==='ArrowUp'?.1:-.1));
+      else return;
+      ev.preventDefault();setHover(-1,null);paint();
+    };
+    svg.onpointerdown=function(ev) {
+      if(held || ev.button!==0) return;
+      held={id:ev.pointerId,x:ev.clientX,y:ev.clientY,a:angle[0],e:angle[1],drag:false};
+      svg.setPointerCapture(ev.pointerId);
+    };
+    svg.onpointermove=function(ev){
+      if(!held) {
+        var i=nearest(ev);
+        setHover(i,null);
+        if(i>=0) {
+          var point=new DOMPoint(projected[i][0],projected[i][1]).matrixTransform(svg.getScreenCTM());
+          var bounds=host.getBoundingClientRect();
+          showPointTip(i,tip,point.x-bounds.left-host.clientLeft,point.y-bounds.top-host.clientTop,host.clientWidth,host.clientHeight);
+        }
+        return;
+      }
+      if(held.id!==ev.pointerId) return;
+      var dx=ev.clientX-held.x,dy=ev.clientY-held.y;
+      if(Math.hypot(dx,dy)>4) held.drag=true;
+      if(held.drag) {angle[0]=held.a-dx*.009;angle[1]=tilt(held.e+dy*.007);setHover(-1,null);paint();}
+    };
+    svg.onpointerup=function(ev) {
+      if(!held || held.id!==ev.pointerId) return;
+      var i=held.drag?-1:nearest(ev); held=null;
+      if(i>=0) selectConfig(i,true);
+    };
+    svg.onpointercancel=svg.onlostpointercapture=function(){held=null;};
+    svg.onpointerleave=function(){if(!held) setHover(-1,null);};
+    paint();
+    return function(i){tip.hidden=true;hover=i;markers();};
+  }
+
+
   function renderPanels() {
     var b = B(), host = $('#plot'), specs = SPECS[mode];
-    host.replaceChildren(); panels = [];
+    host.replaceChildren(); panels = []; markOrbit = null;
     var grid = h('div', 'panels ' + (mode === '3d' ? 'p3' : 'p2'));
     host.appendChild(grid);
-    var wrappers = specs.map(function (sp, k) { var w = h('div', 'pw' + (mode === '3d' && k === 0 ? ' wide' : '')); grid.appendChild(w); return w; });
+    var projections = grid;
+    if (mode === '3d') {
+      var orbit = h('section','orbit');
+      projections = h('div','projections');
+      grid.append(orbit, projections);
+      markOrbit = orbitPlot(orbit);
+    }
+    var wrappers = specs.map(function () { var w = h('div','pw'); projections.appendChild(w); return w; });
     wrappers.forEach(function (wr, k) {
       drawPanel(wr, specs[k], k);
       attachBoxZoom(wr, specs[k], k);
     });
     lastW = Math.floor(host.clientWidth);
+    lastPlotHeight = host.clientHeight;
+  }
+
+  var lastPlotHeight = 0;
+  var siteHeader = document.querySelector('.md-header');
+  function headerHeight() { return siteHeader ? siteHeader.offsetHeight : 0; }
+  function fitOrbitOnScreen() {
+    var plots = $('.panels.p3');
+    if (!getComputedStyle(plots).getPropertyValue('--fit-orbit').trim()) return;
+    var bounds = plots.getBoundingClientRect(), top = headerHeight() + 8;
+    if (bounds.top < top || bounds.bottom > window.innerHeight) window.scrollBy(0, bounds.top - top);
   }
 
   function attachBoxZoom(wr, spec, k) {
@@ -306,9 +499,10 @@
     var b = B(), fset = new Set(ORD()), n = b.configs.length, big = spec.size === 'big';
     var w = Math.max(1, Math.floor(wr.clientWidth)), hgt;
     if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
-    else if (big) hgt = Math.round(Math.min(380, Math.max(300, w * 0.44)));
-    else hgt = Math.round(Math.min(300, Math.max(250, w * 0.68)));
-    var m = { l: big ? 58 : 52, r: 16, t: 38, b: big ? 50 : 46 };
+    else if (getComputedStyle(wr).getPropertyValue('--fit-orbit').trim()) hgt = Math.max(1, wr.clientHeight);
+    else hgt = Math.round(Math.min(220, Math.max(170, w * 0.48)));
+    var m = { l: big ? 58 : 52, r: 16, t: mode === '3d' ? 16 : 38, b: big ? 50 : 46 };
+    if (mode === '3d') m.l = 64;
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
       width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: '-1',
@@ -331,7 +525,12 @@
     svg.appendChild(sv('line', { x1: m.l, x2: w - m.r, y1: hgt - m.b, y2: hgt - m.b, class: 'axis' }));
     t = sv('text', { x: m.l + mp.iw / 2, y: hgt - 8, 'text-anchor': 'middle', class: 'atitle' }); t.textContent = axisTitle(b, spec.x, w, mp.x.log); svg.appendChild(t);
     t = sv('text', { x: 14, y: m.t + mp.ih / 2, 'text-anchor': 'middle', class: 'atitle', transform: 'rotate(-90 14 ' + (m.t + mp.ih / 2) + ')' });
-    t.textContent = axisTitle(b, spec.y, mp.ih + 200, mp.y.log); svg.appendChild(t);
+    t.textContent = axisTitle(b, spec.y, mp.ih + 200, mp.y.log);
+    if (mode === '3d' && spec.y === 'latency' && hgt < 205) {
+      var runtime = b.latency_metric === 'agent_runtime_with_cache_adjustment_seconds';
+      t.textContent = (runtime ? 'Runtime' : 'Latency') + (mp.y.log ? ' (s, log)' : ' (s)');
+    }
+    svg.appendChild(t);
 
     var P = b.configs.map(function (c) { return { x: mp.X(c), y: mp.Y(c) }; }), d = '', i;
     var clipId = 'fr-plot-clip-' + k;
@@ -402,14 +601,19 @@
   }
 
   function setHover(i, src) {
-    var b = B();
+    if (markOrbit) markOrbit(i);
     panels.forEach(function (p) {
       p.hovG.replaceChildren();
       if (i >= 0) p.hovG.appendChild(sv('circle', { class: 'hov-ring', cx: p.P[i].x, cy: p.P[i].y, r: 8 }));
       if (i < 0 || p !== src) p.tip.hidden = true;
     });
     if (i < 0 || !src) return;
-    var c = b.configs[i], p = src, r = RANK().get(i), tip = p.tip;
+    var q = src.P[i];
+    showPointTip(i, src.tip, q.x, q.y, src.w, src.h);
+  }
+
+  function showPointTip(i, tip, pointX, pointY, width, height) {
+    var b = B(), c = b.configs[i], r = RANK().get(i);
     tip.replaceChildren();
     tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(c[4]) : '')));
     tip.appendChild(h('div', 'r', questionCoverage(b, c)));
@@ -418,9 +622,9 @@
       row.appendChild(h('b', null, modelOf(b, c, k))); tip.appendChild(row);
     });
     tip.hidden = false;
-    var tw = tip.offsetWidth, th = tip.offsetHeight, q = p.P[i];
-    var x = q.x + 14; if (x + tw > p.w - 4) x = q.x - tw - 14; if (x < 4) x = 4;
-    var y = Math.min(Math.max(q.y - th / 2, 4), p.h - th - 4);
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = pointX + 14; if (x + tw > width - 4) x = pointX - tw - 14; if (x < 4) x = 4;
+    var y = Math.max(4, Math.min(pointY - th / 2, height - th - 4));
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
 
@@ -562,12 +766,14 @@
     }
     markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();
+    if (mode === '3d' && (!fromHash || location.hash.endsWith('-3d'))) fitOrbitOnScreen();
   }
   function setMode(m) {
     if (m === mode || (m === '3d' && !B().latency)) return;
     views = [];
     mode = m; if (mode !== '3d' && order === 'latency') order = 'cost';
     updateViewbar(); renderPanels(); drawSel(); drawFrontierList(); syncHash();
+    if (mode === '3d') fitOrbitOnScreen();
   }
   function setOrder(o) {
     if (o === order) return;
@@ -591,7 +797,7 @@
       return;
     }
     if (initial === true || $('.stage').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
-      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', true);
+      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : (D.benchmarks[0].latency ? '3d' : '2d'), true);
     }
   }
 
@@ -608,16 +814,21 @@
     D = data; drawRail();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
+    root.style.setProperty('--explorer-header', headerHeight() + 'px');
     selectFromHash(true);
     var raf = 0;
     ro = new ResizeObserver(function () {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(function () {
-        var w = Math.floor($('#plot').clientWidth);
-        if (D && w > 0 && Math.abs(w - lastW) > 1) renderPanels();
+        if (dead) return;
+        root.style.setProperty('--explorer-header', headerHeight() + 'px');
+        var plot = $('#plot'), w = Math.floor(plot.clientWidth);
+        if (D && w > 0 && (Math.abs(w - lastW) > 1 ||
+            (mode === '3d' && Math.abs(plot.clientHeight - lastPlotHeight) > 1))) renderPanels();
       });
     });
     ro.observe($('#plot'));
+    if (siteHeader) ro.observe(siteHeader);
     onHash = selectFromHash;
     window.addEventListener('hashchange', onHash);
     if (feed) {

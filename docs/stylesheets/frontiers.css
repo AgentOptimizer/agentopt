@@ -52,8 +52,45 @@
 #fr-app .legend svg { display: block; }
 #fr-app .plot { min-width: 0; }
 #fr-app .panels { display: grid; gap: 14px 12px; grid-template-columns: minmax(0, 1fr); }
-#fr-app .panels.p3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
-#fr-app .panels.p3 .pw.wide { grid-column: 1 / -1; }
+#fr-app .stage:has(.orbit) { grid-template-columns: minmax(0, 1fr); }
+#fr-app .stage:has(.orbit) .side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#fr-app .panels.p3 { grid-template-columns: minmax(0, 1.85fr) minmax(255px, 1fr); gap: 18px; align-items: stretch; }
+#fr-app .orbit { position: relative; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; }
+#fr-app .orbit-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+#fr-app .orbit-reset { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+#fr-app .orbit-chart { display: block; width: 100%; min-height: 0; flex: 1 1 auto; aspect-ratio: 600/470; touch-action: none; cursor: grab; user-select: none; }
+#fr-app .orbit-chart:active { cursor: grabbing; }
+#fr-app .orbit-grid { fill: none; stroke: var(--line); stroke-width: .8; }
+#fr-app .orbit-axis { fill: none; stroke: var(--text-2); }
+#fr-app .orbit-tick { font-size: 11px; fill: var(--text-2); }
+#fr-app .orbit-label { font-size: 13px; font-weight: 600; fill: var(--text); }
+#fr-app .orbit-faces polygon { fill: var(--text-2); fill-opacity: .12; }
+#fr-app .orbit-faces polyline { fill: none; stroke: var(--text-2); }
+#fr-app .orbit-faces .rim { stroke-width: .85; stroke-opacity: .48; }
+#fr-app .orbit-faces .seam { stroke-width: .75; stroke-opacity: .36; }
+#fr-app .orbit-dots { stroke: var(--dim); stroke-width: 3.6; stroke-linecap: round; opacity: .55; fill: none; }
+#fr-app .orbit-point { fill: var(--accent); stroke: var(--surface); stroke-width: 1; }
+#fr-app .orbit-ring { fill: none; stroke: var(--text); stroke-width: 2; }
+#fr-app .orbit-note, #fr-app .orbit-caption { margin: 2px 0; font-size: 12px; color: var(--text-2); }
+#fr-app .orbit-caption::before { content: ''; display: inline-block; width: 12px; height: 9px; background: color-mix(in srgb, var(--text-2) 12%, transparent); border: 1px solid var(--dim); margin-right: 6px; }
+#fr-app .projections { display: grid; gap: 6px; min-width: 0; }
+#fr-app .projections .pw + .pw { border-top: 1px solid var(--line); }
+@container (min-width: 651px) {
+  #fr-app .projections { margin-left: -5px; }
+}
+@container (min-width: 760px) {
+  #fr-app .panels.p3 {
+    --fit-orbit: 1;
+    height: clamp(420px, calc(100dvh - var(--explorer-header, 114px) - 24px), 740px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #fr-app .orbit, #fr-app .projections .pw { min-height: 0; }
+  #fr-app .orbit-chart { flex: 1 1 0; height: 0; }
+  #fr-app .projections { grid-template-rows: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 650px) {
+  #fr-app .panels.p3, #fr-app .stage:has(.orbit) .side { grid-template-columns: minmax(0, 1fr); }
+}
 #fr-app .pw { position: relative; min-width: 0; overflow: hidden; }
 #fr-app .chart { display: block; touch-action: manipulation; user-select: none; }
 #fr-app .chart .zoom-box { fill: var(--accent); fill-opacity: .12; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }

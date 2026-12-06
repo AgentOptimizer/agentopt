@@ -6,7 +6,7 @@ hide:
 
 # Pareto Explorer
 
-Compare the measured **quality–cost Pareto frontiers** of **HotpotQA, MathQA, and six SCOPE datasets**. Each point is a complete model assignment; highlighted points lie on the Pareto frontier. Select a benchmark, then click a point to inspect the models behind it. HotpotQA and MathQA also offer **quality–cost–latency** frontiers.
+Compare the measured **quality–cost Pareto frontiers** of **HotpotQA, MathQA, and six SCOPE datasets**. Each point is a complete model assignment; highlighted points lie on the Pareto frontier. Select a benchmark, then click a point to inspect the models behind it. HotpotQA and MathQA also offer **quality–cost–latency** frontiers, as a rotatable 3D plot (drag to rotate) or as three linked 2D views.
 
 These are **complete benchmark measurements**, not estimates from a running AgentOpt search or an evaluation of its recommendation algorithm. To explore recommendations for your own workflow, [run your benchmark with the live Pareto view](../getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
 

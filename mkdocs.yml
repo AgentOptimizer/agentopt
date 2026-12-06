@@ -85,6 +85,7 @@ extra_css:
 
 extra_javascript:
   - javascripts/hero.js
+  - javascripts/vendor/delaunator/delaunator.js
   - javascripts/frontiers.js
 
 markdown_extensions:

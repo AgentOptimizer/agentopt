@@ -64,12 +64,15 @@
 #fr-app .orbit-axis { fill: none; stroke: var(--text-2); }
 #fr-app .orbit-tick { font-size: 11px; fill: var(--text-2); }
 #fr-app .orbit-label { font-size: 13px; font-weight: 600; fill: var(--text); }
-#fr-app .orbit-faces { fill: var(--accent); fill-opacity: .15; stroke: var(--accent); stroke-width: .55; stroke-opacity: .32; }
+#fr-app .orbit-faces polygon { fill: var(--text-2); fill-opacity: .12; }
+#fr-app .orbit-faces polyline { fill: none; stroke: var(--text-2); }
+#fr-app .orbit-faces .rim { stroke-width: .85; stroke-opacity: .48; }
+#fr-app .orbit-faces .seam { stroke-width: .35; stroke-opacity: .12; }
 #fr-app .orbit-dots { stroke: var(--dim); stroke-width: 3.6; stroke-linecap: round; opacity: .55; fill: none; }
 #fr-app .orbit-point { fill: var(--accent); stroke: var(--surface); stroke-width: 1; }
 #fr-app .orbit-ring { fill: none; stroke: var(--text); stroke-width: 2; }
 #fr-app .orbit-note, #fr-app .orbit-caption { margin: 2px 0; font-size: 12px; color: var(--text-2); }
-#fr-app .orbit-caption::before { content: ''; display: inline-block; width: 12px; height: 9px; background: var(--accent-soft); border: 1px solid var(--accent); margin-right: 6px; }
+#fr-app .orbit-caption::before { content: ''; display: inline-block; width: 12px; height: 9px; background: color-mix(in srgb, var(--text-2) 12%, transparent); border: 1px solid var(--dim); margin-right: 6px; }
 #fr-app .projections { display: grid; gap: 6px; min-width: 0; }
 #fr-app .projections .pw + .pw { border-top: 1px solid var(--line); }
 @container (max-width: 650px) {

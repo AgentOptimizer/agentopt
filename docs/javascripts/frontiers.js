@@ -217,36 +217,44 @@
 
   /* ---------- chart panels ---------- */
   var orbitAngles = [-53*Math.PI/180, 24*Math.PI/180], markOrbit = null;
-  // The research figures use log cost and latency with quality on the vertical axis.
-  // Each terrace is a measured quality attainable within both resource ceilings.
+  // Figure 6 triangulates on the plane perpendicular to the equally weighted
+  // improvement direction after normalizing the three measured axis ranges.
+  function frontierMesh(points, frontier) {
+    var indices = Array.from(frontier);
+    if (indices.length < 3) return {faces: [], edges: []};
+    var minima = [Infinity, Infinity, Infinity], maxima = [-Infinity, -Infinity, -Infinity];
+    points.forEach(function (point) {
+      point.forEach(function (v, k) {
+        minima[k] = Math.min(minima[k], v);
+        maxima[k] = Math.max(maxima[k], v);
+      });
+    });
+    var plane = indices.map(function (index) {
+      var v = points[index].map(function (value, k) {
+        var span = maxima[k] - minima[k];
+        return span ? (value - minima[k]) / span : 0;
+      });
+      return [(v[1] - v[0]) / Math.sqrt(2), (-v[0] - v[1] - 2 * v[2]) / Math.sqrt(6)];
+    });
+    var mesh = Delaunator.from(plane), faces = [], edges = [];
+    for (var e = 0; e < mesh.triangles.length; e += 3) {
+      faces.push([indices[mesh.triangles[e]], indices[mesh.triangles[e+1]], indices[mesh.triangles[e+2]]]);
+    }
+    mesh.halfedges.forEach(function (twin, edge) {
+      if (twin >= 0 && twin < edge) return;
+      var next = edge % 3 === 2 ? edge - 2 : edge + 1;
+      edges.push([indices[mesh.triangles[edge]], indices[mesh.triangles[next]], twin < 0]);
+    });
+    return {faces: faces, edges: edges};
+  }
   function orbitPlot(host) {
     var b = B(), keys = ['cost', 'latency', 'quality'];
     var scales = keys.map(function (key) { return axisScale(b, key, 0, 1); });
     var points = b.configs.map(function (c) {
       return keys.map(function (key, i) { return scales[i].fraction(val(c, key)); });
     });
-    var frontier = new Set(ORD()), limits = Array.from(frontier, function (i) { return points[i]; });
-    function breaks(axis) {
-      var edges = Array.from(new Set(limits.map(function (p) { return p[axis]; }))).sort(function (a, b) { return a - b; });
-      // Bound the surface resolution on very large submissions. At each lower
-      // corner only configurations already within both limits are eligible.
-      if (edges.length > 48) edges = edges.filter(function (_, i) { return i % Math.ceil(edges.length / 48) === 0; });
-      return edges.concat(1);
-    }
-    var xs = breaks(0), ys = breaks(1), faces = [];
-    for (var i = 0; i < xs.length - 1; i++) {
-      var eligible = limits.filter(function (p) { return p[0] <= xs[i]; }).sort(function (a,b) { return a[1]-b[1]; });
-      var start = 0, height = -Infinity, pos = 0;
-      for (var j = 0; j < ys.length; j++) {
-        var next = height;
-        while (pos < eligible.length && eligible[pos][1] <= ys[j]) next = Math.max(next, eligible[pos++][2]);
-        if (next !== height || j === ys.length - 1) {
-          if (Number.isFinite(height)) faces.push([[xs[i],ys[start],height], [xs[i+1],ys[start],height],
-            [xs[i+1],ys[j],height], [xs[i],ys[j],height]]);
-          start = j; height = next;
-        }
-      }
-    }
+    var frontier = new Set(ORD());
+    var mesh = frontierMesh(points, frontier);
     var svg = sv('svg', {class:'orbit-chart', viewBox:'0 0 600 470', tabindex:0, role:'group',
       'aria-label':'Three-objective frontier. Drag or use the arrow keys to rotate. Home restores the view.'});
     var reset = h('button', 'orbit-reset', 'Reset view');
@@ -255,7 +263,8 @@
     head.append(h('strong', '', 'Three-objective frontier'), reset);
     var note = h('p', 'orbit-note');
     host.append(head, svg, note);
-    host.appendChild(h('p','orbit-caption','Shading shows the best measured quality within each cost and latency limit.'));
+    if (mesh.faces.length) host.appendChild(h('p', 'orbit-caption',
+      'The gray mesh connects measured frontier points. Its interior is a visual guide.'));
     var projected = [], hover = -1, held = null;
     var angle = orbitAngles;
     var markerLayer;
@@ -293,16 +302,26 @@
         var offset = k === 2 ? 0 : (project(at(k,.5,bases[k]))[0] < 300 ? -14 : 14);
         label(at(k,k===2?1:.5,bases[k]),names[k]+(scale.log?' (log)':''),offset,k===2?-15:51,'middle','orbit-label');
       });
-      var facesLayer=sv('g',{class:'orbit-faces'});
-      faces.slice().sort(function(a,b){return project(a[0])[2]-project(b[0])[2];}).forEach(function(face){
-        facesLayer.appendChild(sv('polygon',{points:polygon(face)}));
+      projected = points.map(project);
+      var dots = '';
+      projected.forEach(function(p,i){if(!frontier.has(i)) dots+='M'+p[0].toFixed(1)+' '+p[1].toFixed(1)+'h0';});
+      svg.appendChild(sv('path', {d: dots, class: 'orbit-dots'}));
+      function vertices(indices) {
+        return indices.map(function (i) { return projected[i].slice(0, 2).join(','); }).join(' ');
+      }
+      function depth(face) {
+        return projected[face[0]][2] + projected[face[1]][2] + projected[face[2]][2];
+      }
+      var facesLayer = sv('g', {class: 'orbit-faces'});
+      mesh.faces.slice().sort(function (a, b) { return depth(a) - depth(b); }).forEach(function (face) {
+        facesLayer.appendChild(sv('polygon', {points: vertices(face)}));
+      });
+      mesh.edges.forEach(function (edge) {
+        facesLayer.appendChild(sv('polyline', {points: vertices(edge.slice(0, 2)), class: edge[2] ? 'rim' : 'seam'}));
       });
       svg.appendChild(facesLayer);
-      projected=points.map(project);
-      var dotLayer=sv('g',{}); svg.appendChild(dotLayer);
-      var dots='';
-      projected.forEach(function(p,i){if(!frontier.has(i)) dots+='M'+p[0].toFixed(1)+' '+p[1].toFixed(1)+'h0';});
-      dotLayer.appendChild(sv('path',{d:dots,class:'orbit-dots'}));
+      var dotLayer = sv('g', {});
+      svg.appendChild(dotLayer);
       Array.from(frontier).sort(function(a,b){return projected[a][2]-projected[b][2];}).forEach(function(i){
         var p=projected[i];
         dotLayer.appendChild(sv('circle',{cx:p[0],cy:p[1],r:4.4,class:'orbit-point'}));

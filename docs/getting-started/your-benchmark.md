@@ -127,13 +127,13 @@ Useful variations, appended to the command above:
 
 ## Watch the estimated Pareto frontier
 
-For an accuracy/cost search, install the plotting extra. With
+The standard installation includes Matplotlib for live plots. With
 `--objective-mode multi`, a local interactive terminal opens the window
 automatically when a desktop Matplotlib backend is available. Use
 `--no-live-plot` for terminal output only, or request the window explicitly:
 
 ```bash
-python -m pip install -e ".[plot]" openai
+python -m pip install -e . openai
 python examples/selection/benchmark_runner.py \
   --dataset my_benchmark.jsonl \
   --models gpt-4o-mini gpt-4.1-nano \

@@ -658,7 +658,7 @@ class SelectionResults(BaseModel):
 
         Subplots: Accuracy vs Latency, Accuracy vs Price.
 
-        Requires ``matplotlib`` (install with ``pip install agentopt-py[plot]``).
+        Uses Matplotlib, included in the standard installation.
         If *path* is given the figure is saved to that file, otherwise
         ``plt.show()`` is called.
         """
@@ -667,7 +667,7 @@ class SelectionResults(BaseModel):
         except ImportError:
             raise ImportError(
                 "matplotlib is required for plot_pareto. "
-                "Install it with: pip install agentopt-py[plot]"
+                "Install it with: python -m pip install matplotlib"
             )
 
         # Deduplicate (same logic as __str__).

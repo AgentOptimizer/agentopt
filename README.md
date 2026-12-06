@@ -62,10 +62,10 @@ Requires **Python 3.12+**. Install the published PyPI release with:
 pip install agentopt-py
 ```
 
-The example below targets the code in this checkout. From the repository root, install it with the OpenAI SDK and optional live chart:
+The example below targets the code in this checkout. From the repository root, install it with the OpenAI SDK:
 
 ```bash
-python -m pip install -e ".[plot]" openai
+python -m pip install -e . openai
 ```
 
 See [installation options](docs/getting-started/installation.md) for requirements and development setup.

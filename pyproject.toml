@@ -52,7 +52,7 @@ examples = [
     "openai-agents",
     "python-dotenv",
 ]
-plot = ["matplotlib>=3.5"]
+plot = []  # Compatibility with existing agentopt-py[plot] installations.
 dev = ["pytest>=8.0", "openai"]
 docs = ["mkdocs-material", "mkdocstrings[python]"]
 

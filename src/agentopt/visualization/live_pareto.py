@@ -62,7 +62,7 @@ class LiveParetoPlot:
             from matplotlib.font_manager import fontManager
             from matplotlib.patches import FancyBboxPatch
         except ImportError as exc:
-            raise RuntimeError("Live plotting requires matplotlib: pip install agentopt-py[plot]") from exc
+            raise RuntimeError("Live plotting requires matplotlib: python -m pip install matplotlib") from exc
 
         if total_questions < 1 or (warm_total is not None and warm_total < 1):
             raise ValueError("Question and warm-start counts must be positive")

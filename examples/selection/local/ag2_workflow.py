@@ -2,7 +2,7 @@
 Example: AG2 agent with agentopt.
 
 Prerequisites:
-    1. pip install "ag2[openai]>=1,<2" "agentopt-py[plot]"
+    1. pip install "ag2[openai]>=1,<2" agentopt-py
     2. Set OPENAI_API_KEY environment variable
 """
 

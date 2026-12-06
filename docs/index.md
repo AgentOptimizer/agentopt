@@ -12,21 +12,21 @@ hide:
 
 <p class="ao-eyebrow">
 <span class="ao-eyebrow-rule"></span>
-Client-side agent optimization
+Multi-objective model recommendation
 <span class="ao-eyebrow-rule"></span>
 </p>
 
-# Find the right models for your agents. <span class="ao-accent">Choose your quality–cost trade-off.</span>
+# Find the right models for your agents. <span class="ao-accent">Choose your trade-off.</span>
 
 <p class="ao-sub">
-AgentOpt evaluates model combinations across your full agent pipeline, measures accuracy, cost, and latency, and recommends a configuration or a set of accuracy–cost tradeoffs.
+AgentOpt searches model assignments across your workflow and recommends a set of quality–cost trade-offs. Evaluate on your own benchmark, then choose a configuration that fits your deployment budget.
 </p>
 
 <div class="ao-ctas" markdown>
 
-[Get started](getting-started/quickstart.md){ .md-button .md-button--primary }
-[Watch the demo](demo.md){ .md-button }
-[:fontawesome-brands-github: View on GitHub](https://github.com/AgentOptimizer/agentopt){ .md-button }
+[Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
+[Watch the demo](#watch-the-demo){ .md-button }
+[Get started](getting-started/quickstart.md){ .md-button }
 
 </div>
 
@@ -34,20 +34,20 @@ AgentOpt evaluates model combinations across your full agent pipeline, measures 
 
 <div class="ao-stats">
 <div class="ao-stat">
-<div class="ao-stat-num"><span class="ao-accent">Exponential</span></div>
-<div class="ao-stat-label">combo space</div>
+<div class="ao-stat-num"><span class="ao-accent">Pareto set</span></div>
+<div class="ao-stat-label">quality–cost choices</div>
 </div>
 <div class="ao-stat">
-<div class="ao-stat-num">Smart search</div>
-<div class="ao-stat-label">across model combinations</div>
+<div class="ao-stat-num">Your benchmark</div>
+<div class="ao-stat-label">your workflow and scorer</div>
 </div>
 <div class="ao-stat">
-<div class="ao-stat-num">0</div>
-<div class="ao-stat-label">code changes</div>
+<div class="ao-stat-num">Cost-aware</div>
+<div class="ao-stat-label">evaluation search</div>
 </div>
 <div class="ao-stat">
-<div class="ao-stat-num">any</div>
-<div class="ao-stat-label">agent framework</div>
+<div class="ao-stat-num">Python &amp; CLI</div>
+<div class="ao-stat-label">workflow examples</div>
 </div>
 </div>
 
@@ -55,15 +55,89 @@ AgentOpt evaluates model combinations across your full agent pipeline, measures 
 
 ---
 
-## The Problem
+## AgentOpt in action
 
-Your agent has multiple steps — planning, reasoning, tool use, synthesis. Each step could use a different model. With 5 candidate models across 3 steps, that's **125 combinations**. Testing them manually is impractical. Picking blindly leaves performance (and money) on the table.
+<figure class="ao-overview">
+<div class="ao-chart-grid">
+<section class="ao-chart-panel">
+<h3>HotpotQA search cost</h3>
+<p class="ao-chart-summary"><strong>84.1%</strong> lower evaluation spend</p>
+--8<-- "hotpotqa-evaluation.svg"
+<p class="ao-chart-note">Mean across 20 runs. Error bar shows ±2 standard errors.</p>
+</section>
+<section class="ao-chart-panel">
+<h3>Recommended configurations</h3>
+<p class="ao-chart-summary"><strong>64.33%</strong> recall · <strong>97.66%</strong> precision</p>
+--8<-- "hotpotqa-recommendations.svg"
+<p class="ao-chart-note">Runs recommending a configuration <span class="ao-frequency">0 <i aria-hidden="true"></i> 20</span></p>
+</section>
+</div>
+<figcaption>CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The recommendations panel shows the quality and deployment cost per 1,000 queries for the recommended configurations. Checkpoints were selected retrospectively for this illustration.</figcaption>
+</figure>
 
-## The Solution
+## Watch the demo
 
-Give AgentOpt your workflow, evaluation inputs, reference answers, and a scoring function. It searches combinations of models assigned to each workflow role. The default single-objective mode recommends one configuration. Multi-objective mode uses CC-Gittins to return an estimated quality–cost Pareto set, so you can choose a configuration that fits your deployment budget.
+<video class="ao-demo" controls playsinline preload="metadata" poster="assets/video/agentopt-cover.png" aria-label="AgentOpt walkthrough with a recorded HotpotQA quality–cost recommendation run">
+  <source src="assets/video/agentopt-demo.mp4" type="video/mp4">
+  Your browser does not support embedded video. <a href="assets/video/agentopt-demo.mp4">Open the MP4 video.</a>
+</video>
 
-The example below uses multi-objective mode. Define `MyAgent`, `dataset`, and `eval_fn` as shown in the [Quick Start](getting-started/quickstart.md).
+The HotpotQA walkthrough shows a recorded run of **Cost-Coupled Gittins (CC-Gittins)**, AgentOpt's core algorithm for multi-objective model recommendation. The video's presentation layout differs from the live interface. [See demo details](demo.md).
+
+<small>Video by Yueli He and Yucheng Pan.</small>
+
+## Why AgentOpt
+
+Choosing models for an agent means balancing quality, deployment cost, and latency across its workflow. For example, with **10 candidate models for each of three roles**, there are already **1,000 configurations** to compare. A planner's output affects what a solver can do, so AgentOpt evaluates complete model assignments against your task's final score.
+
+<div class="grid cards" markdown>
+
+-   :material-chart-scatter-plot:{ .lg .middle } **Multi-objective recommendation**
+
+    ---
+
+    Get a set of configurations representing estimated quality–cost trade-offs, then choose one that fits your deployment budget.
+
+-   :material-speedometer:{ .lg .middle } **Cost-efficient evaluation**
+
+    ---
+
+    Allocate evaluation effort using estimated quality, uncertainty, and evaluation cost. Reuse cached responses across matching requests.
+
+-   :material-puzzle-outline:{ .lg .middle } **Framework flexibility**
+
+    ---
+
+    Use your existing Python agent or a supported command-line agent, with examples for common frameworks.
+
+</div>
+
+## Pareto frontiers across benchmarks
+
+The **Pareto frontier** contains configurations for which improving quality requires spending more: no other evaluated configuration is at least as good on both objectives and strictly better on one. Different points serve different deployment budgets.
+
+[Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
+
+Compare recorded quality–cost frontiers across HotpotQA, MathQA, and six SCOPE datasets. Click a point to see the model assigned to each role. Switch HotpotQA or MathQA to the **quality–cost–latency** view to explore three-objective frontiers.
+
+The explorer shows complete benchmark measurements. To see estimated recommendations evolve during an AgentOpt search, [watch the demo](demo.md) or [run the live Pareto view on your own benchmark](getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
+
+## Choose the output you need
+
+| | Multi-objective recommendation | Single-objective selection |
+|---|---|---|
+| Your goal | Explore quality and deployment cost together | Optimize one scoring objective |
+| Output | An estimated Pareto recommendation set | One recommended configuration |
+| Mode | `objective_mode="multi"` | `objective_mode="single"` (API default) |
+| Learn more | [Live recommendation guide](getting-started/your-benchmark.md) | [Single-objective algorithms](concepts/algorithms.md) |
+
+**Cost-Coupled Gittins (CC-Gittins)** is AgentOpt's core algorithm for multi-objective model recommendation. It allocates evaluations across configurations and questions to explore quality–cost trade-offs. See [how the algorithms work](concepts/algorithms.md).
+
+**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. For three-objective quality–cost–latency Pareto search, see the [paper](https://arxiv.org/abs/2610.26676) and [research implementation](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start).
+
+## Try it on your workflow
+
+Provide an agent, candidate models for each role, evaluation inputs, reference answers, and a scoring function. The [Quick Start](getting-started/quickstart.md) defines `MyAgent`, `dataset`, and `eval_fn` used below. These examples target the repository checkout; see [installation options](getting-started/installation.md).
 
 ```python
 from agentopt import ModelSelector
@@ -72,142 +146,28 @@ selector = ModelSelector(
     agent=MyAgent,
     models={
         "planner": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
-        "solver":  ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
+        "solver": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
     },
     eval_fn=eval_fn,
     dataset=dataset,
     objective_mode="multi",
+    max_search_cost_usd=1.0,  # soft limit on evaluation spending
 )
-
-results = selector.select_best(parallel=True)
+results = selector.select_best(show_ui=False)
 recommendations = results.get_recommendations()
 
-# Example deployment budget: $0.50 per 1,000 queries.
-# The API accepts USD per query, so convert the display unit.
-chosen = results.choose(max_cost_usd=0.50 / 1000)
+chosen = results.choose(max_cost_usd=0.01)  # deployment USD per question
 if chosen is not None:
-    print(chosen.combo)  # A model assignment for each workflow role.
+    print(chosen.combo)
+else:
+    print("No recommendation fits this deployment budget.")
 ```
 
-The recommendation set contains different quality–cost trade-offs, not one universally best combination. A budget preference selects the highest conservative quality estimate among eligible recommendations; it can return `None` if none fit. Evaluation spend is the cost of searching, while deployment cost is the estimated cost of running a chosen workflow per query.
+The **evaluation budget** limits spending on the search; work already scheduled can exceed this soft cap. The **deployment budget** selects from the returned recommendations using estimated cost per question. A small search budget can leave the set empty, and estimates can change as more evaluations finish.
 
+[Run your benchmark](getting-started/your-benchmark.md){ .md-button .md-button--primary }
+[Browse framework examples](examples/openai.md){ .md-button }
 
----
+For live charts, stopping, and continuation, see [Run Your Benchmark](getting-started/your-benchmark.md). For usage tracking and implementation details, see the [Tracker guide](api/tracker.md) and [How It Works](concepts/how-it-works.md).
 
-## Why AgentOpt
-
-<div class="grid cards" markdown>
-
--   :material-code-not-equal-variant:{ .lg .middle } **Non-Intrusive**
-
-    ---
-
-    Define your agent as a class. No framework adapters, no SDK wrappers, no code changes to your agent internals.
-
--   :material-puzzle-outline:{ .lg .middle } **Framework-Agnostic**
-
-    ---
-
-    Works with OpenAI, LangChain, LangGraph, CrewAI, LlamaIndex, AG2 — any framework that calls LLMs over HTTP.
-
--   :material-chart-scatter-plot:{ .lg .middle } **Smart Search**
-
-    ---
-
-    Gittins search by default, with CC-Gittins for multi-objective quality–cost recommendations. Allocate evaluation effort across model combinations and questions. Random, UCB, and Bayesian alternatives are also available.
-
--   :material-radar:{ .lg .middle } **Automatic Tracking**
-
-    ---
-
-    Transparently intercepts all LLM calls to measure tokens, latency, and cost. No manual instrumentation needed.
-
--   :material-cached:{ .lg .middle } **Response Caching**
-
-    ---
-
-    Matching LLM responses can be reused from memory or disk (SQLite), avoiding repeated provider calls. New requests can still incur charges, and scoring and search still take time.
-
--   :material-speedometer:{ .lg .middle } **Parallel Evaluation**
-
-    ---
-
-    Evaluate model combinations concurrently with configurable concurrency limits. Get results faster.
-
-</div>
-
----
-
-## How It Works
-
-```mermaid
-graph LR
-    A["Your Agent"] --> B["httpx layer"]
-    B --> C["LLM API"]
-    B --> D["AgentOpt Interceptor"]
-    D --> E["Track tokens, latency, cost"]
-    D --> F["Cache responses"]
-    E --> G["Evaluate model combinations"]
-    G --> H["Single recommendation or estimated Pareto set"]
-```
-
-AgentOpt patches `httpx` at the transport level — the same HTTP library used by every major LLM SDK. Your agent code stays untouched. AgentOpt silently records every LLM call, caches responses, and aggregates metrics per model combination.
-
-[:octicons-arrow-right-24: Learn more about the architecture](concepts/how-it-works.md)
-
----
-
-## Selection Algorithms
-
-| Method | Objective | Strategy |
-|:---|:---|:---|
-| **Auto / Gittins** | Single or multi | Cost-aware allocation with posterior recommendations |
-| **Random** | Single | Random configuration order |
-| **UCB** | Single | Configuration mean plus an exploration bonus |
-| **Bayesian** | Single | Gaussian-process surrogate with expected improvement |
-| **Random configurations** | Multi | Complete configurations in random order |
-| **Random questions** | Multi | Shared random question order across all configurations |
-
-[:octicons-arrow-right-24: Compare algorithms in detail](concepts/algorithms.md)
-
----
-
-## Get Started
-
-<div class="grid cards" markdown>
-
--   :material-download:{ .lg .middle } **Install**
-
-    ---
-
-    ```bash
-    pip install agentopt-py
-    ```
-
-    [:octicons-arrow-right-24: Installation guide](getting-started/installation.md)
-
--   :material-rocket-launch:{ .lg .middle } **Quick Start**
-
-    ---
-
-    Build and optimize your first agent in 5 minutes.
-
-    [:octicons-arrow-right-24: Quick start tutorial](getting-started/quickstart.md)
-
--   :material-book-open-variant:{ .lg .middle } **Examples**
-
-    ---
-
-    Framework-specific examples for OpenAI, LangChain, CrewAI, and LlamaIndex.
-
-    [:octicons-arrow-right-24: Browse examples](examples/openai.md)
-
--   :material-api:{ .lg .middle } **API Reference**
-
-    ---
-
-    Full reference for selectors, results, and the tracker.
-
-    [:octicons-arrow-right-24: API docs](api/selectors.md)
-
-</div>
+Recommendation compares configurations before deployment. **Routing (under development)** aims to choose a model for each LLM call during execution; see the [development reference](api/router.md) for its current interfaces and limitations.

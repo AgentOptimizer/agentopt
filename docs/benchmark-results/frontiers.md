@@ -1,11 +1,16 @@
 ---
 hide:
+  - navigation
   - toc
 ---
 
-# Pareto Frontiers
+# Pareto Explorer
 
-Each point is one way to assign a model to every role in an agent workflow. The frontier marks the assignments that no other assignment beats. It is numbered in the order you choose, lowest cost first by default. Pick a benchmark, then click a point to see which model runs each role. Hold the left mouse button and drag across the plotted area to zoom to that rectangle. Drag in either direction; the ticks show the selected range. Press Escape to cancel a drag. Use ↺ at the top right of a plot to restore its full range. The list keeps the complete frontier in the chosen sort order. Selecting an entry reveals it in every projection, restoring only plots where the point was outside the zoomed range. For assignments at identical coordinates, choose an entry in the frontier list.
+Compare the measured **quality–cost Pareto frontiers** of **HotpotQA, MathQA, and six SCOPE datasets**. Each point is a complete model assignment; highlighted points lie on the Pareto frontier. Select a benchmark, then click a point to inspect the models behind it. HotpotQA and MathQA also offer **quality–cost–latency** frontiers.
+
+The published benchmarks contain **complete measurements**. When a [submission feed](../submission-format.md#preview-stored-runs-in-the-local-pareto-explorer) is connected, **Submitted runs** also shows sparse evaluations with known costs for all observed cells. Their frontier compares mean metrics over the questions evaluated for each assignment. Check the coverage and each point’s sample size when comparing assignments that covered different questions.
+
+Drag a box on a plot to zoom, press Escape to cancel the drag, or use ↺ to restore the full range. To watch recommendations during a search, [run your benchmark with the live Pareto view](../getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
 
 <div id="fr-app" data-src="../../assets/frontiers/data.json"></div>
 
@@ -14,11 +19,9 @@ Each point is one way to assign a model to every role in an agent workflow. The 
 ## How to read this
 
 - **Quality** is the mean score over every question in the benchmark. **Cost** is the mean token-derived cost per question, scaled to 1,000 queries, from recorded token counts and model prices. It is not a provider invoice.
-- In the quality and cost view, an assignment is on the frontier when no other assignment costs no more and scores at least as high. Ties go to the cheaper assignment. In the three-objective view, it is on the frontier when no other assignment is at least as good on quality, cost and latency and better on at least one.
-- **Latency** in the published benchmark collection is available for HotpotQA and MathQA. In the data collected for these two benchmarks, it is the cumulative server-side LLM latency per question, in seconds, and it excludes tool execution time. This applies only to the collected HotpotQA and MathQA data, not to future latency measurements. Four MathQA cells (Qwen3 32B answering, DeepSeek R1 critiquing) hit a context overflow, so their latency is a lower bound.
-- The published benchmark collection covers every assignment on every question.
+- A configuration is dominated when another is at least as good on every displayed objective and strictly better on at least one: higher quality, lower cost, and (in the three-objective view) lower latency. The quality–cost frontier displays one representative for identical objective values. Numbers follow your chosen sort order, lowest cost first by default.
+- The latency view explores recorded data. For three-objective search experiments, see the [paper](https://arxiv.org/abs/2610.26676) and [research code](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start). The package's multi-objective API searches quality and cost; latency weights are available in [single-objective mode](../api/selectors.md#combined-objective-optional-costlatency-weights).
+- In the published collection, **latency** is available for HotpotQA and MathQA. These benchmarks measure cumulative server-side LLM latency per question in seconds, excluding tool execution time. Four MathQA cells (Qwen3 32B answering, DeepSeek R1 critiquing) hit a context overflow, so their latency is a lower bound. For submitted runs, the plot uses the latency metric recorded by the runner.
 - Data: [agentopt-research, `data/` at commit 9be395d](https://github.com/AgentOptimizer/agentopt-research/tree/9be395d59558c9612e7707010b6600134ca345c4/data). The explorer reads `docs/assets/frontiers/data.json`, which `scripts/make_frontier_data.py` regenerates from those files.
 
-In a local [submission preview](../submission-format.md#preview-stored-runs-in-the-local-pareto-explorer), **Submitted runs** includes sparse searches with known costs for all observed cells. Their **observed frontier** compares assignments by mean quality, cost and, in the three-objective view, latency over each assignment’s evaluated questions. The chart shows overall coverage, and selecting a point shows its sample size. Assignments can cover different questions, so the frontier may change with more evaluations.
-
-See [Benchmark Results](index.md) for the tables behind the single-objective selector comparisons.
+[Run your own benchmark](../getting-started/your-benchmark.md) to explore recommendations for your workflow.

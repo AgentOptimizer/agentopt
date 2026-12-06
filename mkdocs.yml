@@ -11,18 +11,18 @@ theme:
   name: material
   custom_dir: docs/overrides
   palette:
-    - scheme: slate
-      primary: custom
-      accent: indigo
-      toggle:
-        icon: material/weather-sunny
-        name: Switch to light mode
     - scheme: default
       primary: white
       accent: indigo
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
+    - scheme: slate
+      primary: custom
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
   font:
     text: DM Sans
     code: DM Mono
@@ -48,6 +48,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Pareto Explorer: benchmark-results/frontiers.md
   - Demo: demo.md
   - Getting Started:
     - Installation: getting-started/installation.md
@@ -64,9 +65,7 @@ nav:
     - LangChain: examples/langchain.md
     - CrewAI: examples/crewai.md
     - LlamaIndex: examples/llamaindex.md
-  - Benchmark Results:
-      - benchmark-results/index.md
-      - Pareto Frontiers: benchmark-results/frontiers.md
+  - Benchmark Results: benchmark-results/index.md
   - API Reference:
     - Selectors: api/selectors.md
     - Results: api/results.md
@@ -89,6 +88,9 @@ extra_javascript:
   - javascripts/frontiers.js
 
 markdown_extensions:
+  - pymdownx.snippets:
+      base_path: [docs/assets]
+      check_paths: true
   - pymdownx.highlight:
       anchor_linenums: true
       line_spans: __span

@@ -67,7 +67,7 @@
 #fr-app .orbit-faces polygon { fill: var(--text-2); fill-opacity: .12; }
 #fr-app .orbit-faces polyline { fill: none; stroke: var(--text-2); }
 #fr-app .orbit-faces .rim { stroke-width: .85; stroke-opacity: .48; }
-#fr-app .orbit-faces .seam { stroke-width: .35; stroke-opacity: .12; }
+#fr-app .orbit-faces .seam { stroke-width: .75; stroke-opacity: .36; }
 #fr-app .orbit-dots { stroke: var(--dim); stroke-width: 3.6; stroke-linecap: round; opacity: .55; fill: none; }
 #fr-app .orbit-point { fill: var(--accent); stroke: var(--surface); stroke-width: 1; }
 #fr-app .orbit-ring { fill: none; stroke: var(--text); stroke-width: 2; }

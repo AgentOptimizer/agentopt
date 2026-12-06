@@ -98,8 +98,8 @@ per bucket. The default bind address is loopback; configure HTTPS on your host.
 
 The numeric-only endpoint is `GET /v1/explorer/runs`. Public entries require the
 public Explorer sharing notice, numerical consent and plottable observations.
-Earlier local-only consents stay private. Set GitHub repository variable
-`AGENTOPT_EXPLORER_FEED_URL` to this full HTTPS URL and deploy the docs once.
+Earlier local-only consents stay private. The Pages workflow sets
+`AGENTOPT_EXPLORER_FEED_URL` to the production feed when it builds the site.
 Subsequent refreshes load new runs without a docs deployment. Dataset text, cache
 records and storage credentials stay on the receiver.
 

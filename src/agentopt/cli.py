@@ -28,8 +28,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     # Subcommands register themselves here.  Each must call
     # `set_defaults(func=<handler>)` so dispatch below stays generic.
     from .proxy.daemon import register_serve_subparser
+    from .submission_api import register_submission_subparser
 
     register_serve_subparser(subparsers)
+    register_submission_subparser(subparsers)
 
     args = parser.parse_args(argv)
     args.func(args)

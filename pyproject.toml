@@ -31,10 +31,12 @@ dependencies = [
     "mitmproxy>=12,<13",
     "numpy>=1.26",
     "scipy>=1.10",
+    "matplotlib>=3.5",
 ]
 
 [project.optional-dependencies]
 gittins = []
+submission-hub = ["huggingface-hub>=1.7.1,<2"]
 bayesian = ["torch>=2.0.0", "botorch>=0.10.0", "gpytorch>=1.11.0"]
 crewai = ["crewai"]
 langgraph = ["langchain-openai<1", "langgraph"]
@@ -50,12 +52,13 @@ examples = [
     "openai-agents",
     "python-dotenv",
 ]
-plot = ["matplotlib>=3.5"]
+plot = []  # Compatibility with existing agentopt-py[plot] installations.
 dev = ["pytest>=8.0", "openai"]
 docs = ["mkdocs-material", "mkdocstrings[python]"]
 
 [project.scripts]
 agentopt = "agentopt.cli:main"
+agentopt-benchmark = "agentopt.benchmark_runner:cli"
 
 [project.urls]
 Homepage = "https://github.com/AgentOptimizer/agentopt"
@@ -64,6 +67,9 @@ Repository = "https://github.com/AgentOptimizer/agentopt"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentopt"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"examples/selection/benchmark_runner.py" = "agentopt/benchmark_runner.py"
 
 [tool.uv]
 override-dependencies = [

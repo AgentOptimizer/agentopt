@@ -34,9 +34,6 @@ def local_desktop_available(*, cli=False):
     if cli:
         if not (sys.stdin and sys.stdin.isatty() and sys.stdout and sys.stdout.isatty()):
             return False
-    elif not hasattr(sys, "ps1"):
-        # Ordinary scripts may inherit a terminal from an unattended parent.
-        return False
     try:
         import matplotlib
         from matplotlib import cbook
@@ -58,19 +55,22 @@ class LiveParetoPlot:
     def __init__(self, *, total_questions: int, warm_total: int | None = None,
                  title: str = "Model selection", output: Path | None = None,
                  total_combinations: int | None = None,
-                 algorithm: str = "CC-Gittins",
+                 algorithm: str = "CC-Gittins", objective_mode: str = "multi",
                  show_window: bool = True, stop_event: Event | None = None):
         try:
             import matplotlib.pyplot as plt
             from matplotlib.font_manager import fontManager
             from matplotlib.patches import FancyBboxPatch
         except ImportError as exc:
-            raise RuntimeError("Live plotting requires matplotlib: pip install agentopt-py[plot]") from exc
+            raise RuntimeError("Live plotting requires matplotlib: python -m pip install matplotlib") from exc
 
         if total_questions < 1 or (warm_total is not None and warm_total < 1):
             raise ValueError("Question and warm-start counts must be positive")
         if show_window and plt.get_backend().lower() in {"agg", "pdf", "ps", "svg", "cairo", "template"}:
             raise RuntimeError("Live plotting requires an interactive Matplotlib backend")
+        self.scalar = objective_mode == "single"
+        self._best = None
+        self._objective_history = []
         self.plt = plt
         self.font = "Segoe UI" if any(f.name == "Segoe UI" for f in fontManager.ttflist) else "DejaVu Sans"
         if total_combinations is not None and total_combinations < 1:
@@ -127,7 +127,7 @@ class LiveParetoPlot:
         self.status_text = self.figure.text(.96, .942, "", ha="right", color=MINT, fontsize=FONT_MEDIUM,
                                             fontfamily=self.font, weight="bold")
         self.metric_values = []
-        for x, label in ((.04, "EVALUATED CELLS"), (.355, "EVALUATION SPEND"), (.67, "PARETO RECOMMENDATIONS")):
+        for x, label in ((.04, "EVALUATED CELLS"), (.355, "EVALUATION SPEND"), (.67, "CURRENT OBJECTIVE" if self.scalar else "PARETO RECOMMENDATIONS")):
             self.figure.add_artist(FancyBboxPatch((x, .759), .29, .103, transform=self.figure.transFigure,
                 boxstyle="round,pad=0.006,rounding_size=0.012", facecolor=PANEL, edgecolor=EDGE, linewidth=.8, zorder=0))
             self.figure.text(x+.018, .832, label, color=MUTED, fontsize=FONT_MEDIUM, fontfamily=self.font)
@@ -135,9 +135,9 @@ class LiveParetoPlot:
                                                        fontfamily=self.font, weight="bold"))
         self.evaluation_count = self.figure.text(.312, .790, "", ha="right", color=MUTED,
                                                  fontsize=FONT_SMALL, fontfamily=self.font)
-        self.figure.text(.067, .698, "Estimated Pareto frontier", color=TEXT, fontsize=15,
+        self.figure.text(.067, .698, "Selection progress" if self.scalar else "Estimated Pareto frontier", color=TEXT, fontsize=15,
                          fontfamily=self.font, weight="bold")
-        self.figure.text(.067, .666, "Conservative estimates · Click a point or number to inspect", color=MUTED,
+        self.figure.text(.067, .666, "Objective of the current best configuration" if self.scalar else "Conservative estimates · Click a point or number to inspect", color=MUTED,
                          fontsize=FONT_SMALL, fontfamily=self.font)
         self.axis = self.figure.add_axes((.085, .258, .45, .355), facecolor=BG)
         self.recommendation_axis = self.figure.add_axes((.59, .202, .37, .515), facecolor=PANEL)
@@ -153,6 +153,7 @@ class LiveParetoPlot:
         self.progress_axis.set_xlim(0, 1)
         self.progress_axis.set_ylim(0, 1)
         self.progress_axis.set_axis_off()
+        self.progress_axis.set_visible(not self.scalar)
         self.progress_axis.barh(.5, 1, height=1, color=EDGE)
         self.progress_fill = self.progress_axis.barh(.5, 0, height=1, color=MINT)[0]
         self.empty_title = self.figure.text(.31, .49, "", color=TEXT, fontsize=FONT_LARGE, ha="center", fontfamily=self.font)
@@ -160,6 +161,7 @@ class LiveParetoPlot:
         self.scroll_axis = self.figure.add_axes((.946, .245, .012, .400), zorder=5)
         self.scroll_axis.set(xlim=(0, 1), ylim=(0, 1))
         self.scroll_axis.set_axis_off()
+        self.scroll_axis.set_visible(not self.scalar)
         self.scroll_thumb, = self.scroll_axis.plot([.5, .5], [0, 1], color="#d4ddda",
                                                   linewidth=3, solid_capstyle="round")
         self._scroll_drag = None
@@ -464,7 +466,7 @@ class LiveParetoPlot:
         coverage = f"{100 * self._last_evaluations / self.total_cells:.2f}%" if self.total_cells else "—"
         count = f"{self._last_evaluations:,} / {self.total_cells:,}" if self.total_cells else f"{self._last_evaluations:,} completed"
         self.evaluation_count.set_text(count)
-        for artist, value in zip(self.metric_values, (coverage, self._last_spent, str(len(self._recommendations)))):
+        for artist, value in zip(self.metric_values, (coverage, self._last_spent, self._objective_label() if self.scalar else str(len(self._recommendations)))):
             artist.set_text(value)
         detail = "Recommendations update after each completed evaluation batch."
         if self.finished:
@@ -481,6 +483,7 @@ class LiveParetoPlot:
         elif self._warming_up:
             detail = ("Warm-up concurrency adjusts to the remaining budget."
                       if self._budget_limited_warmup else
+                      "Sampling each model combination." if self.scalar else
                       "Sampling each model combination before estimating the first frontier.")
         if self._pending_batch_evaluations:
             detail += f" Interrupted batch: {self._pending_batch_evaluations} evaluations pending."
@@ -505,6 +508,13 @@ class LiveParetoPlot:
         from matplotlib.ticker import FuncFormatter, MaxNLocator
 
         ax = self.axis
+        if self.scalar:
+            ax.clear()
+            ax.set(xlabel="Evaluated cells", ylabel="Objective")
+            if self._objective_history:
+                xs, ys = zip(*self._objective_history)
+                ax.plot(xs, ys, color=MINT, marker=".")
+            return
         has_points = bool(self._recommendations)
         ax.set_visible(has_points)
         self.empty_title.set_visible(not has_points)
@@ -567,7 +577,18 @@ class LiveParetoPlot:
         ax.get_xlim()
         self._layout_chart_labels()
 
+    def _objective_label(self):
+        return f"{self._objective_history[-1][1]:.4f}" if self._best and self._objective_history else "—"
+
     def _render_legend(self, *, reveal_selection=False):
+        if self.scalar:
+            ax = self.recommendation_axis
+            ax.clear()
+            ax.set_axis_off()
+            ax.text(.05, .88, "Current best", transform=ax.transAxes, color=TEXT, weight="bold")
+            label = self._best.model_name if self._best is not None else "Waiting for a recommendation"
+            ax.text(.05, .72, "\n".join(wrap(label, 35)), transform=ax.transAxes, va="top", color=TEXT)
+            return
         from matplotlib.patches import FancyBboxPatch, Rectangle
 
         ax = self.recommendation_axis
@@ -749,9 +770,21 @@ class LiveParetoPlot:
         self._pending_batch_evaluations = getattr(snapshot, "pending_batch_evaluations", 0)
         self._last_evaluations = snapshot.total_evaluations
         self._last_spent = "Unavailable" if snapshot.selection_cost is None else f"${snapshot.selection_cost:.4f}"
-        recommendations = sorted(snapshot.get_recommendations(),
+        if self.scalar:
+            self._best = snapshot.get_best()
+            if self._best is not None:
+                objective = self._best.combined_objective
+                for candidate in getattr(snapshot, "recommendations", []):
+                    if candidate.model_name == self._best.model_name and candidate.conservative_objective is not None:
+                        objective = candidate.conservative_objective
+                        break
+                value = self._best.accuracy if objective is None else objective
+                point = (snapshot.total_evaluations, value)
+                if not self._objective_history or self._objective_history[-1] != point:
+                    self._objective_history.append(point)
+        recommendations = sorted([] if self.scalar else snapshot.get_recommendations(),
             key=lambda r: (r.conservative_cost_usd, -r.conservative_accuracy, r.model_name))
-        redraw_legend = (recommendations != self._recommendations or self.finished != snapshot.is_final
+        redraw_legend = (self.scalar or recommendations != self._recommendations or self.finished != snapshot.is_final
                          or was_warming_up != self._warming_up)
         self._recommendations = recommendations
         if not any(r.model_name == self._selected_combination for r in recommendations):
@@ -829,8 +862,8 @@ class LiveParetoPlot:
         """
         if current_thread() is not main_thread():
             raise RuntimeError("LiveParetoPlot.run must be called on the main thread")
-        if getattr(selector, "objective_mode", None) != "multi":
-            raise ValueError("Live Pareto plotting requires a multi-objective Gittins selector")
+        if self.scalar != (getattr(selector, "objective_mode", "single") == "single"):
+            raise ValueError("Window and selector must use the same objective mode")
         if self.output is not None:
             self.output = self.output.resolve()
         checkpoint = getattr(selector, "checkpoint_path", None)
@@ -871,7 +904,7 @@ class LiveParetoPlot:
                     parallel=parallel, max_concurrent=max_concurrent,
                     on_update=receive, stop_event=self.stop_event,
                     **({"show_ui": False, "warm_start_max_concurrent": warm_start_max_concurrent, "_warm_resume": self._resume}
-                       if rolling else {}),
+                       if rolling else {"show_ui": False} if hasattr(selector, "_run_window") else {}),
                 )
             except BaseException as exc:
                 outcome["error"] = exc

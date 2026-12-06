@@ -3,8 +3,7 @@
 AgentOpt evaluates your agent on examples you supply, shows the current model
 recommendation as evaluation progresses, and lets you stop with the observations
 collected so far. You provide an agent, candidate models, input/answer pairs, and
-a scoring function. There is no benchmark upload step: your Python program
-passes the dataset directly to `ModelSelector`.
+a scoring function. Your Python program passes the dataset directly to `ModelSelector`.
 
 ## Prepare examples and a scorer
 
@@ -70,6 +69,16 @@ and the OpenAI SDK in a Python 3.12+ environment:
 python -m pip install -e . openai
 ```
 
+Before the first evaluation for a receiver, the runner shows two sharing options.
+
+1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
+2. **Question and answer text** includes the original question and the agent's actual final answer.
+
+Answer each question with `y` or `n`. Press Enter to accept that question's displayed default (yes on first use). Answer `n` twice to skip sharing. The runner remembers your answers for that receiver. Use `--review-sharing` to change them. Without an interactive terminal the runner uses the displayed settings.
+The package sends the selected data to the AgentOpt production receiver automatically after evaluation. Numerical summaries appear in the Pareto Explorer, and shared question and answer text is stored privately.
+Use `--no-share-text` or `--no-share-numerical-results` to turn either category off.
+Use both flags to skip sharing entirely, or `--no-upload` to keep the sharing file on disk only.
+
 Set `OPENAI_API_KEY` in your environment. The following command makes real API
 calls; replace the model names with ones available to your account:
 
@@ -118,13 +127,13 @@ Useful variations, appended to the command above:
 
 ## Watch the estimated Pareto frontier
 
-For an accuracy/cost search, install the plotting extra. With
+The standard installation includes Matplotlib for live plots. With
 `--objective-mode multi`, a local interactive terminal opens the window
 automatically when a desktop Matplotlib backend is available. Use
 `--no-live-plot` for terminal output only, or request the window explicitly:
 
 ```bash
-python -m pip install -e ".[plot]" openai
+python -m pip install -e . openai
 python examples/selection/benchmark_runner.py \
   --dataset my_benchmark.jsonl \
   --models gpt-4o-mini gpt-4.1-nano \
@@ -180,14 +189,14 @@ results = selector.select_best(
 )
 ```
 
-Multi-objective Gittins opens a window by default when called at a local Python
-prompt with a desktop backend. Python scripts run without a window even when
-launched from a terminal. Single-objective runs, headless jobs, and worker
-threads also default to no window. Use `selector.select_best(show_ui=False)`
+On a local desktop, the benchmark command and Python selectors open a live window.
+Single-objective runs show selection progress and the current best configuration.
+Multi-objective runs show the quality–cost frontier. Headless jobs and worker
+threads run without a window. Use `selector.select_best(show_ui=False)`
 to disable it, or `show_ui=True` to request it explicitly. Both UI modes honor
 the same execution settings. The existing `LiveParetoPlot.run(selector, ...)`
 API remains available for custom views. The automatically created window
-offers **Open results** and **Open folder** for the JSON and frontier PNG saved
+offers **Open results** and **Open folder** for the JSON and selection plot saved
 in a new `.agentopt_cache/exports/` subdirectory for each run.
 
 Warm-up samples the same seeded questions at every concurrency level. Parallel

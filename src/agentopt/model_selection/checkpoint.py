@@ -263,6 +263,13 @@ class EvaluationCheckpoint:
                 raise CheckpointError(f"Cannot open/read checkpoint '{self.path}'. Check the file and permissions; the checkpoint has not been replaced.") from error
             raise
 
+    def submission_run_id(self):
+        from uuid import uuid4
+        # The checkpoint writer lock is held even for databases from older releases.
+        self.db.execute("CREATE TABLE IF NOT EXISTS submission_lineage (id INTEGER PRIMARY KEY, uuid TEXT NOT NULL)")
+        self.db.execute("INSERT OR IGNORE INTO submission_lineage VALUES (1, ?)", (str(uuid4()),))
+        return self.db.execute("SELECT uuid FROM submission_lineage WHERE id=1").fetchone()[0]
+
     def _check_identity(self, stored_identity, old_cells, old_spend):
         if type(old_cells) is not int or old_cells < 1 or (
             old_spend is not None and (type(old_spend) is not float or not math.isfinite(old_spend) or old_spend <= 0)
@@ -327,6 +334,10 @@ class EvaluationCheckpoint:
                 seen.add((arm, question))
                 counts[batch] = counts.get(batch, 0) + 1
                 item = json.loads(encoded)
+                if "shared_text" in item:
+                    pair = item["shared_text"]
+                    if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(t, str) for t in pair)):
+                        raise ValueError("invalid checkpoint question and response")
                 raw = item["datapoint"]
                 dp = DatapointResult.model_validate(raw)
                 if type(raw["datapoint_index"]) is not int or dp.datapoint_index != question:

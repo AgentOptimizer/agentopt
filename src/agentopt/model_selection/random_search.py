@@ -42,7 +42,7 @@ class RandomSearchModelSelector(GittinsModelSelector):
                  objective_mode="single", sampling="configurations", seed=42,
                  observation_budget_fraction=1.0, max_total_question_evaluations=None,
                  score_bounds=(0.0, 1.0),
-                 model_prices=None, tracker=None, lambda_cost=0.0, lambda_latency=0.0):
+                 model_prices=None, tracker=None, lambda_cost=0.0, lambda_latency=0.0, sharing=None):
         if objective_mode not in ("single", "multi"):
             raise ValueError("objective_mode must be 'single' or 'multi'")
         if sampling not in ("configurations", "questions"):
@@ -76,7 +76,7 @@ class RandomSearchModelSelector(GittinsModelSelector):
         self.max_spend = None
         # Reuse the tracked observation path, but not Gittins' warm-start or DP.
         BaseModelSelector.__init__(self, agent=agent, models=models, eval_fn=eval_fn,
-                                   dataset=dataset, model_prices=model_prices, tracker=tracker,
+                                   dataset=dataset, model_prices=model_prices, tracker=tracker, sharing=sharing,
                                    lambda_cost=lambda_cost, lambda_latency=lambda_latency)
 
     async def _select(self, parallel, max_concurrent):

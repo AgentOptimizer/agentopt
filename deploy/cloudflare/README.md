@@ -1,0 +1,69 @@
+# Cloudflare submission receiver
+
+The Python Worker forwards the request body to a SQLite-backed Durable Object at
+`POST /v1/submissions`. The object validates each document with the package validator, reserves its ID in SQLite,
+checks that the destination Hugging Face bucket is private and archives the JSON
+under `submissions/<experiment-name>_<short-id>.json`. The package uses the dataset
+label when no experiment name is supplied. Use `benchmark_name` with the SDK or
+`--experiment-name` with the benchmark runner to supply a name. Each JSON
+document records its UTC creation timestamp in `created_at`. The receiver keeps letters and digits
+from the label and reserves a unique filename before writing. The ID suffix
+starts at eight hex characters and grows on collision. Retries and Explorer URLs
+still use the full submission ID. Retries of pre-upgrade submissions reuse the
+original UUID-only filename, including uploads interrupted before acknowledgement.
+A single receiver owns a dedicated bucket.
+Keep the Durable Object's index and bucket paired across deployments.
+
+The `auto-upload` pilot uses `agentopt-submissions-test.agentopt-lab.workers.dev`
+and its dedicated private test bucket. Its numeric feed powers the
+[test Explorer](https://agentopt-explorer-pilot.agentopt-lab.workers.dev/).
+The production receiver at `agentopt-submissions.agentopt-lab.workers.dev` has
+its own index and private bucket, `agentopt-router/agentopt-submissions`.
+The package submits to `/v1/submissions` and the website reads `/v1/explorer/runs`.
+
+The receiver responds with a receipt after the archive and index writes succeed.
+Retries can finish interrupted writes, including a bucket write whose response was
+lost. A conflicting submission ID returns HTTP 409. The Worker prepares Explorer
+summaries during upload and publishes eligible, consented snapshots through
+`GET /v1/explorer/runs`. That endpoint reads only the public summary index.
+Cell fingerprints allow the index to keep independent or incomparable runs and
+hide superseded checkpoints.
+
+## Local test
+
+Use a local Wrangler 4 executable and an environment with AgentOpt's test
+dependencies installed. From the repository root, point `AGENTOPT_TEST_WRANGLER`
+to the executable (on Windows use the full path to `wrangler.cmd`) and run:
+
+```sh
+python -m pytest tests/test_cloudflare_receiver.py tests/test_submission_outbox.py
+```
+
+The Worker test stages the Python sources and starts a temporary local Durable
+Object. Requests to the Hub and its S3 gateway go to a loopback fixture using
+dummy credentials. The test exercises a failed archive receipt, private-bucket
+verification, a resumed HotpotQA run and the numeric Explorer response.
+For manual local startup, run `python prepare.py` in this directory and then
+`wrangler dev --local`. The object initializes its SQLite index on first use.
+
+## Deployment settings
+
+The Wrangler configuration declares the SQLite object and its initial migration.
+A live installation requires the following server-side settings:
+
+| Setting | Purpose |
+| --- | --- |
+| `HF_BUCKET` | Dedicated private Bucket name in `owner/bucket` form. |
+| `HF_TOKEN` (secret) | Scoped access to check the bucket's private status through the Hub API. |
+| `HF_S3_ACCESS_KEY_ID`, `HF_S3_SECRET_ACCESS_KEY` (secrets) | HF-issued S3 credentials with read and write access to that bucket. |
+
+Configure the verified HTTPS upload endpoint in AgentOpt and the numeric endpoint
+as the website's `AGENTOPT_EXPLORER_FEED_URL`. The ordinary Worker only forwards
+the HTTP stream. Validation, archiving and projection use the Durable Object's
+separate CPU budget. The private bucket holds the original JSON. The Free plan's
+Durable Object storage and daily request, duration, and SQLite usage limits also apply.
+Local tests exercise functionality; a hosted pilot must verify account quotas and usage.
+
+[Hugging Face S3 gateway](https://huggingface.co/docs/hub/storage-buckets-s3) ·
+[Workers limits](https://developers.cloudflare.com/workers/platform/limits/) ·
+[Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/)

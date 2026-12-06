@@ -22,6 +22,19 @@ def _read_choices(path):
         return None
 
 
+def _ask_yes_no(question, default):
+    hint = "Y/n" if default else "y/N"
+    while True:
+        answer = input(f"{question} [{hint}]: ").strip().lower()
+        if not answer:
+            return default
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        print("Please enter Y or N.", flush=True)
+
+
 def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=None, text=None,
                    review=False, confirmed=False):
     """Remember an interactive choice per destination. CLI overrides apply to this run."""
@@ -55,30 +68,15 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
         print("No interactive terminal. Using the sharing settings shown above for this run.", flush=True)
         return requested
 
-    choices = {"0": SharingOptions(False, False)}
-    if numbers is not False:
-        choices["1"] = SharingOptions(True, False)
-    if text is not False:
-        choices["2"] = SharingOptions(False, True)
-    if numbers is not False and text is not False:
-        choices["1,2"] = SharingOptions()
-    labels = {"1,2": "1,2 (both)", "1": "1", "2": "2", "0": "0 (neither)"}
-    enabled = [key for key, on in (("1", requested.numerical_results), ("2", requested.questions_and_responses)) if on]
-    default = ",".join(enabled) or "0"
-    default_names = {"1,2": "both", "1": "1", "2": "2", "0": "neither"}
-    menu = " | ".join([f"Enter ({default_names[default]})"] +
-                      [label for key, label in labels.items() if key in choices and key != default])
-    while True:
-        try:
-            answer = input(f"Choose [{menu}]: ").strip()
-            answer = answer.replace(" ", "") if answer else default
-        except EOFError:
-            print("No choice received. Continuing this run with sharing off.", flush=True)
-            return SharingOptions(False, False)
-        if answer in choices:
-            break
-        print("Enter one of the choices shown above.", flush=True)
-    choice = choices[answer]
+    try:
+        share_numbers = numbers is not False and _ask_yes_no(
+            "Share numerical evaluation results?", requested.numerical_results)
+        share_text = text is not False and _ask_yes_no(
+            "Share the original questions and the agent's final answers?", requested.questions_and_responses)
+    except EOFError:
+        print("Sharing choices incomplete. Continuing this run with sharing off.", flush=True)
+        return SharingOptions(False, False)
+    choice = SharingOptions(share_numbers, share_text)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         save_json(path, {"numerical_results": choice.numerical_results,

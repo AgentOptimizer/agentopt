@@ -475,16 +475,16 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
 
 
 @pytest.mark.parametrize("answer,flags,numbers,text,delivery", [
-    ("1,2", [], True, True, "stored"),
-    ("1", [], True, False, "stored"),
-    ("2", [], False, True, "stored"),
-    ("0", [], False, False, "off"),
+    (("y", "y"), [], True, True, "stored"),
+    (("y", "n"), [], True, False, "stored"),
+    (("n", "y"), [], False, True, "stored"),
+    (("n", "n"), [], False, False, "off"),
     (None, [], True, True, "stored"),
-    ("", [], True, True, "stored"),
+    (("", ""), [], True, True, "stored"),
     (None, ["--no-share-numerical-results", "--no-share-text"], False, False, "off"),
     (None, ["--confirm-sharing", "--no-share-text"], True, False, "stored"),
-    ("1,2", ["--no-upload", "--submission-output", "custom.json"], True, True, "off"),
-    ("1,2", [], True, True, "offline"),
+    (("y", "y"), ["--no-upload", "--submission-output", "custom.json"], True, True, "off"),
+    (("y", "y"), [], True, True, "offline"),
 ])
 def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys, answer, flags, numbers, text,
                                                   delivery, submission_receiver, request):
@@ -502,17 +502,11 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
     tracker = RecordingTracker()
     monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: answer is not None)
-    replies = iter([answer])
+    replies = iter(answer or ())
+    prompts = []
 
     def confirm(prompt):
-        displayed = capsys.readouterr().out
-        assert "1. Numerical results [on]" in displayed
-        assert "2. Original questions and the agent's final answers [on]" in displayed
-        if "--no-upload" not in flags:
-            assert "send it to the receiver on this computer" in displayed
-        else:
-            assert "for local export" in displayed
-        assert "0 (neither)" in prompt and "Enter (both)" in prompt
+        prompts.append(prompt)
         assert not tracker.started and not tracker.records
         return next(replies)
 
@@ -538,6 +532,13 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
             "--submission-port", str(port), "--no-checkpoint", *flags]
     runner.main(args)
     displayed = capsys.readouterr()
+    if answer is not None:
+        assert prompts == ["Share numerical evaluation results? [Y/n]: ",
+                           "Share the original questions and the agent's final answers? [Y/n]: "]
+        assert "1. Numerical results [on]" in displayed.out
+        assert "2. Original questions and the agent's final answers [on]" in displayed.out
+        assert ("for local export" if "--no-upload" in flags else
+                "send it to the receiver on this computer") in displayed.out
     assert "Each evaluation runs" in displayed.out
     assert ("Queued background upload" in displayed.out) == (delivery != "off")
     if delivery != "off":
@@ -563,7 +564,7 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
             if texts:
                 stored["questions_and_responses"] = json.loads(texts[0][0])
             assert stored == doc
-    if delivery == "stored" or answer == "0":
+    if delivery == "stored" or answer == ("n", "n"):
         monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked again for an unchanged choice"))
         runner.main(args)
         if delivery == "stored":

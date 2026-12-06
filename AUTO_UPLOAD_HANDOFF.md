@@ -35,7 +35,7 @@ A fresh database returns `201 stored`. Sending the same file again returns `200 
 python -m pytest -q tests/test_submission_format.py tests/test_sharing_preferences.py tests/test_submission_api.py tests/test_submission_sharing.py tests/test_benchmark_runner.py -k "hotpotqa_matrix_roundtrip or cli_sharing_writes_only_selected_sections or consent_and_persistence or remember_decline"
 ```
 
-These tests cover both HotpotQA replays, the numbered first-run prompt, all four choices, and database readback. The full replay has 20,000 observed cells (100 configurations by 200 questions). The adaptive replay has 5,488 on the same axes.
+These tests cover both HotpotQA replays, all four combinations of answers to the two first-run sharing questions, and database readback. The full replay has 20,000 observed cells (100 configurations by 200 questions). The adaptive replay has 5,488 on the same axes.
 
 ## Where to make changes
 

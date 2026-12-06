@@ -41,10 +41,9 @@ Rules that follow from this:
 - The two options are independent. A user can share only numbers, only text, both, or neither (in which case nothing is uploaded).
 - Before evaluation, the runner prints the enabled categories, how to disable each, where the file will be saved and whether it will be shared remotely.
 
-Enter `1,2` for both, `1` for numerical results only, `2` for original questions and final agent
-answers only, or `0` to continue without sharing. Press Enter to accept the displayed settings (both categories on first use).
-The runner remembers the interactive choice under `~/.agentopt/sharing-v1/` for each local
-receiver port or team HTTPS URL. Saving locally only has a separate preference. To change a remembered choice,
+Answer the numerical-results question first, then the question about sharing original questions and final answers.
+Each accepts `y` or `n`. Press Enter to accept the capitalized default for that question (yes on first use).
+The runner remembers both answers for each receiver. Saving locally only has a separate preference. To change a remembered choice,
 run with `--review-sharing`. A disabled command-line category stays off for that run.
 Without an interactive terminal, the run uses the saved settings or, on first use, enables both categories. Category flags override these settings for the run.
 Unattended callers may explicitly pass `--confirm-sharing` and their category flags for one run.

@@ -156,6 +156,8 @@ Provide your agent class, candidate models for each role, evaluation examples, a
 
 The [Run Your Benchmark guide](docs/getting-started/your-benchmark.md) covers loading JSONL examples, connecting your agent, setting budgets, and saving results. For a command-line entry point, use [the benchmark runner](examples/selection/README.md#run-your-own-benchmark).
 
+On the `auto-upload` branch, the first interactive run asks two yes/no questions before evaluation. You can share numerical results for the test Explorer and separately choose whether to archive the original questions and final answers privately. In unattended runs, both categories default to on unless you set sharing options or have saved preferences. See [sharing settings](docs/submission-format.md#two-consent-options).
+
 ## Frameworks and examples
 
 Examples cover OpenAI Agents SDK, LangChain, LangGraph, CrewAI, LlamaIndex, AG2, and plain Python with an OpenAI-compatible API. Command-line examples include Gemini CLI, OpenHarness, Terminal Bench, and OpenClaw. Availability and setup vary by framework and feature; consult the example notes.

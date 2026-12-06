@@ -408,9 +408,9 @@
   var siteHeader = document.querySelector('.md-header');
   function headerHeight() { return siteHeader ? siteHeader.offsetHeight : 0; }
   function fitOrbitOnScreen() {
-    var card = $('.chart-card');
-    if (!getComputedStyle(card).getPropertyValue('--fit-orbit').trim()) return;
-    var bounds = card.getBoundingClientRect(), top = headerHeight() + 8;
+    var plots = $('.panels.p3');
+    if (!getComputedStyle(plots).getPropertyValue('--fit-orbit').trim()) return;
+    var bounds = plots.getBoundingClientRect(), top = headerHeight() + 8;
     if (bounds.top < top || bounds.bottom > window.innerHeight) window.scrollBy(0, bounds.top - top);
   }
 

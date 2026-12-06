@@ -76,22 +76,11 @@
 #fr-app .projections { display: grid; gap: 6px; min-width: 0; }
 #fr-app .projections .pw + .pw { border-top: 1px solid var(--line); }
 @container (min-width: 760px) {
-  #fr-app .chart-card:has(.orbit) {
+  #fr-app .panels.p3 {
     --fit-orbit: 1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-    gap: 6px 12px;
-    height: clamp(470px, calc(100dvh - var(--explorer-header, 114px) - 20px), 950px);
-    scroll-margin-top: calc(var(--explorer-header, 114px) + 8px);
+    height: clamp(420px, calc(100dvh - var(--explorer-header, 114px) - 24px), 740px);
+    grid-template-rows: minmax(0, 1fr);
   }
-  #fr-app .chart-card:has(.orbit) > #viewbar,
-  #fr-app .chart-card:has(.orbit) > .sortrow { align-self: center; justify-self: end; margin: 0; }
-  #fr-app .chart-card:has(.orbit) > .legend { grid-area: 2 / 1; align-self: center; margin: 0; }
-  #fr-app .chart-card:has(.orbit) > .sortrow { grid-area: 2 / 2; }
-  #fr-app .chart-card:has(.orbit) > .plot { grid-column: 1 / -1; min-height: 0; }
-  #fr-app .chart-card:has(.orbit) > .hint { grid-column: 1 / -1; margin: 0; }
-  #fr-app .panels.p3 { height: 100%; grid-template-rows: minmax(0, 1fr); }
   #fr-app .orbit, #fr-app .projections .pw { min-height: 0; }
   #fr-app .orbit-chart { flex: 1 1 0; height: 0; }
   #fr-app .projections { grid-template-rows: repeat(3, minmax(0, 1fr)); }

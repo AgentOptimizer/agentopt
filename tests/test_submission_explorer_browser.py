@@ -237,8 +237,8 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             for height in (720, 900):
                 page.set_viewport_size({"width": 1450, "height": height})
                 page.wait_for_function("""() => {
-                    const card = document.querySelector('.chart-card').getBoundingClientRect();
-                    return card.top >= 0 && card.bottom <= innerHeight &&
+                    const plots = document.querySelector('.panels.p3').getBoundingClientRect();
+                    return plots.top >= 0 && plots.bottom <= innerHeight &&
                         [...document.querySelectorAll('.projections .pw')].every(panel =>
                             Math.abs(panel.clientHeight - panel.querySelector('svg.chart').getBoundingClientRect().height) <= 1);
                 }""")

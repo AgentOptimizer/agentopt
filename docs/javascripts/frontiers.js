@@ -502,6 +502,7 @@
     else if (getComputedStyle(wr).getPropertyValue('--fit-orbit').trim()) hgt = Math.max(1, wr.clientHeight);
     else hgt = Math.round(Math.min(220, Math.max(170, w * 0.48)));
     var m = { l: big ? 58 : 52, r: 16, t: mode === '3d' ? 16 : 38, b: big ? 50 : 46 };
+    if (mode === '3d') m.l = 64;
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
       width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: '-1',

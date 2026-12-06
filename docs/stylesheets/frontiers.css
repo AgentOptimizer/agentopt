@@ -75,6 +75,9 @@
 #fr-app .orbit-caption::before { content: ''; display: inline-block; width: 12px; height: 9px; background: color-mix(in srgb, var(--text-2) 12%, transparent); border: 1px solid var(--dim); margin-right: 6px; }
 #fr-app .projections { display: grid; gap: 6px; min-width: 0; }
 #fr-app .projections .pw + .pw { border-top: 1px solid var(--line); }
+@container (min-width: 651px) {
+  #fr-app .projections { margin-left: -5px; }
+}
 @container (min-width: 760px) {
   #fr-app .panels.p3 {
     --fit-orbit: 1;

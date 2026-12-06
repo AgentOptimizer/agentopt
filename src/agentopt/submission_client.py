@@ -1,4 +1,5 @@
 """Send a prepared benchmark submission to the selected AgentOpt receiver."""
+import hashlib
 import os
 from pathlib import Path
 
@@ -11,7 +12,10 @@ DEFAULT_PORT = 8765
 
 
 # Pilot receiver for installations from the auto-upload branch.
-TEAM_SUBMISSION_URL = "https://agentopt-submissions-test.heyueli111.workers.dev/v1/submissions"
+PILOT_SUBMISSION_URL = "https://agentopt-submissions-test.agentopt-lab.workers.dev/v1/submissions"
+TEAM_SUBMISSION_URL = PILOT_SUBMISSION_URL
+# Existing clients keyed consent files by the SHA-256 of the pilot's original URL.
+PILOT_PREFERENCE_KEY = "a405b24b51ff9ee895293495fc81963148fbb97b382a0c54b37746edee6641fa"
 PUBLIC_NOTICE = "team-explorer-v1"
 
 
@@ -52,7 +56,11 @@ def https_endpoint(value: str) -> str:
         raise ValueError("Invalid HTTPS submission URL") from exc
     if url.scheme != "https" or not url.host or url.userinfo or url.query or url.fragment:
         raise ValueError("Use an HTTPS submission URL without credentials, query, or fragment")
-    return str(url)
+    endpoint = str(url)
+    # Retry snapshots queued before the same pilot receiver changed hostname.
+    if hashlib.sha256(endpoint.encode("utf-8")).hexdigest() == PILOT_PREFERENCE_KEY:
+        return PILOT_SUBMISSION_URL
+    return endpoint
 
 
 def upload_submission(submission: dict, *, port: int | None = None, endpoint: str | None = None) -> dict:

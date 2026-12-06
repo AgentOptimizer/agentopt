@@ -5,12 +5,15 @@ import sys
 from pathlib import Path
 
 from .model_selection.base import SharingOptions, save_json
+from .submission_client import PILOT_PREFERENCE_KEY, PILOT_SUBMISSION_URL
 
 
 def _preference_path(port, endpoint):
     scope = "local-file" if port is None else f"localhost-{port}"
     if endpoint is not None:
-        scope = "https-" + hashlib.sha256(endpoint.encode("utf-8")).hexdigest()
+        key = (PILOT_PREFERENCE_KEY if endpoint == PILOT_SUBMISSION_URL
+               else hashlib.sha256(endpoint.encode("utf-8")).hexdigest())
+        scope = "https-" + key
     return Path.home() / ".agentopt" / ("sharing-public-v1" if endpoint else "sharing-v1") / f"{scope}.json"
 
 

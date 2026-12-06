@@ -1,0 +1,120 @@
+"""Durable, per-user delivery of explicitly shared benchmark snapshots."""
+from contextlib import closing
+import json
+import logging
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+
+from .submission_client import SubmissionUploadError, https_endpoint, upload_submission
+
+
+def _database():
+    return Path.home() / ".agentopt" / "outbox" / "pending.sqlite3"
+
+
+def enqueue_submission(doc, *, endpoint=None, port=None):
+    if endpoint is not None:
+        destination = https_endpoint(endpoint)
+    elif type(port) is int and 1 <= port <= 65535:
+        destination = str(port)  # Explicit loopback test receiver.
+    else:
+        raise ValueError("An upload destination is required")
+    database = _database()
+    database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    key = (destination, doc["submission_id"])
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS pending (
+            destination TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL DEFAULT 0,
+            rejection TEXT, PRIMARY KEY (destination, id))""")
+        db.execute("INSERT INTO pending(destination,id,payload) VALUES(?,?,?) "
+                   "ON CONFLICT(destination,id) DO NOTHING", (*key, payload))
+        if db.execute("SELECT payload FROM pending WHERE destination=? AND id=?", key).fetchone()[0] != payload:
+            raise ValueError("Conflicting queued content for this submission ID")
+    resume_pending()
+
+
+def _launch(database):
+    options = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+               if os.name == "nt" else {"start_new_session": True})
+    return subprocess.Popen(
+        [sys.executable, "-m", "agentopt.submission_outbox", str(database)],
+        cwd=Path(__file__).resolve().parents[1], stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **options,
+    )
+
+
+def resume_pending():
+    """Wake delivery on an upload-enabled launch, even if this run adds nothing."""
+    database = _database()
+    try:
+        if database.is_file():
+            with closing(sqlite3.connect(database)) as db:
+                if db.execute("SELECT 1 FROM pending WHERE rejection IS NULL LIMIT 1").fetchone():
+                    _launch(database)
+    except (OSError, sqlite3.Error) as exc:
+        logging.getLogger(__name__).warning("Could not start background upload; will retry on next launch: %s", exc)
+
+
+def _deliver(db, row):
+    destination, sid, payload, attempts = row
+    key = (destination, sid)
+    target = {"port": int(destination)} if destination.isdecimal() else {"endpoint": destination}
+    try:
+        upload_submission(json.loads(payload), **target)
+    except SubmissionUploadError as exc:
+        if exc.retryable:
+            delay = min(300, 2 ** min(attempts + 1, 9))
+            db.execute("UPDATE pending SET attempts=attempts+1, due=? WHERE destination=? AND id=?",
+                       (time.time() + delay, *key))
+            return
+        rejection = str(exc)
+    except ValueError as exc:
+        rejection = str(exc)
+    else:
+        # Both a fresh receipt and an already-stored receipt confirm this exact ID.
+        db.execute("DELETE FROM pending WHERE destination=? AND id=?", key)
+        return
+    db.execute("UPDATE pending SET rejection=? WHERE destination=? AND id=?", (rejection, *key))
+
+
+def drain(database):
+    # This separate SQLite lock is released by the OS on exit, including crashes.
+    # The foreground can always enqueue while a worker is waiting on the network.
+    with closing(sqlite3.connect(database.with_suffix(".lock"), timeout=0)) as lock, \
+            closing(sqlite3.connect(database, isolation_level=None)) as db:
+        try:
+            lock.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode == sqlite3.SQLITE_BUSY:
+                return
+            raise
+        while True:
+            next_job = db.execute("SELECT rowid,due FROM pending WHERE rejection IS NULL "
+                                  "ORDER BY due,rowid LIMIT 1").fetchone()
+            if next_job is None:
+                # Serialize worker exit with enqueue: either we see the new row,
+                # or its producer starts a successor after we release the lock.
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute("SELECT 1 FROM pending WHERE rejection IS NULL LIMIT 1").fetchone():
+                    lock.rollback()
+                    db.commit()
+                    return
+                db.commit()
+                continue
+            rowid, due = next_job
+            wait = due - time.time()
+            if wait > 0:
+                time.sleep(min(wait, 5))
+                continue
+            row = db.execute("SELECT destination,id,payload,attempts FROM pending WHERE rowid=?", (rowid,)).fetchone()
+            _deliver(db, row)
+
+
+if __name__ == "__main__":
+    drain(Path(sys.argv[1]))

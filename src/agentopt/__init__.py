@@ -76,6 +76,8 @@ def get_current_session_proxy() -> Optional[SessionProxy]:
 
 from .base_models import AgentFn, Dataset, EvalFn, ModelsConfig
 from .routing import RandomRouter, Router
+from .model_selection.base import SharingOptions
+from .submission_client import upload_submission
 from .model_selection import (
     BaseModelSelector,
     DatapointResult,
@@ -113,7 +115,7 @@ _MODE_METHODS = {
 
 def ModelSelector(
     agent=None, models=None, eval_fn=None, dataset=None, method="auto",
-    *, objective_mode="single", **kwargs,
+    *, objective_mode="single", submission_url=None, upload=True, benchmark_name=None, **kwargs,
 ):
     """Create a selector for a single score or an accuracy/cost frontier.
 
@@ -145,7 +147,17 @@ def ModelSelector(
     elif cls is RandomSearchModelSelector:
         kwargs["objective_mode"] = objective_mode
         kwargs["sampling"] = "questions" if method == "random_questions" else "configurations"
-    return cls(agent=agent, models=models, eval_fn=eval_fn, dataset=dataset, **kwargs)
+    from .submission_client import https_endpoint
+    selector = cls(agent=agent, models=models, eval_fn=eval_fn, dataset=dataset, **kwargs)
+    if not upload:
+        selector._resume_uploads = False
+        selector._submission_url = None
+    elif submission_url is not None:
+        selector._confirmed_destination = True
+        selector._submission_url = https_endpoint(submission_url)
+    if benchmark_name is not None:
+        selector._benchmark_name = benchmark_name
+    return selector
 
 
 __all__ = [
@@ -153,6 +165,8 @@ __all__ = [
     "__version__",
     # Core API
     "ModelSelector",
+    "SharingOptions",
+    "upload_submission",
     "BaseModelSelector",
     "LLMTracker",
     "CallRecord",

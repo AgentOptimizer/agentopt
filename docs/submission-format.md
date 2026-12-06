@@ -1,17 +1,34 @@
 # Results Submission Format
 
-This page defines the file a user's AgentOpt client uploads when they choose to share results. It is the contract between the package (which writes it), the backend API (which validates and sanitizes it), and the website (which displays what is stored). Format version: **1.0**.
+This page defines the submission shared by the package, backend and website. Version **1.1** carries a sparse evaluation matrix. The builder and validator also support the **1.0** summary format described below.
 
 ```
-AgentOpt package --opt in--> submission file --upload--> backend API --> database --> website
-  results.json                (this page)               (validate, sanitize)
+Runner or Python SDK --> submission JSON --> receiver --> SQLite index / optional private HF bucket
 ```
 
 A submission is built from the `results.json` that AgentOpt already writes (a dumped [`SelectionResults`](api/results.md)), plus a few facts the package cannot know on its own, such as the benchmark's name and the user's consent choices.
 
+## Reconstruct a matrix (1.1)
+
+The final selector result records the complete candidate and question axes. The builder includes them when numerical sharing and per-question records are enabled. Older results without axes use the 1.0 summary format; their observed rows alone cannot identify an entirely untested configuration.
+
+- Each entry in `matrix.configurations` has a distinct ID and a role-to-model mapping. Match that mapping to `numerical_results[].config`. The axis includes configurations with no observations.
+- The ordered `matrix.question_ids` includes every question. A datapoint's zero-based `index` selects its question ID. Native runs use dataset positions as IDs; replays retain the archived IDs and order.
+- Initialize the grid as missing. For each datapoint, fill its cell with `score`, `latency_seconds` and `deployment_cost_usd`. A zero score or zero cost is observed. A null cost means the cell was observed but its price is unknown. A missing pair means the run did not evaluate it.
+- `matrix.latency_metric` is `agent_runtime_with_cache_adjustment_seconds` for the package timer around the agent invocation, including cached-call latency adjustments and excluding scoring. For the archived QA replay it is `cumulative_llm_server_seconds`, the sum of successful model calls' server latencies. That measure excludes tool and network time.
+- Native token counts can be keyed by model. Replays that only have workflow-wide counts can supply `total_input_tokens` and `total_output_tokens` per cell.
+
+Convert and check the archived example locally:
+
+```shell
+python scripts/validate_submission.py build-replay examples/selection/hotpotqa-upload-adaptive.json --out submission.json
+python scripts/validate_submission.py validate submission.json
+```
+
 ## Two consent options
 
-A user chooses each of these separately. **Both are on by default**, because the more results that are shared, the more useful the comparison is. They are never mixed: turning one off removes only its section.
+Both sharing options start selected. The benchmark runner asks for an explicit choice before
+the first evaluation for each receiver.
 
 | Option | Section it controls | What it contains |
 |:---|:---|:---|
@@ -20,13 +37,94 @@ A user chooses each of these separately. **Both are on by default**, because the
 
 Rules that follow from this:
 
-- `consent` always records the user's actual choice, and the matching section must be present when it is `true` and **absent** when it is `false`. The validator rejects both mismatches.
+- `consent` always records the effective sharing settings, and the matching section must be present when it is `true` and **absent** when it is `false`. The validator rejects both mismatches.
 - The two options are independent. A user can share only numbers, only text, both, or neither (in which case nothing is uploaded).
-- The client should tell the user, before the first upload, what each option sends and how to change it. Suggested wording:
+- Before evaluation, the runner prints the enabled categories, how to disable each, where the file will be saved and whether it will be shared remotely.
 
-> **Share results with the AgentOpt community?** If you choose to share, AgentOpt uploads (1) **numerical results**: which models you compared, their scores, costs and latencies; and (2) **questions and responses**: the text of your benchmark questions and the models' answers. Both are on by default. You can turn either one off, now or later in settings, and each works independently. Questions and responses may contain private information, so turn that option off if your data is sensitive.
+Answer the numerical-results question first, then the question about sharing original questions and final answers.
+Each accepts `y` or `n`. Press Enter to accept the capitalized default for that question (yes on first use).
+The runner remembers both answers for each receiver. Saving locally only has a separate preference. To change a remembered choice,
+run with `--review-sharing`. A disabled command-line category stays off for that run.
+Without an interactive terminal, the run uses the saved settings or, on first use, enables both categories. Category flags override these settings for the run.
+Unattended callers may explicitly pass `--confirm-sharing` and their category flags for one run.
 
 `consent.notice_version` is optional and records which wording the user saw.
+
+### Submit from a runner or Python
+
+The installed `agentopt-benchmark` command and Python selectors use the team's
+production HTTPS receiver by default. Choose which data to share at the prompt.
+To use another receiver, set `AGENTOPT_SUBMISSION_URL` to its full HTTPS submission URL,
+pass `--submission-url` to the command, or pass `submission_url` to `ModelSelector`.
+An explicitly empty environment setting disables the default address.
+
+The runner saves the export beside the results. The Python selector also queues a submission on
+completion, including a cooperative stop. It saves each remote export under
+`~/.agentopt/submissions/<submission_id>.json` before transmission.
+The usual Python entry point handles sharing and upload:
+
+```python
+selector = ModelSelector(agent=Agent, models=models, dataset=dataset, eval_fn=score,
+                         benchmark_name="My benchmark")
+result = selector.select_best()
+```
+
+To share only numerical results in an unattended Python run, set
+`sharing=SharingOptions(numerical_results=True, questions_and_responses=False)`
+on the selector. Use `upload=False` for local export only.
+The runner and selector commit a copy of the selected JSON and its original destination
+to `~/.agentopt/outbox/pending.sqlite3` before returning. A detached process sends
+it and retries transient failures with a delay starting at two seconds and capped at
+five minutes. Closing the terminal after the local result returns leaves delivery running.
+After a shutdown, the next upload-enabled benchmark or selector run resumes pending
+deliveries, including ones queued for a previous destination. Explicit `--no-upload`
+and `upload=False` skip starting delivery. Sharing choices apply to the current run.
+Only a matching stored or already-stored receipt removes a pending item. Permanent
+rejections, including conflicting content (HTTP 409), remain in the queue with a
+`rejection` message. The saved JSON can also be replayed with the synchronous
+`upload_submission(doc, endpoint=url)` helper.
+
+### Private storage and the public Explorer
+
+The Cloudflare Workers receiver and offline integration instructions are in
+`deploy/cloudflare/README.md` in the source checkout.
+
+Run a single receiver with `agentopt serve-submissions --hf-bucket OWNER/BUCKET --database /path/to/index.sqlite3`.
+Install the `submission-hub`
+extra and provision a private bucket and a scoped write credential on the receiver.
+Each accepted JSON is archived at `submissions/<submission_id>.json`. On startup
+the receiver rebuilds or verifies its SQLite index from the bucket. Use one writer
+per bucket. The default bind address is loopback; configure HTTPS on your host.
+
+The numeric-only endpoint is `GET /v1/explorer/runs`. Public entries require the
+public Explorer sharing notice, numerical consent and plottable observations.
+Earlier local-only consents stay private. The Pages workflow sets
+`AGENTOPT_EXPLORER_FEED_URL` to the production feed when it builds the site.
+Subsequent refreshes load new runs without a docs deployment. Dataset text, cache
+records and storage credentials stay on the receiver.
+
+Each independent selection gets a random `run_id`. Resuming an existing checkpoint
+reuses that ID. The default view keeps a snapshot when no other snapshot of the
+same run has all its measured cells with matching values plus additional coverage.
+Incomparable snapshots and independent repetitions remain visible. Older submissions
+without lineage keep their own entry.
+Use `--submission-output PATH` to choose a different filename. Use `--no-share-text`
+or `--no-share-numerical-results` to disable either category. Disabling both skips the
+sharing file and the request. Use `--no-upload` to keep the sharing file locally.
+If the receiver is offline, the run keeps both files and reports that delivery is unconfirmed.
+Retry the saved file before another run writes to the same path.
+
+Text capture pairs the input question with the final return value of `agent.run` for each successfully
+evaluated cell. The standard results JSON contains metrics only. For structured inputs or outputs,
+pass field selectors such as `SharingOptions(question_text=lambda x: x["question"], response_text=lambda x: x["answer"])`.
+Only string selections are eligible. The exporter reports incomplete text coverage when text is unavailable.
+Text-only submissions retain benchmark identifiers and coverage counts but omit scores, costs and timing.
+
+With text enabled, a Gittins checkpoint also saves the selected question and answer for each new cell.
+Resuming with text disabled excludes saved text from the submission. Earlier checkpoints and cells
+recorded with text disabled have no answers to recover. Changing settings affects future exports;
+previously saved files keep their original contents. The tracker’s local API response cache has its own setting,
+`LLMTracker(cache=False)`.
 
 ## Structure
 
@@ -50,7 +148,7 @@ Full examples are in [`examples/submission/`](https://github.com/AgentOptimizer/
 
 | Field | Required | Meaning |
 |:---|:---|:---|
-| `schema_version` | yes | Always `"1.0"`. A change that breaks readers bumps this. |
+| `schema_version` | yes | `"1.0"` for summary submissions or `"1.1"` for matrix submissions. |
 | `submission_id` | yes | Random lowercase UUID made by the client. The backend can use it to ignore a retried upload. It identifies the file, not the person. |
 | `created_at` | yes | UTC time, like `2026-11-29T22:00:00Z`. |
 | `agentopt_version` | no | Package version that produced the file. |
@@ -123,10 +221,79 @@ It checks types and size limits, rejects unknown fields, enforces the consent ru
 
 Size limits in 1.0: up to 10,000 configurations, 100,000 questions, 20 roles, 20,000 characters per question and 50,000 per response. The backend may set lower request limits.
 
+## Send a saved submission to the local API
+
+From a checkout with AgentOpt installed, start the receiver in one terminal.
+
+```shell
+agentopt serve-submissions
+```
+
+The receiver listens on `127.0.0.1:8765` and prints the path of its SQLite database
+(default `instance/submissions.sqlite3` in the working directory). Use `--database PATH` and
+`--port PORT` to change these settings. Run the benchmark in a second terminal;
+pass `--submission-port 8765` to target that local receiver, or supply its configured port.
+To retry a saved file manually, use the following command (`curl.exe` on Windows PowerShell).
+
+```shell
+curl -i -H "Content-Type: application/json" --data-binary "@submission.json" http://127.0.0.1:8765/v1/submissions
+```
+
+For a team upload, use the same HTTPS URL you passed to `--submission-url` in place
+of the localhost URL above. Send the saved file as-is to reuse its submission ID.
+
+The API validates each file (up to 32 MiB) and checks both sharing choices before opening a write
+transaction. A new submission returns HTTP 201 and its ID. Reposting the same JSON with the same ID
+returns 200. Reusing that ID for different content returns 409 and preserves the original.
+Malformed JSON returns 400. A format or consent mismatch, including both options disabled, returns 422.
+
+Each accepted ID has one row in `submissions`. Its `result_json` contains the envelope, matrix
+and numerical results as supplied. For text sharing, a separate row in `submission_text`
+holds `records_json` under the same ID. The receiver commits both together.
+To inspect stored runs without reading any questions or answers, query the database:
+
+```sql
+SELECT submission_id, json_extract(result_json, '$.benchmark.name') AS benchmark,
+       json_extract(result_json, '$.run.evaluated_cells') AS evaluated_cells
+FROM submissions;
+```
+
 ## Notes for the backend
 
 - Treat every upload as untrusted. Re-run these checks on the server and apply your own sanitizing; client-side validation is a courtesy only.
 - Store `questions_and_responses` separately from `numerical_results`, with its own access and retention rules, because of the privacy difference.
 - The file has no user identifier or API key by design. Authentication, rate limiting, and deleting a user's data on request are backend decisions that this format does not cover.
 - Display only `numerical_results` by default. Showing question or response text publicly should be a separate decision.
-- Latency is the package's own measurement. Benchmarks that report latency differently, such as HotpotQA and MathQA in the paper data, should say so in `benchmark.description` rather than assume it matches.
+- Interpret 1.1 latencies according to `matrix.latency_metric`. For older summaries, consult the benchmark description before comparing latency across runs.
+
+
+## Preview stored runs in the local Pareto Explorer
+
+From the repository root, build a dedicated site directory and start the receiver
+with the local Explorer enabled. Keep the database outside the built site directory.
+
+```sh
+python -m pip install -e ".[docs]"
+python -m mkdocs build -d site
+agentopt serve-submissions --database instance/submissions.sqlite3 --explorer-site site
+```
+
+Open http://127.0.0.1:8765/benchmark-results/frontiers/ . In another terminal
+build and submit the recorded, numbers-only HotpotQA run:
+
+```sh
+python scripts/validate_submission.py build-replay examples/selection/hotpotqa-upload-full.json --out hotpotqa-full.json
+curl -H "Content-Type: application/json" --data-binary @hotpotqa-full.json http://127.0.0.1:8765/v1/submissions
+```
+
+Refresh the page and select HotpotQA under **Submitted runs**. The numerical
+view appends eligible runs to the built paper benchmarks on each request.
+It includes version 1.1 full and sparse matrices with numerical sharing enabled and a
+known cost for every observed cell. Distinct role assignments use the submitted model
+mapping. Quality and latency are per-question averages, and deployment cost
+is USD per 1,000 queries. The chart identifies the latency definition and
+evaluated-cell coverage. Text records remain in the receiver's separate table.
+For sparse runs, each point averages only the questions measured for that assignment.
+Untested assignments contribute to the coverage denominator and have no point on the plot.
+The observed frontier can change as new questions are evaluated. Runs with unknown deployment
+cost remain in storage. The normal GitHub Pages build uses its static data.

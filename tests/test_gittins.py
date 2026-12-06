@@ -95,6 +95,10 @@ def test_complete_multi_frontier_and_explicit_preference():
     assert result.stop_reason == "all_arms_completed"
     assert result.total_evaluations == 8
     assert tracker.stopped
+    axes = result.model_dump(mode="json")["matrix"]
+    assert axes["latency_metric"] == "agent_runtime_with_cache_adjustment_seconds"
+    assert axes["question_ids"] == ["0", "1"]
+    assert {c["roles"]["solver"] for c in axes["configurations"]} == {r.combo["solver"] for r in result}
     assert result.get_best() is None
     assert result.get_best_combo() is None
     assert [r.combo["solver"] for r in result.recommendations] == ["cheap", "middle", "expensive"]
@@ -158,6 +162,9 @@ def test_two_node_workflow_cost_and_combination_recommendations():
     assert len(result.recommendations) == 3
     assert result.choose(max_cost_usd=0.004).combo == {"planner": "p-strong", "solver": "s-cheap"}
     assert all(len(record.input_tokens) == 2 for record in result)
+    for record in result.model_dump(mode="json")["results"]:
+        for cell in record["datapoint_results"]:
+            assert cell["deployment_cost_usd"] == pytest.approx(sum(cell["input_tokens"].values()) / 1_000_000)
 
 
 @pytest.mark.parametrize("async_agent", [False, True])

@@ -2,6 +2,7 @@
 Type definitions for agentopt.
 """
 
+from pathlib import PureWindowsPath
 from typing import Any, Callable, Dict, List, Sequence, Tuple, Union
 
 
@@ -14,6 +15,21 @@ ModelsConfig = Dict[str, List[ModelCandidate]]
 # Dataset: any Sequence of (input_data, expected_answer) pairs.
 # Accepts list, tuple, or any custom class with __getitem__ and __len__.
 Dataset = Sequence[Tuple[Any, Any]]
+
+
+def dataset_display_name(dataset: Any) -> str:
+    """Use an existing dataset label without inspecting individual examples."""
+    for source, key in ((dataset, "name"), (dataset, "dataset_name"),
+                        (getattr(dataset, "info", None), "dataset_name")):
+        label = getattr(source, key, None)
+        if isinstance(label, str) and label.strip():
+            label = " ".join(label.split())
+            path = PureWindowsPath(label)
+            if path.anchor:
+                label = path.stem
+            if label and label.isprintable():
+                return label[:200]
+    return "Custom dataset"
 
 
 def validate_dataset(dataset: Any) -> None:

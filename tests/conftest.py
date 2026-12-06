@@ -7,6 +7,12 @@ import threading
 import pytest
 from aiohttp import web
 
+
+@pytest.fixture(autouse=True)
+def offline_submission_default(monkeypatch):
+    """Keep test runs and their subprocesses off the shared pilot receiver."""
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "")
+
 # ---------------------------------------------------------------------------
 # Standard mock LLM response (OpenAI chat completions format)
 # ---------------------------------------------------------------------------

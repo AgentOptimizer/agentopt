@@ -237,6 +237,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
         lambda_cost: float = 0.0,
         lambda_latency: float = 0.0,
         max_search_cost_usd: Optional[float] = None,
+        sharing=None,
     ) -> None:
         super().__init__(
             agent=agent,
@@ -247,7 +248,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
             tracker=tracker,
             lambda_cost=lambda_cost,
             lambda_latency=lambda_latency,
-            max_search_cost_usd=max_search_cost_usd,
+            max_search_cost_usd=max_search_cost_usd, sharing=sharing,
         )
         self.a = float(a)
         self.observation_budget_fraction = _resolve_observation_budget_fraction(
@@ -257,7 +258,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
 
     def select_best(
         self, parallel: bool = False, max_concurrent: int = 20, *,
-        on_update=None, stop_event=None,
+        on_update=None, stop_event=None, show_ui=None,
     ) -> SelectionResults:
         """Run matrix UCB.
 
@@ -266,7 +267,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
         at once.
         """
         return super().select_best(parallel=False, max_concurrent=max_concurrent,
-                                   on_update=on_update, stop_event=stop_event)
+                                   on_update=on_update, stop_event=stop_event, show_ui=show_ui)
 
     def _run_selection(
         self, parallel: bool = False, max_concurrent: int = 20,

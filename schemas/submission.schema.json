@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agentoptimizer.github.io/agentopt/schemas/submission.schema.json",
   "title": "AgentOpt results submission",
-  "description": "Format v1.0. Rules that a schema cannot express (consistency between fields, duplicate configurations, secret scan) are checked by scripts/validate_submission.py.",
+  "description": "Format 1.0 supports summaries; 1.1 describes a sparse evaluation matrix with complete axes.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,14 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
     "submission_id": {
       "type": "string",
@@ -158,7 +165,6 @@
     },
     "numerical_results": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 10000,
       "items": {
         "type": "object",
@@ -280,6 +286,21 @@
                     "minLength": 1,
                     "maxLength": 200
                   }
+                },
+                "deployment_cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "total_input_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total_output_tokens": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }
@@ -353,6 +374,58 @@
           }
         }
       }
+    },
+    "matrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question_ids",
+        "configurations",
+        "latency_metric"
+      ],
+      "properties": {
+        "question_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "configurations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "roles"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "roles": {
+                "$ref": "#/properties/numerical_results/items/properties/config"
+              }
+            }
+          }
+        },
+        "latency_metric": {
+          "enum": [
+            "agent_runtime_with_cache_adjustment_seconds",
+            "cumulative_llm_server_seconds"
+          ]
+        }
+      }
     }
   },
   "allOf": [
@@ -378,6 +451,39 @@
           "required": [
             "numerical_results"
           ]
+        },
+        "properties": {
+          "run": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "selection_cost_usd"
+                  ]
+                },
+                {
+                  "required": [
+                    "selection_wall_time_seconds"
+                  ]
+                }
+              ]
+            }
+          },
+          "questions_and_responses": {
+            "items": {
+              "properties": {
+                "responses": {
+                  "items": {
+                    "not": {
+                      "required": [
+                        "score"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -403,6 +509,79 @@
           "required": [
             "questions_and_responses"
           ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "1.1"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "matrix",
+          "numerical_results"
+        ],
+        "properties": {
+          "numerical_results": {
+            "items": {
+              "required": [
+                "datapoints"
+              ],
+              "properties": {
+                "datapoints": {
+                  "minItems": 1,
+                  "items": {
+                    "required": [
+                      "deployment_cost_usd"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "matrix"
+          ]
+        },
+        "properties": {
+          "numerical_results": {
+            "minItems": 1,
+            "items": {
+              "properties": {
+                "datapoints": {
+                  "items": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "deployment_cost_usd"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "total_input_tokens"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "total_output_tokens"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

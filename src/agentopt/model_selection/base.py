@@ -9,9 +9,12 @@ import json
 import logging
 import math
 import os
+import sqlite3
 import tempfile
 import time
+from uuid import uuid4
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Lock
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
@@ -25,6 +28,7 @@ from ..base_models import (
     EvalFn,
     ModelCandidate,
     ModelsConfig,
+    dataset_display_name,
     validate_dataset,
 )
 from ..model_price import compute_price
@@ -48,12 +52,30 @@ def save_json(path, payload):
             temporary.unlink()
 
 
+@dataclass(frozen=True)
+class SharingOptions:
+    """Select what to share. For structured values, select the public text field."""
+
+    numerical_results: bool = True
+    questions_and_responses: bool = True
+    question_text: Optional[Callable[[Any], str]] = None
+    response_text: Optional[Callable[[Any], str]] = None
+
+    def __post_init__(self):
+        if type(self.numerical_results) is not bool or type(self.questions_and_responses) is not bool:
+            raise TypeError("Sharing choices must be booleans")
+
+
 class DatapointResult(BaseModel):
     """Metrics for a single datapoint evaluation."""
 
+    _shared_text: Optional[Tuple[str, str]] = PrivateAttr(default=None)
     datapoint_index: int
     score: float
     latency_seconds: float
+    deployment_cost_usd: Optional[float] = Field(
+        default=None, description="Cost of this workflow evaluation at the run's token prices, if known."
+    )
     input_tokens: Dict[str, int] = Field(default_factory=dict)
     output_tokens: Dict[str, int] = Field(default_factory=dict)
 
@@ -120,10 +142,24 @@ class ModelResult(BaseModel):
         )
 
 
+class MatrixConfiguration(BaseModel):
+    id: str
+    roles: Dict[str, str]
+
+
+class EvaluationMatrix(BaseModel):
+    """Complete axes for indexing observed cells, including untested combinations."""
+
+    configurations: List[MatrixConfiguration]
+    question_ids: List[str]
+    latency_metric: str
+
+
 class SelectionResults(BaseModel):
     """Results from model selection."""
 
     results: List[ModelResult] = Field(default_factory=list)
+    matrix: Optional[EvaluationMatrix] = None
     is_final: bool = False
     stop_reason: Optional[str] = None
     stop_recommended: bool = False
@@ -133,6 +169,46 @@ class SelectionResults(BaseModel):
     selection_cost: Optional[float] = Field(
         default=None, description="Total selection cost in USD.",
     )
+
+    _run_id: Optional[str] = PrivateAttr(default=None)
+    _share_numbers: bool = PrivateAttr(default=False)
+    _share_text: bool = PrivateAttr(default=False)
+
+    def build_submission(self, *, name: str) -> Optional[dict]:
+        """Build the local sharing payload using the choices made before evaluation."""
+        from ..submission_format import build, validate
+
+        if not (self._share_numbers or self._share_text):
+            return None
+        records = None
+        if self._share_text:
+            by_question = {}
+            captured = 0
+            for row in self.results:
+                for dp in row.datapoint_results:
+                    if dp._shared_text is None:
+                        continue
+                    question, response = dp._shared_text
+                    record = by_question.setdefault(dp.datapoint_index, {
+                        "datapoint_index": dp.datapoint_index, "question": question, "responses": [],
+                    })
+                    if record["question"] != question:
+                        raise ValueError(f"Inconsistent shared question text at dataset index {dp.datapoint_index}")
+                    record["responses"].append({"config": row.combo, "response": response})
+                    captured += 1
+            records = [by_question[i] for i in sorted(by_question)]
+            if captured < self.total_evaluations:
+                logger.warning("Captured text for %d of %d completed cells. Check text extractors "
+                               "and whether resumed cells were recorded with text sharing enabled.",
+                               captured, self.total_evaluations)
+        doc = build(self.model_dump(mode="json"), name=name, num_questions=len(self.matrix.question_ids),
+                    share_numbers=self._share_numbers, text_records=records)
+        if self._run_id is not None:
+            doc["run_id"] = self._run_id
+        problems = validate(doc)
+        if problems:
+            raise ValueError("Invalid submission: " + " | ".join(problems))
+        return doc
 
     def __iter__(self):
         return iter(self.results)
@@ -582,7 +658,7 @@ class SelectionResults(BaseModel):
 
         Subplots: Accuracy vs Latency, Accuracy vs Price.
 
-        Requires ``matplotlib`` (install with ``pip install agentopt-py[plot]``).
+        Uses Matplotlib, included in the standard installation.
         If *path* is given the figure is saved to that file, otherwise
         ``plt.show()`` is called.
         """
@@ -591,7 +667,7 @@ class SelectionResults(BaseModel):
         except ImportError:
             raise ImportError(
                 "matplotlib is required for plot_pareto. "
-                "Install it with: pip install agentopt-py[plot]"
+                "Install it with: python -m pip install matplotlib"
             )
 
         # Deduplicate (same logic as __str__).
@@ -753,6 +829,7 @@ class BaseModelSelector(ABC):
         lambda_cost: float = 0.0,
         lambda_latency: float = 0.0,
         max_search_cost_usd: Optional[float] = None,
+        sharing: Optional[SharingOptions] = None,
     ) -> None:
         """
         Initialize the model selector.
@@ -791,6 +868,17 @@ class BaseModelSelector(ABC):
         if float(lambda_cost) < 0 or float(lambda_latency) < 0:
             raise ValueError("lambda_cost and lambda_latency must be non-negative")
 
+        if sharing is not None and not isinstance(sharing, SharingOptions):
+            raise TypeError("sharing must be SharingOptions or None")
+        from ..submission_client import team_endpoint
+        self._submission_run_id = None
+        self._confirmed_destination = False
+        self._resume_uploads = True
+        self._submission_url = team_endpoint()
+        self._benchmark_name = dataset_display_name(dataset)
+        self._configured_sharing = sharing
+        self._sharing = sharing or SharingOptions(False, False)
+        self._pending_text = {}
         validate_dataset(dataset)
         self._search_cost_limit = None
         if max_search_cost_usd is not None:
@@ -896,6 +984,23 @@ class BaseModelSelector(ABC):
         agent = self.agent(combo)
         return self._evaluate_agent(agent, evaluation_tasks, label, dp_offset=dp_offset)
 
+    def _sharing_text(self, value, extractor):
+        if not self._sharing.questions_and_responses:
+            return None
+        if extractor is not None:
+            try:
+                value = extractor(value)
+            except Exception:
+                # Extraction cannot change the score or expose the input in an error message.
+                return None
+        return value if isinstance(value, str) else None
+
+    def _capture_response(self, dp_id, question, actual):
+        if question:
+            response = self._sharing_text(actual, self._sharing.response_text)
+            if response is not None:
+                self._pending_text[dp_id] = (question, response)
+
     def _tracking_datapoint(self, label: str, number: int) -> str:
         # A caller may reuse its tracker across selections with the same model and questions.
         prefix = f"{label}::run_{self._selection_record_offset}" if self._selection_record_offset else label
@@ -924,6 +1029,7 @@ class BaseModelSelector(ABC):
                 break
             dp_id = self._tracking_datapoint(label, dp_offset + i)
             try:
+                question = self._sharing_text(input_data, self._sharing.question_text)
                 with self._tracker.track(data_id=dp_id, combo_id=label) as session:
                     start_time = time.monotonic()
                     actual_result = self._invoke_agent(agent, input_data)
@@ -932,6 +1038,7 @@ class BaseModelSelector(ABC):
                     # reflects what a real (uncached) run would cost.
                     cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
                     latency = wall_clock + cached_latency
+                self._capture_response(dp_id, question, actual_result)
                 score = float(self.eval_fn(expected_answer, actual_result))
                 scores.append(score)
                 latencies.append(latency)
@@ -986,6 +1093,7 @@ class BaseModelSelector(ABC):
                 if stop_before_cell is not None and stop_before_cell():
                     return
                 try:
+                    question = self._sharing_text(input_data, self._sharing.question_text)
                     with self._tracker.track(data_id=dp_id, combo_id=label) as session:
                         start_time = time.monotonic()
                         if is_async:
@@ -1001,6 +1109,7 @@ class BaseModelSelector(ABC):
                         # reflects what a real (uncached) run would cost.
                         cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
                         latency = wall_clock + cached_latency
+                    self._capture_response(dp_id, question, actual_result)
                     score = float(self.eval_fn(expected_answer, actual_result))
                     results[idx] = {"score": score, "latency": latency, "dp_id": dp_id}
                 except Exception as e:
@@ -1281,15 +1390,20 @@ class BaseModelSelector(ABC):
         results: List[DatapointResult] = []
         for j, dp_id in enumerate(datapoint_ids):
             inp_tok, out_tok = dp_tokens.get(dp_id, ({}, {}))
-            results.append(
-                DatapointResult(
-                    datapoint_index=j if datapoint_indices is None else datapoint_indices[j],
-                    score=scores[j],
-                    latency_seconds=latencies[j],
-                    input_tokens=inp_tok,
-                    output_tokens=out_tok,
-                )
+            point = DatapointResult(
+                datapoint_index=j if datapoint_indices is None else datapoint_indices[j],
+                score=scores[j],
+                latency_seconds=latencies[j],
+                deployment_cost_usd=(
+                    compute_price(inp_tok, out_tok, custom_prices=self._custom_prices)
+                    if inp_tok or out_tok else None
+                ),
+                input_tokens=inp_tok,
+                output_tokens=out_tok,
             )
+            if self._sharing.questions_and_responses:
+                point._shared_text = self._pending_text.get(dp_id)
+            results.append(point)
         return results
 
     @staticmethod
@@ -1463,6 +1577,25 @@ class BaseModelSelector(ABC):
     def _publish_update(self, result: SelectionResults, *, final: bool = False) -> SelectionResults:
         snapshot = result.model_copy(deep=True)
         snapshot.is_final = final
+        if final:
+            snapshot._run_id = self._submission_run_id
+            snapshot._share_numbers = self._sharing.numerical_results
+            snapshot._share_text = self._sharing.questions_and_responses
+            # Gittins freezes its inputs when checkpointing. Use the axes that
+            # were actually evaluated even if the caller later mutated its data.
+            candidates = getattr(self, "_run_combos", None)
+            dataset = getattr(self, "_run_dataset", self.dataset)
+            snapshot.matrix = EvaluationMatrix(
+                configurations=[
+                    MatrixConfiguration(
+                        id=f"cfg-{i}",
+                        roles={role: self._candidate_label(candidate) for role, candidate in combo.items()},
+                    )
+                    for i, combo in enumerate(candidates if candidates is not None else self._generate_combos(), 1)
+                ],
+                question_ids=[str(i) for i in range(len(dataset))],
+                latency_metric="agent_runtime_with_cache_adjustment_seconds",
+            )
         if not snapshot.stop_reason:
             snapshot.stop_reason = "completed" if final else "running"
         if final and self._should_stop():
@@ -1484,7 +1617,7 @@ class BaseModelSelector(ABC):
     def select_best(
         self, parallel: bool = False, max_concurrent: int = 20, *,
         on_update: Optional[Callable[[SelectionResults], Optional[bool]]] = None,
-        stop_event: Optional[Event] = None,
+        stop_event: Optional[Event] = None, show_ui=None,
     ) -> SelectionResults:
         """Evaluate candidates and return a final result.
 
@@ -1495,7 +1628,47 @@ class BaseModelSelector(ABC):
         cancel requests already scheduled. Read :attr:`latest_results` to
         inspect progress without a callback.
         """
+        from ..visualization.live_pareto import local_desktop_available
+        if show_ui is None:
+            show_ui = local_desktop_available()
+        if show_ui is not False:
+            return self._run_window(show_ui, parallel, max_concurrent, on_update, stop_event)
         return self._select_with_tracking(parallel, max_concurrent, on_update, stop_event)
+
+    def _run_window(self, show_ui, parallel, max_concurrent, on_update, stop_event, warm_start_max_concurrent=None):
+        from threading import current_thread, main_thread
+        from ..visualization import LiveParetoPlot
+        if current_thread() is not main_thread():
+            raise RuntimeError("The live UI must be opened on the main thread")
+        owns_view = show_ui is True
+        if owns_view:
+            export_dir = Path.cwd() / ".agentopt_cache" / "exports" / uuid4().hex
+            mode = getattr(self, "objective_mode", "single")
+            plot = LiveParetoPlot(output=export_dir / ("frontier.png" if mode == "multi" else "selection.png"),
+                                  total_questions=len(self.dataset), objective_mode=mode,
+                                  algorithm=type(self).__name__.removesuffix("ModelSelector"),
+                                  warm_total=len(self._all_combos()) * self.warm_size if hasattr(self, "warm_size") else None,
+                                  stop_event=stop_event)
+        elif isinstance(show_ui, LiveParetoPlot):
+            plot = show_ui
+            if stop_event is not None and stop_event is not plot.stop_event:
+                raise ValueError("Use the same stop_event for the plot and selector")
+        else:
+            raise TypeError("show_ui must be a boolean or a LiveParetoPlot")
+        try:
+            if owns_view:
+                export_dir.mkdir(parents=True, exist_ok=False)
+            results = plot.run(self, parallel=parallel, max_concurrent=max_concurrent, on_update=on_update,
+                               warm_start_max_concurrent=warm_start_max_concurrent)
+            if owns_view:
+                output = export_dir / "results.json"
+                save_json(output, results.model_dump(mode="json"))
+                plot.show_saved_results(output)
+                plot.wait_for_close()
+            return results
+        finally:
+            if owns_view:
+                plot.plt.close(plot.figure)
 
     def _select_with_tracking(self, parallel, max_concurrent, on_update, stop_event, **run_options):
         if not self._selection_lock.acquire(blocking=False):
@@ -1503,8 +1676,26 @@ class BaseModelSelector(ABC):
         self._on_update = on_update
         self._external_stop_event = stop_event
         self._latest_results = None
-        self._selection_started = time.monotonic()
         try:
+            self._submission_run_id = str(uuid4())
+            if self._resume_uploads:
+                from ..submission_outbox import resume_pending
+                resume_pending()
+            if self._submission_url or self._configured_sharing is None:
+                from ..sharing_preferences import choose_sharing
+                if self._submission_url:
+                    from dataclasses import replace
+                    limit = self._configured_sharing
+                    consent = choose_sharing(endpoint=self._submission_url,
+                                             benchmark_name=self._benchmark_name,
+                                             confirmed=self._confirmed_destination and limit is not None,
+                                             numbers=limit.numerical_results if limit else None,
+                                             text=limit.questions_and_responses if limit else None)
+                    self._sharing = replace(limit, numerical_results=consent.numerical_results,
+                                            questions_and_responses=consent.questions_and_responses) if limit else consent
+                else:
+                    self._sharing = choose_sharing(benchmark_name=self._benchmark_name)
+            self._selection_started = time.monotonic()
             if self._tracker is None:
                 self._tracker = LLMTracker()
             self._tracker.start()
@@ -1513,7 +1704,14 @@ class BaseModelSelector(ABC):
             self._unknown_charge_ids = set()
             result = self._run_selection(parallel, max_concurrent, **run_options)
             # Read the ledger before stop() archives tracker sessions.
-            return self._publish_update(result, final=True)
+            final = self._publish_update(result, final=True)
+            if self._submission_url:
+                from ..submission_client import submit_sdk_result
+                try:
+                    submit_sdk_result(final, name=self._benchmark_name, endpoint=self._submission_url)
+                except (OSError, ValueError, sqlite3.Error) as exc:
+                    logger.warning("Evaluation finished; could not prepare submission: %s", exc)
+            return final
         finally:
             try:
                 if self._tracker is not None:
@@ -1522,6 +1720,7 @@ class BaseModelSelector(ABC):
                 self._on_update = None
                 self._external_stop_event = None
                 self._stop_requested.clear()
+                self._pending_text.clear()
                 self._selection_lock.release()
 
     @abstractmethod

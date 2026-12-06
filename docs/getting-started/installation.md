@@ -16,7 +16,7 @@
 
 Gittins, UCB, and random selection are included in the standard installation.
 SciPy is installed automatically for Gittins’ normal-distribution calculations
-and numerical root finding.
+and numerical root finding. The standard installation also includes Matplotlib for the live Pareto chart.
 
 ## Optional Dependencies
 
@@ -43,4 +43,4 @@ uv run pytest
 - **LLM API key** (e.g., `OPENAI_API_KEY` set in your environment)
 
 !!! tip "No framework dependency"
-    AgentOpt uses `httpx`, `pydantic`, `aiohttp`, `mitmproxy`, NumPy, and SciPy. It works alongside whatever LLM framework you already use — no need to install framework-specific adapters.
+    AgentOpt uses `httpx`, `pydantic`, `aiohttp`, `mitmproxy`, NumPy, SciPy, and Matplotlib. It works alongside whatever LLM framework you already use — no need to install framework-specific adapters.

@@ -15,11 +15,15 @@ import json
 import math
 import os
 import signal
+import sqlite3
 import sys
 from pathlib import Path
 from threading import Event, Lock
 
 from agentopt.model_selection.base import save_json
+from agentopt.sharing_preferences import choose_sharing
+from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, https_endpoint, team_endpoint
+from agentopt.submission_outbox import enqueue_submission, resume_pending
 
 
 METHODS = {
@@ -211,12 +215,27 @@ def make_parser():
     parser.add_argument("--max-concurrent", type=int,
                         help="Shared concurrency limit (optional for Gittins; other methods default to 4)")
     parser.add_argument("--output", type=Path, default=Path("results.json"), help="Result JSON path (default results.json)")
+    parser.add_argument("--submission-output", type=Path,
+                        help="Sharing file path (default: submission.json beside --output)")
+    parser.add_argument("--no-upload", action="store_true", help="Save the sharing file locally without sending it")
+    destination = parser.add_mutually_exclusive_group()
+    destination.add_argument("--submission-url", type=https_endpoint, help="Full HTTPS URL of the team submission receiver")
+    destination.add_argument("--submission-port", type=int, help="Local test receiver port")
+    consent = parser.add_mutually_exclusive_group()
+    consent.add_argument("--review-sharing", action="store_true", help="Choose new sharing preferences")
+    consent.add_argument("--confirm-sharing", action="store_true",
+                         help="Explicitly confirm the selected categories for this run, including unattended runs")
+    parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
+                        help="Share scores, costs and latency (default: on)")
+    parser.add_argument("--share-text", action=argparse.BooleanOptionalAction,
+                        help="Record and share questions and actual final answers, also saving them in enabled "
+                             "Gittins checkpoints (default: on)")
     parser.add_argument("--checkpoint", type=Path,
                         help="Gittins checkpoint to create or resume (default: output path + .checkpoint.sqlite3)")
     parser.add_argument("--no-checkpoint", action="store_true",
                         help="Disable Gittins checkpoint saving and start a fresh run")
     parser.add_argument("--live-plot", action=argparse.BooleanOptionalAction, default=None,
-                        help="show the Pareto window (default: local interactive multi-objective Gittins)")
+                        help="show the Pareto window (default: local interactive desktop)")
     parser.add_argument("--plot-output", type=Path,
                         help="save the final estimated Pareto plot as an image")
     return parser
@@ -226,10 +245,6 @@ def selector_options(args):
     """Route only supported options, before creating a tracker or making requests."""
     if args.method not in METHODS[args.objective_mode]:
         raise ValueError(f"{args.method} does not support {args.objective_mode} mode")
-    if (args.live_plot or args.plot_output is not None) and (
-        args.objective_mode != "multi" or args.method not in ("auto", "gittins")
-    ):
-        raise ValueError("Pareto plotting requires --objective-mode multi with Gittins")
     single_gittins = args.method in ("auto", "gittins") and args.objective_mode == "single"
     if (args.cost_scaling_factor is not None or args.stop_on_recommendation) and not single_gittins:
         raise ValueError("--cost-scaling-factor and --stop-on-recommendation apply only to single Gittins")
@@ -335,7 +350,8 @@ def show_progress(snapshot, *, total_questions):
             print(f"Search cost limit exceeded by: ${snapshot.search_cost_overshoot_usd:.6f}", flush=True)
 
 
-def run_selection(selector, *, max_concurrent, output, failures=None, plot=None, warm_start_max_concurrent=None):
+def run_selection(selector, *, max_concurrent, output, failures=None, plot=None, warm_start_max_concurrent=None,
+                  wait_for_close=True, on_saved=None):
     """Run on the main thread so Ctrl+C requests a stop without cancelling work."""
     failures = failures or FailureState()
     stop_event = failures.stop_event
@@ -344,6 +360,8 @@ def run_selection(selector, *, max_concurrent, output, failures=None, plot=None,
     def update(snapshot):
         nonlocal last_snapshot
         last_snapshot = snapshot
+        if snapshot.is_final and on_saved is not None:
+            return  # Report completion once the consented local export is durable.
         if failures.message is None and (plot is None or not plot.show_window or snapshot.is_final):
             show_progress(snapshot, total_questions=len(selector.dataset))
 
@@ -363,16 +381,20 @@ def run_selection(selector, *, max_concurrent, output, failures=None, plot=None,
         print("Press Ctrl+C to stop after the scheduled batch; its completed results will be saved.", flush=True)
         results = selector.select_best(
             parallel=True, max_concurrent=max_concurrent, on_update=update, stop_event=stop_event,
-            **({"show_ui": plot or False} if plot is not None or hasattr(selector, "warm_size") else {}),
+            **({"show_ui": plot or False} if plot is not None or hasattr(selector, "_run_window") or hasattr(selector, "warm_size") else {}),
             **({"warm_start_max_concurrent": warm_start_max_concurrent} if warm_start_max_concurrent is not None else {}),
         )
         if failures.message is not None:
             raise BenchmarkRunError(failures.message)
         save_json(output, results.model_dump(mode="json"))
+        if on_saved is not None:
+            on_saved(results)
+            show_progress(results, total_questions=len(selector.dataset))
         print(f"Saved results to {output}", flush=True)
         if plot is not None:
             plot.show_saved_results(output)
-            plot.wait_for_close()
+            if wait_for_close:
+                plot.wait_for_close()
         return results
     except Exception as error:
         if plot is not None:
@@ -392,6 +414,10 @@ def validate_output_paths(args):
     output = args.output
     paths = {"dataset": args.dataset, "output": output,
              "partial results": output.with_name(f"{output.stem}.partial{output.suffix or '.json'}")}
+    if args.submission_output is not None:
+        paths["submission output"] = args.submission_output
+        if not args.submission_output.parent.is_dir() or args.submission_output.is_dir():
+            raise ValueError("--submission-output must name a file in an existing directory")
     if args.plot_output is not None:
         if not args.plot_output.suffix:
             args.plot_output = args.plot_output.with_suffix(".png")
@@ -405,19 +431,24 @@ def validate_output_paths(args):
 def main(argv=None):
     parser = make_parser()
     args = parser.parse_args(argv)
-    if args.live_plot is None and args.objective_mode == "multi" and args.method in ("auto", "gittins"):
+    if not args.no_upload:
+        resume_pending()
+    if args.submission_port is None and args.submission_url is None:
+        args.submission_url = team_endpoint()
+        if args.submission_url is None:
+            args.no_upload = True
+    if args.submission_port is None:
+        args.submission_port = DEFAULT_PORT
+    if not 1 <= args.submission_port <= 65535:
+        parser.error("--submission-port must be between 1 and 65535")
+    if args.live_plot is None:
         from agentopt.visualization.live_pareto import local_desktop_available
         args.live_plot = local_desktop_available(cli=True)
     try:
         options = selector_options(args)
-        validate_output_paths(args)
         dataset = load_dataset(args.dataset)
         if not args.output.parent.is_dir() or args.output.is_dir():
             raise ValueError("--output must name a file in an existing directory")
-        if args.plot_output is not None and (
-            not args.plot_output.parent.is_dir() or args.plot_output.is_dir()
-        ):
-            raise ValueError("--plot-output must name a file in an existing directory")
     except (ValueError, OSError) as error:
         parser.error(str(error))
     try:
@@ -425,6 +456,32 @@ def main(argv=None):
     except ImportError:
         parser.error("This example requires the OpenAI SDK: pip install openai")
     from agentopt import ModelSelector
+
+    benchmark_name = args.dataset.stem[:200]
+    sharing = choose_sharing(port=None if args.no_upload else args.submission_port,
+                             benchmark_name=benchmark_name,
+                             endpoint=None if args.no_upload else args.submission_url,
+                             numbers=args.share_numerical_results, text=args.share_text,
+                             review=args.review_sharing, confirmed=args.confirm_sharing)
+    options["sharing"] = sharing
+    options["upload"] = False  # The runner submits after checking workflow errors and saving results.
+    sharing_enabled = sharing.numerical_results or sharing.questions_and_responses
+    if sharing_enabled:
+        args.submission_output = args.submission_output or args.output.with_name("submission.json")
+        print(f"This run: 1. numerical results {'on' if sharing.numerical_results else 'off'}, "
+              f"2. question and answer text {'on' if sharing.questions_and_responses else 'off'}. "
+              f"Sharing file: {args.submission_output}", flush=True)
+    else:
+        args.submission_output = None
+        print("Both sharing options are off. This run will skip the sharing file and upload.", flush=True)
+    try:
+        validate_output_paths(args)
+        if args.plot_output is not None and (
+            not args.plot_output.parent.is_dir() or args.plot_output.is_dir()
+        ):
+            raise ValueError("--plot-output must name a file in an existing directory")
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
 
     if args.method in ("auto", "gittins") and not args.no_checkpoint:
         checkpoint = args.checkpoint or Path(str(args.output) + ".checkpoint.sqlite3")
@@ -456,19 +513,41 @@ def main(argv=None):
         try:
             plot = LiveParetoPlot(
                 total_questions=len(dataset),
-                warm_total=len(args.models) * min(selector.warm_start_batch_size, len(dataset)),
+                warm_total=len(args.models) * min(selector.warm_start_batch_size, len(dataset)) if hasattr(selector, "warm_start_batch_size") else None,
+                objective_mode=args.objective_mode, algorithm=type(selector).__name__.removesuffix("ModelSelector"),
                 output=args.plot_output,
                 show_window=args.live_plot,
                 stop_event=failures.stop_event,
             )
         except (RuntimeError, ValueError) as error:
             parser.error(str(error))
+    def save_submission(result):
+        try:
+            submission = result.build_submission(name=benchmark_name)
+            if args.submission_url and not args.no_upload:
+                submission["consent"]["notice_version"] = PUBLIC_NOTICE
+            save_json(args.submission_output, submission)
+            print(f"Saved local submission to {args.submission_output}", flush=True)
+            if not args.no_upload:
+                enqueue_submission(submission, port=args.submission_port, endpoint=args.submission_url)
+                print(f"Queued background upload ({submission['submission_id']})", flush=True)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            print(f"Results saved, but the sharing file or upload queue could not be written: {error}",
+                  file=sys.stderr, flush=True)
     try:
-        return run_selection(selector, max_concurrent=args.max_concurrent, output=args.output,
-                             failures=failures, plot=plot, warm_start_max_concurrent=args.warm_start_max_concurrent)
+        result = run_selection(selector, max_concurrent=args.max_concurrent, output=args.output,
+                               failures=failures, plot=plot, warm_start_max_concurrent=args.warm_start_max_concurrent,
+                               wait_for_close=False, on_saved=save_submission if sharing_enabled else None)
     except BenchmarkRunError:
         raise SystemExit(1) from None
+    if plot is not None:
+        plot.wait_for_close()
+    return result
+
+
+def cli():
+    main()
 
 
 if __name__ == "__main__":
-    main()
+    cli()

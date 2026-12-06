@@ -62,10 +62,10 @@ Requires **Python 3.12+**. Install the published PyPI release with:
 pip install agentopt-py
 ```
 
-The example below targets the code in this checkout. From the repository root, install it with the OpenAI SDK and optional live chart:
+The example below targets the code in this checkout. From the repository root, install it with the OpenAI SDK:
 
 ```bash
-python -m pip install -e ".[plot]" openai
+python -m pip install -e . openai
 ```
 
 See [installation options](docs/getting-started/installation.md) for requirements and development setup.
@@ -155,6 +155,8 @@ Gittins saves progress automatically when the workflow supports checkpointing. R
 Provide your agent class, candidate models for each role, evaluation examples, and a scoring function. LLM-as-judge scoring is supported; tracked judge calls count toward evaluation spending.
 
 The [Run Your Benchmark guide](docs/getting-started/your-benchmark.md) covers loading JSONL examples, connecting your agent, setting budgets, and saving results. For a command-line entry point, use [the benchmark runner](examples/selection/README.md#run-your-own-benchmark).
+
+The first interactive run asks separately whether to share numerical results for the Pareto Explorer and whether to archive original questions and final answers privately. **On a first unattended run, both categories are shared by default.** Use `--no-share-text` to share only numbers, or `--no-upload` to keep the file locally. See [sharing settings](docs/submission-format.md#two-consent-options).
 
 ## Frameworks and examples
 

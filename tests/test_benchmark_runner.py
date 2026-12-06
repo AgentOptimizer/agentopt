@@ -1,15 +1,22 @@
 """User benchmark loading and a terminal stop through the real selection loop."""
 
+import asyncio
 import importlib.util
 import json
 import signal
+import socket
+import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import httpx
 
 import agentopt
+from agentopt import submission_outbox
 from tests.test_gittins import RecordingTracker, make_selector
 
 
@@ -86,7 +93,7 @@ def test_terminal_sigint_saves_real_partial_run(monkeypatch, tmp_path, capsys, m
     output = tmp_path / "results.json"
     final = runner.main([
         "--dataset", str(source), "--models", "first", "second",
-        "--objective-mode", mode, "--output", str(output), "--max-concurrent", "2",
+        "--objective-mode", mode, "--output", str(output), "--max-concurrent", "2", "--no-upload",
     ])
     saved = json.loads(output.read_text())
     assert final.is_final and saved["is_final"]
@@ -118,8 +125,6 @@ def test_terminal_sigint_saves_real_partial_run(monkeypatch, tmp_path, capsys, m
     ["--method", "ucb", "--stop-on-recommendation"],
     ["--method", "bayesian", "--seed", "42"],
     ["--evaluation-fraction", "nan"],
-    ["--live-plot"],
-    ["--plot-output", "frontier.png"],
 ])
 def test_invalid_options_fail_before_loading_sdk_or_constructing_selector(monkeypatch, tmp_path, flags):
     constructed = []
@@ -131,7 +136,8 @@ def test_invalid_options_fail_before_loading_sdk_or_constructing_selector(monkey
 
 
 @pytest.mark.parametrize("flags, expected_window", [([], True), (["--no-live-plot"], False)])
-def test_multi_objective_runner_saves_actual_frontier(monkeypatch, tmp_path, flags, expected_window):
+@pytest.mark.parametrize("mode", ["single", "multi"])
+def test_runner_saves_live_view(monkeypatch, tmp_path, flags, expected_window, mode):
     pytest.importorskip("matplotlib")
     import matplotlib
     matplotlib.use("Agg", force=True)
@@ -167,7 +173,7 @@ def test_multi_objective_runner_saves_actual_frontier(monkeypatch, tmp_path, fla
     figure = tmp_path / "frontier.png"
     result = runner.main([
         "--dataset", str(source), "--models", "first", "second",
-        "--objective-mode", "multi", "--plot-output", str(figure), *flags,
+        "--objective-mode", mode, "--plot-output", str(figure), "--no-upload", *flags,
         "--output", str(output),
     ])
 
@@ -394,7 +400,7 @@ def test_sdk_guide_records_each_cell_once_on_reopen(tmp_path, mock_upstream, mon
     dataset = tmp_path / "one.jsonl"
     dataset.write_text(json.dumps({"input": "Capital of France?", "expected": "Paris"}))
     args = ["--dataset", str(dataset), "--models", "gpt-4o-mini", "gpt-4.1-nano",
-            "--output", str(tmp_path / "result.json")]
+            "--output", str(tmp_path / "result.json"), "--no-upload"]
     first = runner.main(args)
     assert first.total_evaluations == mock_upstream.request_count == 2
     assert first.selection_cost > 0
@@ -403,3 +409,172 @@ def test_sdk_guide_records_each_cell_once_on_reopen(tmp_path, mock_upstream, mon
     resumed = runner.main(args)
     assert resumed.selection_cost == first.selection_cost
     assert resumed.total_evaluations == mock_upstream.request_count == 2
+
+
+@pytest.fixture
+def submission_receiver(tmp_path):
+    from aiohttp.test_utils import TestServer
+    from agentopt.submission_api import create_app
+
+    db = tmp_path / "submissions.db"
+    loop = asyncio.new_event_loop()
+    server = TestServer(create_app(db))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(loop.run_forever)
+        try:
+            asyncio.run_coroutine_threadsafe(server.start_server(), loop).result(timeout=10)
+            yield db, server.port
+        finally:
+            asyncio.run_coroutine_threadsafe(server.close(), loop).result(timeout=10)
+            loop.call_soon_threadsafe(loop.stop)
+    loop.close()
+
+
+@pytest.mark.parametrize("use_default", [True, False])
+def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstream, submission_receiver,
+                                                           monkeypatch, capsys, use_default):
+    database, port = submission_receiver
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    monkeypatch.delenv("AGENTOPT_SUBMISSION_URL")
+    team_url = ("https://agentopt-submissions.agentopt-lab.workers.dev/v1/submissions"
+                if use_default else "https://team.example/v1/submissions")
+    local_receiver = f"http://127.0.0.1:{port}/v1/submissions"
+    post = httpx.post
+    responses = []
+
+    def forward_to_receiver(url, **kwargs):
+        assert url == team_url
+        response = post(local_receiver, **kwargs)
+        responses.append(response.status_code)
+        if len(responses) == 1:
+            # The receiver committed the submission, but the caller never got the receipt.
+            raise httpx.ReadTimeout("Simulated lost receipt", request=response.request)
+        return response
+
+    monkeypatch.setattr(httpx, "post", forward_to_receiver)
+    monkeypatch.setenv("OPENAI_API_KEY", "offline-placeholder")
+    monkeypatch.setenv("OPENAI_BASE_URL", mock_upstream.base_url + "/v1")
+    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+    monkeypatch.chdir(tmp_path)
+    dataset = tmp_path / "qa.jsonl"
+    dataset.write_text('{"input":"Capital of France?","expected":"Paris"}\n')
+    runner.main(["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", "results.json",
+                 "--no-checkpoint", "--confirm-sharing", *([] if use_default else ["--submission-url", team_url])])
+    output = capsys.readouterr().out
+    assert "Queued background upload" in output
+    assert "Dataset: qa\n" in output
+    assert "The AgentOpt Explorer website uses shared metrics to show this dataset's Pareto frontier." in output
+    assert not responses
+    submission_outbox.drain(submission_outbox._database())
+    submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))
+    sid = submission["submission_id"]
+    assert submission["benchmark"]["name"] == "qa"
+    assert responses == [201, 200]
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT submission_id FROM submissions").fetchall() == [(sid,)]
+        assert db.execute("SELECT submission_id FROM submission_text").fetchall() == [(sid,)]
+
+
+@pytest.mark.parametrize("answer,flags,numbers,text,delivery", [
+    (("y", "y"), [], True, True, "stored"),
+    (("y", "n"), [], True, False, "stored"),
+    (("n", "y"), [], False, True, "stored"),
+    (("n", "n"), [], False, False, "off"),
+    (None, [], True, True, "stored"),
+    (("", ""), [], True, True, "stored"),
+    (None, ["--no-share-numerical-results", "--no-share-text"], False, False, "off"),
+    (None, ["--confirm-sharing", "--no-share-text"], True, False, "stored"),
+    (("y", "y"), ["--no-upload", "--submission-output", "custom.json"], True, True, "off"),
+    (("y", "y"), [], True, True, "offline"),
+])
+def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys, answer, flags, numbers, text,
+                                                  delivery, submission_receiver, request):
+    db, port = submission_receiver
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    monkeypatch.chdir(tmp_path)
+    if delivery == "offline":
+        # Reserve an unused local port without starting a listener.
+        unavailable = socket.socket()
+        request.addfinalizer(unavailable.close)
+        unavailable.bind(("127.0.0.1", 0))
+        port = unavailable.getsockname()[1]
+    elif delivery == "off":
+        monkeypatch.setattr(runner, "enqueue_submission", lambda *a, **kw: pytest.fail("Unexpected upload"))
+    tracker = RecordingTracker()
+    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: answer is not None)
+    replies = iter(answer or ())
+    prompts = []
+
+    def confirm(prompt):
+        prompts.append(prompt)
+        assert not tracker.started and not tracker.records
+        return next(replies)
+
+    monkeypatch.setattr("builtins.input", confirm)
+    source, output = tmp_path / "qa.jsonl", tmp_path / "results.json"
+    share = tmp_path / ("custom.json" if "--submission-output" in flags else "submission.json")
+    source.write_text('{"input":"input marker","expected":"reference marker"}\n')
+    factory = agentopt.ModelSelector
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace())
+    monkeypatch.setattr(agentopt, "ModelSelector", lambda **kw: factory(**kw, tracker=tracker,
+                        model_prices={"local": {"input_price": 1, "output_price": 0}}))
+
+    class LocalAgent:
+        def __init__(self, models):
+            self.model = models["answer"]
+
+        def run(self, item):
+            tracker.record(self.model, 5)
+            return "answer marker"
+
+    monkeypatch.setattr(runner, "AnswerAgent", LocalAgent)
+    args = ["--dataset", str(source), "--output", str(output), "--models", "local",
+            "--submission-port", str(port), "--no-checkpoint", *flags]
+    runner.main(args)
+    displayed = capsys.readouterr()
+    if answer is not None:
+        assert prompts == ["Share score, latency, cost and token counts for each configuration and question? [Y/n]: ",
+                           "Share the original questions and the agent's final answers? [Y/n]: "]
+        assert "[on]" not in displayed.out and "[off]" not in displayed.out
+        assert ("for local export" if "--no-upload" in flags else
+                "send it to the receiver on this computer") in displayed.out
+    else:
+        selected = displayed.out.split("Selected for this run: ", 1)[1].splitlines()[0]
+        assert ("token counts" in selected) == numbers
+        assert ("final answers" in selected) == text
+    assert "Each evaluation runs" in displayed.out
+    assert ("Queued background upload" in displayed.out) == (delivery != "off")
+    if delivery != "off":
+        assert displayed.out.index("Queued background upload") < displayed.out.index("Status: Finished")
+    if delivery == "stored":
+        submission_outbox.drain(submission_outbox._database())
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute("SELECT result_json FROM submissions").fetchall()
+        texts = conn.execute("SELECT records_json FROM submission_text").fetchall()
+    assert len(rows) == int(delivery == "stored")
+    assert len(texts) == int(delivery == "stored" and text)
+    assert "input marker" not in output.read_text() and "answer marker" not in output.read_text()
+    assert share.exists() == (numbers or text)
+    if share.exists():
+        payload = share.read_text(encoding="utf-8")
+        doc = json.loads(payload)
+        assert doc["consent"] == {"numerical_results": numbers, "questions_and_responses": text}
+        assert ("numerical_results" in doc) == numbers
+        assert ("input marker" in payload) == ("answer marker" in payload) == text
+        assert "reference marker" not in payload
+        if rows:
+            stored = json.loads(rows[0][0])
+            if texts:
+                stored["questions_and_responses"] = json.loads(texts[0][0])
+            assert stored == doc
+    if delivery == "stored" or answer == ("n", "n"):
+        monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked again for an unchanged choice"))
+        runner.main(args)
+        if delivery == "stored":
+            submission_outbox.drain(submission_outbox._database())
+        with closing(sqlite3.connect(db)) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM submissions").fetchone()[0] == 2 * int(numbers or text)
+            assert conn.execute("SELECT COUNT(*) FROM submission_text").fetchone()[0] == 2 * int(text)
+        if numbers or text:
+            assert json.loads(share.read_text())["consent"] == doc["consent"]

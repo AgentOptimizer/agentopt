@@ -198,6 +198,7 @@
         btn.appendChild(thumb(b));
         btn.appendChild(h('span', 'name', b.name));
         var detail = b.results_kind === 'estimate' ? 'Observed frontier' : b.configs.length.toLocaleString('en-US') + ' assignments';
+        if (b.submission_id) detail += ' · Submission ' + b.submission_id.slice(0, 8);
         btn.appendChild(h('span', 'meta', detail));
         btn.addEventListener('click', function () { chooseBenchmark(i, '2d'); });
         cards.appendChild(btn);
@@ -545,7 +546,7 @@
     if (b.submission_id) {
       var latency = b.latency_metric === 'cumulative_llm_server_seconds' ? 'cumulative LLM server latency' : 'cache-adjusted agent runtime';
       $('#bmeta').textContent += ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +
-        b.total_cells.toLocaleString('en-US') + ' cells · ' + latency + ' · Run ' + b.submission_id;
+        b.total_cells.toLocaleString('en-US') + ' cells · ' + latency + ' · Submission ' + b.submission_id.slice(0, 8);
     }
     markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();

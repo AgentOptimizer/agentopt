@@ -457,11 +457,14 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     dataset.write_text('{"input":"Capital of France?","expected":"Paris"}\n')
     runner.main(["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", "results.json",
                  "--no-checkpoint", "--confirm-sharing", "--submission-url", team_url])
-    assert "Queued background upload" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Queued background upload" in output
+    assert "Dataset shown in Explorer: qa\n" in output
     assert not responses
     submission_outbox.drain(submission_outbox._database())
     submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))
     sid = submission["submission_id"]
+    assert submission["benchmark"]["name"] == "qa"
     assert responses == [201, 200]
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT submission_id FROM submissions").fetchall() == [(sid,)]

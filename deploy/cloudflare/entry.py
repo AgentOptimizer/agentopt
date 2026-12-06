@@ -73,6 +73,7 @@ async def submit(request, env, storage):
         inserted = sql.exec("UPDATE runs SET ready=1 WHERE id=? AND ready=0", sid).rowsWritten
         if not inserted or not public:
             return inserted
+        public["dataset_name"] = public.pop("name")
         summary = canonical(public)
         for pos in range(0, len(summary), 128000):
             sql.exec("INSERT INTO summaries VALUES(?,?,?)", sid, pos, summary[pos:pos+128000])
@@ -109,8 +110,15 @@ class SubmissionReceiver(DurableObject):
             if path == "/v1/explorer/runs" and request.method == "GET":
                 rows = self.ctx.storage.sql.exec(
                     "SELECT s.id,s.data FROM public_runs r JOIN summaries s ON r.id=s.id ORDER BY s.id,s.part")
-                runs = [json.loads("".join(row.data for row in group))
-                        for _, group in groupby(rows.toArray(), key=lambda row: row.id)]
+                runs = []
+                for sid, group in groupby(rows.toArray(), key=lambda row: row.id):
+                    run = json.loads("".join(row.data for row in group))
+                    if "dataset_name" in run:
+                        run["name"] = run.pop("dataset_name")
+                    else:
+                        # Older stored projections appended the submission ID to the dataset label.
+                        run["name"] = run["name"].removesuffix(f" \u8def {sid[:8]}").removesuffix(f" \u00b7 {sid[:8]}")
+                    runs.append(run)
                 return reply({"benchmarks": runs}, public=True)
             return reply({"error": "Unknown endpoint"}, 404)
         except Exception as exc:

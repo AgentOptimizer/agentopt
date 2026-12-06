@@ -63,6 +63,28 @@ def check_submission(doc, numbers, text):
                                        for m in ("cheap", "strong"))
 
 
+def test_selector_dataset_names():
+    from types import SimpleNamespace
+
+    class NamedDataset(list):
+        info = SimpleNamespace(dataset_name="HotpotQA")
+
+    def name(dataset, **options):
+        return ModelSelector(agent=object, models={"solver": ["a", "b"]}, dataset=dataset,
+                             eval_fn=lambda expected, actual: 1, method="random",
+                             upload=False, **options)._benchmark_name
+
+    rows = [("question", "answer")]
+    dataset = NamedDataset(rows)
+    assert name(rows) == "Custom dataset"
+    assert name(dataset) == "HotpotQA"
+    dataset.name = "hotpotqa_dev"
+    assert name(dataset) == "hotpotqa_dev"
+    assert name(dataset, benchmark_name="QA pilot") == "QA pilot"
+    dataset.name = "/private/datasets/hotpotqa_dev.jsonl"
+    assert name(dataset) == "hotpotqa_dev"
+
+
 @pytest.mark.parametrize("numbers,text", [(True, True), (True, False), (False, True), (False, False)])
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
 def test_live_sharing_choices(tmp_path, numbers, text, asynchronous):

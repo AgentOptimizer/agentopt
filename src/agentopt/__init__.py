@@ -115,7 +115,7 @@ _MODE_METHODS = {
 
 def ModelSelector(
     agent=None, models=None, eval_fn=None, dataset=None, method="auto",
-    *, objective_mode="single", submission_url=None, upload=True, benchmark_name="Benchmark", **kwargs,
+    *, objective_mode="single", submission_url=None, upload=True, benchmark_name=None, **kwargs,
 ):
     """Create a selector for a single score or an accuracy/cost frontier.
 
@@ -155,7 +155,8 @@ def ModelSelector(
     elif submission_url is not None:
         selector._confirmed_destination = True
         selector._submission_url = https_endpoint(submission_url)
-    selector._benchmark_name = benchmark_name
+    if benchmark_name is not None:
+        selector._benchmark_name = benchmark_name
     return selector
 
 

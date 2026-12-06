@@ -76,6 +76,7 @@ def test_paper_and_submitted_runs_on_refresh(tmp_path, monkeypatch):
                 c[0] for c in configs.values() if not dominated(c)}
             truth = next(b for b in paper if b["id"] == "hotpotqa")
             assert run["submission_id"] == full["submission_id"]
+            assert run["name"] == full["benchmark"]["name"]
             assert run["evaluated_cells"] == run["total_cells"] == 20_000
             assert len(run["configs"]) == 100
             def roles_on_frontier(b):

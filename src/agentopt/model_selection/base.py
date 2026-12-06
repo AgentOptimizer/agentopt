@@ -28,6 +28,7 @@ from ..base_models import (
     EvalFn,
     ModelCandidate,
     ModelsConfig,
+    dataset_display_name,
     validate_dataset,
 )
 from ..model_price import compute_price
@@ -874,7 +875,7 @@ class BaseModelSelector(ABC):
         self._confirmed_destination = False
         self._resume_uploads = True
         self._submission_url = team_endpoint()
-        self._benchmark_name = "Benchmark"
+        self._benchmark_name = dataset_display_name(dataset)
         self._configured_sharing = sharing
         self._sharing = sharing or SharingOptions(False, False)
         self._pending_text = {}
@@ -1686,13 +1687,14 @@ class BaseModelSelector(ABC):
                     from dataclasses import replace
                     limit = self._configured_sharing
                     consent = choose_sharing(endpoint=self._submission_url,
+                                             benchmark_name=self._benchmark_name,
                                              confirmed=self._confirmed_destination and limit is not None,
                                              numbers=limit.numerical_results if limit else None,
                                              text=limit.questions_and_responses if limit else None)
                     self._sharing = replace(limit, numerical_results=consent.numerical_results,
                                             questions_and_responses=consent.questions_and_responses) if limit else consent
                 else:
-                    self._sharing = choose_sharing()
+                    self._sharing = choose_sharing(benchmark_name=self._benchmark_name)
             self._selection_started = time.monotonic()
             if self._tracker is None:
                 self._tracker = LLMTracker()

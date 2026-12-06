@@ -457,7 +457,9 @@ def main(argv=None):
         parser.error("This example requires the OpenAI SDK: pip install openai")
     from agentopt import ModelSelector
 
+    benchmark_name = args.dataset.stem[:200]
     sharing = choose_sharing(port=None if args.no_upload else args.submission_port,
+                             benchmark_name=benchmark_name,
                              endpoint=None if args.no_upload else args.submission_url,
                              numbers=args.share_numerical_results, text=args.share_text,
                              review=args.review_sharing, confirmed=args.confirm_sharing)
@@ -521,7 +523,7 @@ def main(argv=None):
             parser.error(str(error))
     def save_submission(result):
         try:
-            submission = result.build_submission(name=args.dataset.stem)
+            submission = result.build_submission(name=benchmark_name)
             if args.submission_url and not args.no_upload:
                 submission["consent"]["notice_version"] = PUBLIC_NOTICE
             save_json(args.submission_output, submission)

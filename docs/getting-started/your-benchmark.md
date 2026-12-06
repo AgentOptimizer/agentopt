@@ -74,7 +74,7 @@ Before the first evaluation for a receiver, the runner shows two sharing options
 1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
 2. **Question and answer text** includes the original question and the agent's actual final answer.
 
-Both start selected. Enter `1,2` for both, `1` or `2` for just that category, or `0` to run privately
+Both start selected. Without an interactive terminal the runner uses the displayed settings. Press Enter to accept them, or enter `1,2` for both, `1` or `2` for just that category, or `0` to run privately
 without a sharing file or upload. The runner remembers your selection. Use `--review-sharing` to change it.
 Start the receiver with `agentopt serve-submissions` to receive confirmed uploads.
 Use `--no-share-text` or `--no-share-numerical-results` to turn either category off.

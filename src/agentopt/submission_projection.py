@@ -43,7 +43,7 @@ def explorer_run(doc):
                 or config[2:4] == configurations[frontier[-1]][2:4]):
             frontier.append(i)
     sid = doc["submission_id"]
-    return {"id": "run-" + sid, "name": f"{bench['name']} 路 {sid[:8]}", "group": "Submitted runs",
+    return {"id": "run-" + sid, "name": bench["name"], "group": "Submitted runs",
             "metric": bench.get("metric") or "Mean score", "roles": roles, "models": list(model_indices),
             "configs": configurations, "questions": questions, "frontier": frontier, "latency": True,
             "submission_id": sid, "evaluated_cells": doc["run"]["evaluated_cells"],

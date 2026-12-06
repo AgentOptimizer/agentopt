@@ -22,7 +22,8 @@ def _read_choices(path):
         return None
 
 
-def choose_sharing(*, port=None, endpoint=None, numbers=None, text=None, review=False, confirmed=False):
+def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=None, text=None,
+                   review=False, confirmed=False):
     """Remember an interactive choice per destination. CLI overrides apply to this run."""
     path = _preference_path(port, endpoint)
     saved = _read_choices(path)
@@ -30,11 +31,15 @@ def choose_sharing(*, port=None, endpoint=None, numbers=None, text=None, review=
     requested = SharingOptions(defaults.numerical_results if numbers is None else numbers,
                                defaults.questions_and_responses if text is None else text)
     if endpoint is not None:
-        print(f"AgentOpt will send selected data to {endpoint}. Shared numerical summaries will be public in the team Explorer. Shared question and answer text stays private.", flush=True)
+        print("AgentOpt stores the data you share. Numerical summaries are public in the AgentOpt Pareto Explorer. "
+              "Shared questions and answers are stored privately.", flush=True)
     elif port is None:
         print("AgentOpt will record your selection for local export.", flush=True)
     else:
         print("AgentOpt will record the selected data and send it to the receiver on this computer.", flush=True)
+    if benchmark_name is not None:
+        label = "Dataset shown in Explorer" if endpoint or port is not None else "Dataset for local export"
+        print(f"{label}: {benchmark_name}", flush=True)
     print(f"1. Numerical results [{'on' if requested.numerical_results else 'off'}]: "
           "score, latency, cost and tokens by model configuration and question.", flush=True)
     print(f"2. Original questions and the agent's final answers [{'on' if requested.questions_and_responses else 'off'}]",
@@ -47,8 +52,8 @@ def choose_sharing(*, port=None, endpoint=None, numbers=None, text=None, review=
     if confirmed or (saved and not review and not expands):
         return requested
     if not sys.stdin or not sys.stdin.isatty():
-        print("No interactive confirmation available. Continuing this run with sharing off.", flush=True)
-        return SharingOptions(False, False)
+        print("No interactive terminal. Using the sharing settings shown above for this run.", flush=True)
+        return requested
 
     choices = {"0": SharingOptions(False, False)}
     if numbers is not False:
@@ -59,9 +64,12 @@ def choose_sharing(*, port=None, endpoint=None, numbers=None, text=None, review=
         choices["1,2"] = SharingOptions()
     labels = {"1,2": "1,2 (both)", "1": "1", "2": "2", "0": "0 (neither)"}
     menu = " | ".join(label for key, label in labels.items() if key in choices)
+    enabled = [key for key, on in (("1", requested.numerical_results), ("2", requested.questions_and_responses)) if on]
+    default = ",".join(enabled) or "0"
     while True:
         try:
-            answer = input(f"Choose once for future runs [{menu}]: ").replace(" ", "").strip()
+            answer = input(f"Choose once for future runs [{menu}] (Enter = {default}): ").strip()
+            answer = answer.replace(" ", "") if answer else default
         except EOFError:
             print("No choice received. Continuing this run with sharing off.", flush=True)
             return SharingOptions(False, False)

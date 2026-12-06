@@ -74,7 +74,7 @@ Before the first evaluation for a receiver, the runner shows two sharing options
 1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
 2. **Question and answer text** includes the original question and the agent's actual final answer.
 
-Answer each question with `y` or `n`. Press Enter to accept that question's displayed default (yes on first use). Answer `n` twice to skip sharing. The runner remembers your answers for that receiver. Use `--review-sharing` to change them. Without an interactive terminal the runner uses the displayed settings.
+Answer each question with `y` or `n`. Press Enter to accept the current setting for that question (normally `y` on first use). Answer `n` twice to skip sharing. The runner remembers your answers for that receiver. Use `--review-sharing` to change them. Without an interactive terminal the runner uses the displayed settings.
 Installations from the `auto-upload` branch send the selected data to the AgentOpt test receiver automatically after evaluation. Numerical summaries appear in the test Explorer, and shared question and answer text is stored privately.
 Use `--no-share-text` or `--no-share-numerical-results` to turn either category off.
 Use both flags to skip sharing entirely, or `--no-upload` to keep the sharing file on disk only.

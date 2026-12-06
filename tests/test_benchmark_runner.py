@@ -463,7 +463,7 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     output = capsys.readouterr().out
     assert "Queued background upload" in output
     assert "Dataset: qa\n" in output
-    assert "anyone can view the Pareto frontier and compare model configurations" in output
+    assert "The AgentOpt Explorer website uses shared metrics to show this dataset's Pareto frontier." in output
     assert not responses
     submission_outbox.drain(submission_outbox._database())
     submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))

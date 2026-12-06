@@ -201,3 +201,19 @@ def test_real_workflow_stop_resume_and_reuse(tmp_path, monkeypatch):
     assert limited.stop_reason == "search_cost_budget" and 0 < limited.total_evaluations < 20
     assert len(client.calls) == before
     assert documents[-1]["run"]["evaluated_cells"] == limited.total_evaluations
+
+    # A fresh private run still records the real workflow's complete native events locally.
+    private_archive = pilot.Observations(tmp_path / "private-cells.sqlite3")
+    files_before = set((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    pilot.select(dict(list(rows.items())[:1]), tools, version, client, pilot.IDS,
+                 private_archive, tmp_path / "local-only", SharingOptions(False, False),
+                 models={r: m[:1] for r, m in pilot.MODELS.items()}, batch_size=1, cap=1,
+                 show_ui=False, send=lambda *a, **kw: pytest.fail("unexpected upload"))
+    with closing(sqlite3.connect(private_archive.path)) as db:
+        private_record = json.loads(db.execute("SELECT record FROM cells").fetchone()[0])
+    log, = set((tmp_path / ".agentopt/traces").rglob("*.jsonl")) - files_before
+    events = [json.loads(line) for line in log.read_bytes().splitlines()]
+    assert events[1:-3] == private_record["workflow_trace"]
+    assert any(e["event"] == "execution" and "feedback" in e for e in events)
+    assert all(call["output"] for call in private_record["calls"])
+    assert not list((tmp_path / "local-only").glob("submission-*.json"))

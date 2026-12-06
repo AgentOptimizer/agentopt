@@ -175,7 +175,7 @@ class Observations:
             yield
 
 
-def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budget, share_text):
+def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budget):
     from examples.selection.macsql.agentopt_benchmark import bind_benchmark
     from examples.selection.macsql.reference_core import ModelReply, WorkflowConfig
     from examples.selection.macsql.context import ContextPolicy
@@ -188,9 +188,8 @@ def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budg
             key = (version, qid, json.dumps(self.models, sort_keys=True))
             observation = archive.read(key)
             if observation is not None:
-                if share_text:
-                    for event in observation.get("workflow_trace", []):
-                        record_trace_event(event)
+                for event in observation.get("workflow_trace", []):
+                    record_trace_event(event)
                 for call in observation["calls"]:
                     usage.record(call, cached=True)
                 data_id, _ = usage.scope.get()
@@ -200,9 +199,8 @@ def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budg
             events = []
 
             def trace(event):
-                if share_text:
-                    record_trace_event(event)
-                    events.append(json.loads(json.dumps(event, ensure_ascii=False, allow_nan=False)))
+                record_trace_event(event)
+                events.append(json.loads(json.dumps(event, ensure_ascii=False, allow_nan=False)))
 
             calls = []
             attempt_id = str(uuid4())
@@ -230,8 +228,7 @@ def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budg
                             seconds=seconds, server_latency_ms=server_ms, stop_reason=response["stopReason"],
                             request_id=response.get("ResponseMetadata", {}).get("RequestId", ""))
                 text = "".join(b["text"] for b in response["output"]["message"]["content"] if "text" in b)
-                if share_text:
-                    call["output"] = text
+                call["output"] = text
                 calls.append(call)
                 usage.record(call)
                 if response["stopReason"] != "end_turn":
@@ -240,7 +237,7 @@ def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budg
                 return ModelReply(text, inputs, outputs, response_id=call["request_id"])
 
             config = WorkflowConfig(sql_tools, converse, context=ContextPolicy(input_budget=14000, context_window=16384),
-                                    schema_retrieval=True, value_lookup=True, trace=trace if share_text else None)
+                                    schema_retrieval=True, value_lookup=True, trace=trace)
             agent, score = bind_benchmark(lambda models, q: config, sql_tools, trace)
             question, reference = rows[qid]
             start = monotonic()
@@ -259,8 +256,7 @@ def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budg
                                configuration=self.models, status=answer.status, sql=answer.sql,
                                score=value, calls=calls, workflow_seconds=elapsed, cost_usd=cost,
                                attempt_id=attempt_id, cumulative_llm_server_seconds=server_seconds)
-            if share_text:
-                observation["workflow_trace"] = events
+            observation["workflow_trace"] = events
             archive.write(key, observation)
             return observation
 
@@ -296,8 +292,7 @@ def select(rows, tools, version, client, model_ids, archive, output, choice, *, 
     qids = list(rows)
     models = MODELS if models is None else models
     budget = CallBudget(output / "bedrock-budget.sqlite3", budget_usd) if budget_usd is not None else None
-    agent = make_agent(rows, tools, client, model_ids, usage, archive, version, budget,
-                       choice.questions_and_responses)
+    agent = make_agent(rows, tools, client, model_ids, usage, archive, version, budget)
     sharing = replace(choice, question_text=lambda qid: rows[qid][0].question,
                       response_text=lambda record: record["sql"])
     selector = ModelSelector(agent=agent, models=models, eval_fn=lambda expected, r: r["score"],

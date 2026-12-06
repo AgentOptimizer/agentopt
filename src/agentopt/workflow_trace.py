@@ -1,4 +1,4 @@
-"""Capture application-defined events inside one evaluated workflow attempt."""
+"""Write AgentOpt-owned traces without changing the application's logging configuration."""
 import json
 import os
 from contextlib import contextmanager
@@ -12,42 +12,39 @@ _sink = ContextVar("agentopt_trace_sink", default=None)
 
 
 def record_trace_event(event: dict) -> None:
-    """Record a JSON object with an 'event' name when text sharing is enabled."""
+    """Append a JSON workflow event to the current evaluation's local trace."""
     sink = _sink.get()
     if sink is not None:
         sink(event)
 
 
 @contextmanager
-def capture_workflow_trace(enabled, run_id, data_id, paths):
-    stream = None
+def capture_workflow_trace(run_id, shared_events):
+    directory = Path.home() / ".agentopt" / "traces" / str(run_id)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / f"{uuid4().hex}.jsonl"
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     lock = Lock()
-    active = True
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        active = True
 
-    def append(event):
-        nonlocal stream
-        if not isinstance(event, dict) or not isinstance(event.get("event"), str) or not event["event"]:
-            raise ValueError("A workflow trace event needs a nonempty 'event' name")
-        line = json.dumps(event, ensure_ascii=False, allow_nan=False)
-        with lock:
-            if not active:
-                return
-            if stream is None:
-                directory = Path.home() / ".agentopt" / "traces" / str(run_id)
-                directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-                path = directory / f"{uuid4().hex}.jsonl"
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                stream = os.fdopen(fd, "w", encoding="utf-8")
-                paths[data_id] = path
-            stream.write(line + "\n")
-            stream.flush()
+        def write(event, *, workflow=False):
+            if not isinstance(event, dict) or not isinstance(event.get("event"), str) or not event["event"]:
+                raise ValueError("A trace event needs a nonempty 'event' name")
+            with lock:
+                if not active:
+                    return
+                line = json.dumps(event, ensure_ascii=False, allow_nan=False)
+                stream.write(line + "\n")
+                stream.flush()
+                # Only events supplied by the workflow belong in the private upload.
+                if workflow and shared_events is not None:
+                    shared_events.append(json.loads(line))
 
-    token = _sink.set(append if enabled else None)
-    try:
-        yield
-    finally:
-        _sink.reset(token)
-        with lock:
-            active = False
-            if stream is not None:
-                stream.close()
+        token = _sink.set(lambda event: write(event, workflow=True))
+        try:
+            yield write
+        finally:
+            _sink.reset(token)
+            with lock:
+                active = False

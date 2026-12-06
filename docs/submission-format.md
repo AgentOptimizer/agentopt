@@ -119,9 +119,12 @@ Each response can include a private `transcript` array, one entry per tracked mo
 
 Pass `agentopt.record_trace_event` as the workflow's event callback, or call it with
 a JSON object such as `{"event": "sql_executed", "sql": sql, "rows": rows}` inside
-`agent.run`. When question/answer sharing is enabled the SDK writes emitted events
-in order to a per-attempt JSONL under `~/.agentopt/traces/<run-id>/`. A completed
-cell with captured question and answer text includes these events under
+`agent.run`. AgentOpt always writes a local JSONL file per evaluation attempt under
+`~/.agentopt/traces/<run-id>/`, including when both uploads are off. It contains
+the question and configuration, emitted workflow events in order, the final answer
+and score when available, and a summary of tracked model calls. Application log
+files and logging handlers remain under the application's control. With question
+and answer sharing enabled, a completed cell with captured text includes its workflow events under
 `responses[].workflow_trace` in its private submission. SQL drivers and arbitrary
 Python branches require instrumentation. Forward only data intended for the private
 archive. For snapshots over 32 MiB the uploader sends private text-only parts before sending the
@@ -137,9 +140,9 @@ pass field selectors such as `SharingOptions(question_text=lambda x: x["question
 Only string selections are eligible. The exporter reports incomplete text coverage when text is unavailable.
 Text-only submissions retain benchmark identifiers and coverage counts but omit scores, costs and timing.
 
-With text enabled, a Gittins checkpoint also saves the selected question and answer for each new cell.
+With text sharing enabled, a Gittins checkpoint also saves the selected question and answer for each new cell.
 Resuming with text disabled excludes saved text from the submission. Earlier checkpoints and cells
-recorded with text disabled have no answers to recover. Changing settings affects future exports;
+recorded with text sharing disabled have no shareable answers in the checkpoint. Resume does not import older local trace files for upload. Changing settings affects future exports;
 previously saved files keep their original contents. The tracker’s local API response cache has its own setting,
 `LLMTracker(cache=False)`.
 

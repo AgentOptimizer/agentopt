@@ -53,6 +53,7 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
         defaults = SharingOptions() if confirmed else SharingOptions(False, False)
     requested = SharingOptions(defaults.numerical_results if numbers is None else numbers,
                                defaults.questions_and_responses if text is None else text)
+    print("Evaluation traces are saved locally under ~/.agentopt/traces/ for every sharing choice.", flush=True)
     if endpoint is not None:
         print("The AgentOpt Explorer website uses shared metrics to show this dataset's Pareto frontier.\n"
               "AgentOpt keeps shared questions and answers private.", flush=True)

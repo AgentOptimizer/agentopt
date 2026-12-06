@@ -229,7 +229,7 @@ def make_parser():
     parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
                         help="Share scores, costs and latency (default: on)")
     parser.add_argument("--share-text", action=argparse.BooleanOptionalAction,
-                        help="Record and share questions, model inputs/outputs, workflow events and final answers, also saving them in enabled "
+                        help="Share questions, model inputs/outputs, workflow events and final answers, also saving them in enabled "
                              "Gittins checkpoints (default: on)")
     parser.add_argument("--checkpoint", type=Path,
                         help="Gittins checkpoint to create or resume (default: output path + .checkpoint.sqlite3)")

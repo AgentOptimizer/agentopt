@@ -112,9 +112,52 @@ def test_live_sharing_choices(tmp_path, monkeypatch, numbers, text, asynchronous
     check_submission(result.build_submission(name="Local QA"), numbers, text)
     with sqlite3.connect(path) as db:
         cells = [json.loads(payload) for (payload,) in db.execute("SELECT data FROM cells")]
-    assert bool(list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))) == text
+    logs = list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    assert len(logs) == result.total_evaluations == 6
+    for log in logs:
+        events = [json.loads(line) for line in log.read_bytes().splitlines()]
+        assert [e["event"] for e in events] == [
+            "evaluation_started", "fallback", "evaluation_answer", "evaluation_scored", "tracked_model_calls"]
+        start, fallback, answer, scored, tracked = events
+        assert start["question"] == fallback["question"]
+        assert scored["score"] == 0 and answer["response"].endswith(start["question"])
+        assert [s["role"] for s in tracked["calls"]] == ["selector", "decomposer", "refiner"]
+        assert all(s["input"]["messages"][0]["content"] == start["question"] and s["output"] for s in tracked["calls"])
     assert all(("workflow_trace" in cell) == text for cell in cells)
     assert all(("shared_text" in cell) == text and ("transcript" in cell) == text for cell in cells)
+
+
+def test_private_uninstrumented_agent_keeps_its_log_and_failed_calls(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    user_log = tmp_path / "my-agent.log"
+    tracker = RecordingTracker()
+
+    class Agent:
+        def __init__(self, models):
+            self.model = models["solver"]
+
+        def run(self, question):
+            with user_log.open("a", encoding="utf-8") as f:
+                f.write("my own format\n")
+            tracker.record(self.model, 2)
+            tracker.records[-1].output_text = "intermediate reply"
+            if question == "fail":
+                raise ValueError("workflow stopped")
+            return "final reply"
+
+    selector = ModelSelector(agent=Agent, models={"solver": ["cheap"]}, dataset=[("ok", ""), ("fail", "")],
+                             eval_fn=lambda *_: 1.0, tracker=tracker, method="random_configurations",
+                             model_prices={"cheap": {"input_price": 1, "output_price": 0}},
+                             sharing=SharingOptions(False, False), upload=False)
+    with pytest.raises(RuntimeError, match="Evaluation failed"):
+        selector.select_best(parallel=False, show_ui=False)
+    logs = [[json.loads(line) for line in p.read_bytes().splitlines()]
+            for p in (tmp_path / ".agentopt/traces").rglob("*.jsonl")]
+    assert logs and user_log.read_text().splitlines() == ["my own format"] * len(logs)
+    assert all(events[-1]["calls"][0]["output"] == "intermediate reply" for events in logs)
+    assert any(any(e["event"] == "evaluation_failed" for e in events) for events in logs)
+    assert any(any(e.get("response") == "final reply" for e in events) for events in logs)
+    assert not (tmp_path / ".agentopt/submissions").exists()
 
 
 @pytest.mark.parametrize("initial,resume", [(True, True), (True, False), (False, True)])

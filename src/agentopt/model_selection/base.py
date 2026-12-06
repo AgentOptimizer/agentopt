@@ -14,6 +14,7 @@ import tempfile
 import time
 from uuid import uuid4
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Lock
@@ -896,7 +897,7 @@ class BaseModelSelector(ABC):
         self._configured_sharing = sharing
         self._sharing = sharing or SharingOptions(False, False)
         self._pending_text = {}
-        self._trace_paths = {}
+        self._pending_traces = {}
         validate_dataset(dataset)
         self._search_cost_limit = None
         if max_search_cost_usd is not None:
@@ -1002,26 +1003,66 @@ class BaseModelSelector(ABC):
         agent = self.agent(combo)
         return self._evaluate_agent(agent, evaluation_tasks, label, dp_offset=dp_offset)
 
-    def _sharing_text(self, value, extractor):
-        if not self._sharing.questions_and_responses:
-            return None
+    @staticmethod
+    def _selected_text(value, extractor):
         if extractor is not None:
             try:
                 value = extractor(value)
             except Exception:
-                # Extraction cannot change the score or expose the input in an error message.
                 return None
         return value if isinstance(value, str) else None
 
-    def _capture_response(self, dp_id, question, actual):
-        if question:
-            response = self._sharing_text(actual, self._sharing.response_text)
-            if response is not None or dp_id in self._trace_paths:
-                self._pending_text[dp_id] = (question, response)
+    def _tracked_calls(self, dp_id):
+        steps = []
+        for call in self._tracker.get_records()[self._selection_record_offset:]:
+            if call.data_id != dp_id:
+                continue
+            output = getattr(call, "output_text", None)
+            if output is None:
+                output = assistant_text(getattr(call, "response_body", None)) or None
+            step = {"role": getattr(call, "agent_id", None), "model": call.model, "output": output}
+            inputs = model_inputs(getattr(call, "request_body", None))
+            if inputs:
+                step["input"] = inputs
+            steps.append(step)
+        return steps
 
-    def _capture_workflow(self, dp_id):
-        return capture_workflow_trace(self._sharing.questions_and_responses, self._submission_run_id,
-                                      dp_id, self._trace_paths)
+    @contextmanager
+    def _capture_workflow(self, dp_id, label, question, input_data):
+        shared_events = [] if self._sharing.questions_and_responses else None
+        with capture_workflow_trace(self._submission_run_id, shared_events) as write:
+            write({"event": "evaluation_started", "data_id": dp_id, "configuration": label,
+                   "question": self._local_trace_value(question, input_data)})
+            try:
+                yield write
+            except BaseException as exc:
+                write({"event": "evaluation_failed", "error_type": type(exc).__name__, "message": str(exc)})
+                raise
+            finally:
+                calls = self._tracked_calls(dp_id)
+                write({"event": "tracked_model_calls", "calls": calls})
+                if shared_events is not None:
+                    self._pending_traces[dp_id] = (calls, shared_events)
+
+    @staticmethod
+    def _local_trace_value(selected, original):
+        if selected is not None:
+            return selected
+        # SDK callers may use arbitrary Python objects for inputs and outputs.
+        try:
+            return json.loads(json.dumps(original, allow_nan=False))
+        except (ValueError, TypeError, OverflowError):
+            return str(original)
+
+    def _score_with_trace(self, write, dp_id, question, expected, actual, latency):
+        answer = self._selected_text(actual, self._sharing.response_text)
+        write({"event": "evaluation_answer", "response": self._local_trace_value(answer, actual)})
+        if self._sharing.questions_and_responses and question:
+            self._pending_text[dp_id] = (question, answer)
+        score = float(self.eval_fn(expected, actual))
+        write({"event": "evaluation_scored", "score": score if math.isfinite(score) else str(score),
+               "latency_seconds": latency})
+        return score
 
     def _tracking_datapoint(self, label: str, number: int) -> str:
         # A caller may reuse its tracker across selections with the same model and questions.
@@ -1051,17 +1092,17 @@ class BaseModelSelector(ABC):
                 break
             dp_id = self._tracking_datapoint(label, dp_offset + i)
             try:
-                question = self._sharing_text(input_data, self._sharing.question_text)
-                with self._capture_workflow(dp_id), self._tracker.track(data_id=dp_id, combo_id=label) as session:
-                    start_time = time.monotonic()
-                    actual_result = self._invoke_agent(agent, input_data)
-                    wall_clock = time.monotonic() - start_time
-                    # Add back time saved by cache hits so latency
-                    # reflects what a real (uncached) run would cost.
-                    cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
-                    latency = wall_clock + cached_latency
-                self._capture_response(dp_id, question, actual_result)
-                score = float(self.eval_fn(expected_answer, actual_result))
+                question = self._selected_text(input_data, self._sharing.question_text)
+                with self._capture_workflow(dp_id, label, question, input_data) as write:
+                    with self._tracker.track(data_id=dp_id, combo_id=label) as session:
+                        start_time = time.monotonic()
+                        actual_result = self._invoke_agent(agent, input_data)
+                        wall_clock = time.monotonic() - start_time
+                        # Add back time saved by cache hits so latency
+                        # reflects what a real (uncached) run would cost.
+                        cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
+                        latency = wall_clock + cached_latency
+                    score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency)
                 scores.append(score)
                 latencies.append(latency)
                 datapoint_ids.append(dp_id)
@@ -1115,24 +1156,24 @@ class BaseModelSelector(ABC):
                 if stop_before_cell is not None and stop_before_cell():
                     return
                 try:
-                    question = self._sharing_text(input_data, self._sharing.question_text)
-                    with self._capture_workflow(dp_id), self._tracker.track(data_id=dp_id, combo_id=label) as session:
-                        start_time = time.monotonic()
-                        if is_async:
-                            actual_result = await self._invoke_agent(agent, input_data)
-                        else:
-                            loop = asyncio.get_running_loop()
-                            ctx = _ctx.copy_context()
-                            actual_result = await loop.run_in_executor(
-                                None, ctx.run, self._invoke_agent, agent, input_data
-                            )
-                        wall_clock = time.monotonic() - start_time
-                        # Add back time saved by cache hits so latency
-                        # reflects what a real (uncached) run would cost.
-                        cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
-                        latency = wall_clock + cached_latency
-                    self._capture_response(dp_id, question, actual_result)
-                    score = float(self.eval_fn(expected_answer, actual_result))
+                    question = self._selected_text(input_data, self._sharing.question_text)
+                    with self._capture_workflow(dp_id, label, question, input_data) as write:
+                        with self._tracker.track(data_id=dp_id, combo_id=label) as session:
+                            start_time = time.monotonic()
+                            if is_async:
+                                actual_result = await self._invoke_agent(agent, input_data)
+                            else:
+                                loop = asyncio.get_running_loop()
+                                ctx = _ctx.copy_context()
+                                actual_result = await loop.run_in_executor(
+                                    None, ctx.run, self._invoke_agent, agent, input_data
+                                )
+                            wall_clock = time.monotonic() - start_time
+                            # Add back time saved by cache hits so latency
+                            # reflects what a real (uncached) run would cost.
+                            cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
+                            latency = wall_clock + cached_latency
+                        score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency)
                     results[idx] = {"score": score, "latency": latency, "dp_id": dp_id}
                 except Exception as e:
                     logger.warning(
@@ -1410,19 +1451,6 @@ class BaseModelSelector(ABC):
         """Build per-datapoint result objects with token attribution."""
         dp_tokens = self._fetch_tokens_by_datapoint(datapoint_ids)
         results: List[DatapointResult] = []
-        transcripts = {}
-        if self._sharing.questions_and_responses:
-            transcripts = {key: [] for key in datapoint_ids}
-            for call in self._tracker.get_records()[self._selection_record_offset:]:
-                if call.data_id in transcripts:
-                    output = getattr(call, "output_text", None)
-                    if output is None:
-                        output = assistant_text(getattr(call, "response_body", None)) or None
-                    step = {"role": getattr(call, "agent_id", None), "model": call.model, "output": output}
-                    inputs = model_inputs(getattr(call, "request_body", None))
-                    if inputs:
-                        step["input"] = inputs
-                    transcripts[call.data_id].append(step)
         for j, dp_id in enumerate(datapoint_ids):
             inp_tok, out_tok = dp_tokens.get(dp_id, ({}, {}))
             point = DatapointResult(
@@ -1437,12 +1465,10 @@ class BaseModelSelector(ABC):
                 output_tokens=out_tok,
             )
             if self._sharing.questions_and_responses:
-                point._shared_text = self._pending_text.get(dp_id)
-                point._transcript = transcripts[dp_id]
-                path = self._trace_paths.get(dp_id)
-                if path is not None:
-                    with path.open(encoding="utf-8") as events:
-                        point._workflow_trace = [json.loads(line) for line in events]
+                point._transcript, point._workflow_trace = self._pending_traces.get(dp_id, ([], []))
+                pair = self._pending_text.get(dp_id)
+                if pair and (pair[1] is not None or point._workflow_trace):
+                    point._shared_text = pair
             results.append(point)
         return results
 
@@ -1761,7 +1787,7 @@ class BaseModelSelector(ABC):
                 self._external_stop_event = None
                 self._stop_requested.clear()
                 self._pending_text.clear()
-                self._trace_paths.clear()
+                self._pending_traces.clear()
                 self._selection_lock.release()
 
     @abstractmethod

@@ -302,20 +302,24 @@ def select(rows, tools, version, client, model_ids, archive, output, choice, *, 
                              checkpoint_path=output / f"checkpoint-{version}.sqlite3", checkpoint_id=version,
                              tracker=usage, sharing=sharing, upload=False, benchmark_name=NAME)
     budget_stop = False
+    final_snapshot_seen = False
     def updated(snapshot):
-        nonlocal budget_stop
+        nonlocal budget_stop, final_snapshot_seen
         if not snapshot.is_final:
             if budget and snapshot.total_evaluations < cap and not budget.can_fund_batch(models, batch_size):
                 budget_stop = True
                 return False
             return on_update(snapshot) if on_update else None
+        final_snapshot_seen = True
         if budget_stop:
             snapshot.stop_reason = "search_cost_budget"
             print("Remaining budget cannot cover another batch. Saving completed evaluations.", flush=True)
         snapshot.matrix.question_ids = qids
         save_json(output / "results.json", snapshot.model_dump(mode="json"))
-        if not snapshot.total_evaluations:
-            return
+        if snapshot.total_evaluations or selector.failed_attempt_results() is not None:
+            save_submission(snapshot)
+
+    def save_submission(snapshot):
         document = snapshot.build_submission(name=NAME)
         if document is None:
             return
@@ -343,6 +347,16 @@ def select(rows, tools, version, client, model_ids, archive, output, choice, *, 
                               output=output / "frontier.png") if show_ui is True else show_ui
         try:
             result = selector.select_best(show_ui=view, on_update=updated)
+        except Exception as error:
+            if not final_snapshot_seen:
+                failed = selector.failed_attempt_results()
+                if failed is not None:
+                    try:
+                        save_submission(failed)
+                    except Exception as archive_error:
+                        error.add_note(f"Could not save the private failure submission: {archive_error}")
+            raise
+        else:
             if budget_stop:
                 result.stop_reason = "search_cost_budget"
             result.matrix.question_ids = qids

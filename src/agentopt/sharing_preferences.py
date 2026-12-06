@@ -72,7 +72,7 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
         if requested.numerical_results:
             sections.append("score, latency, cost and token counts")
         if requested.questions_and_responses:
-            sections.append("original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), and final answers")
+            sections.append("original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), final answers, and failure details")
         print("Selected for this run: " + (" and ".join(sections) or "nothing") + ".", flush=True)
         return requested
 
@@ -81,7 +81,7 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
             "Share score, latency, cost and token counts for each configuration and question?",
             requested.numerical_results)
         share_text = text is not False and _ask_yes_no(
-            "Share the original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), and final answers?", requested.questions_and_responses)
+            "Share the original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), final answers, and failure details?", requested.questions_and_responses)
     except EOFError:
         print("Sharing choices incomplete. Continuing this run with sharing off.", flush=True)
         return SharingOptions(False, False)

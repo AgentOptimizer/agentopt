@@ -131,8 +131,16 @@ archive. For snapshots over 32 MiB the uploader sends private text-only parts be
 main snapshot. Its `trace_parts` IDs are in order. To reconstruct the trace, read
 the parts in that order and concatenate the trace arrays for each question index
 and model configuration. Retrying uses the same IDs. A single event and the main
-snapshot without traces must each fit the receiver limit. A failed attempt can leave a
-local JSONL even if there is no scored response to submit.
+snapshot without traces must each fit the receiver limit.
+
+When an agent or its scoring function raises during a question, the local JSONL records the
+error. With question and answer sharing enabled, the private response includes the selected
+question (or its dataset index when no question text is available), configuration, captured
+model calls, and any workflow events followed by an `evaluation_failed` event. That event carries
+the stage, exception type, and a short diagnostic. The response is null if the agent never
+returned a text answer. A scoring failure can retain the answer that was already returned.
+Failed attempts contribute no score to the matrix. If the evaluation aborts before its final
+snapshot, the uploader can queue a private failure-only submission for the run.
 
 Text capture pairs the input question with the final return value of `agent.run` for each successfully
 evaluated cell. The standard results JSON contains metrics only. For structured inputs or outputs,

@@ -43,6 +43,69 @@ class MemoryHub:
             dest.write_bytes(self.objects[key])
 
 
+@pytest.mark.parametrize("stage,share_text,parallel", [
+    ("agent", True, False), ("scoring", True, True), ("agent", False, False),
+])
+def test_aborted_sdk_run_shares_failures_only_in_private_archive(tmp_path, monkeypatch, stage, share_text, parallel):
+    database = tmp_path / "receiver.db"
+    _initialize(database)
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/test", api=hub)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    url = "https://team.example/v1/submissions"
+
+    def receive(endpoint, *, json, **kwargs):
+        assert endpoint == url
+        from json import dumps
+        status, receipt = _receive(database, dumps(json).encode(), bucket)
+        return httpx.Response(status, json=receipt)
+
+    monkeypatch.setattr(httpx, "post", receive)
+    selector, _ = local_selector(SharingOptions(True, share_text), submission_url=url)
+    run = selector.agent.run
+
+    def fail_agent(self, item):
+        run(self, item)
+        raise TimeoutError("SQL execution timed out")
+
+    def fail_scorer(expected, actual):
+        raise ValueError("Authorization: Bearer test-private-value")
+
+    if stage == "agent":
+        monkeypatch.setattr(selector.agent, "run", fail_agent)
+    else:
+        selector.eval_fn = fail_scorer
+    with pytest.raises(RuntimeError, match="Evaluation failed"):
+        selector.select_best(parallel=parallel, show_ui=False)
+    logs = list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    assert logs and all("evaluation_failed" in log.read_text(encoding="utf8") for log in logs)
+    if not share_text:
+        assert not (tmp_path / ".agentopt/submissions").exists()
+        assert selector.failed_attempt_results() is None
+        return
+    submission_outbox.drain(submission_outbox._database())
+    assert len(hub.objects) == 1
+    body, = hub.objects.values()
+    assert b"test-private-value" not in body
+    doc = json.loads(body)
+    assert doc["run"]["evaluated_cells"] == 0 and "numerical_results" not in doc
+    entries = [(q, a) for q in doc["questions_and_responses"] for a in q["responses"]]
+    assert len(entries) == len(logs)
+    for q, answer in entries:
+        assert q["question"] == selector.dataset[q["datapoint_index"]][0]
+        assert answer["config"]["solver"] in ("cheap", "strong")
+        assert [step["role"] for step in answer["transcript"]] == ["selector", "decomposer", "refiner"]
+        workflow, failure = answer["workflow_trace"]
+        assert workflow["event"] == "fallback"
+        assert failure["event"] == "evaluation_failed" and failure["stage"] == stage
+        if stage == "agent":
+            assert answer["response"] is None and failure["message"] == "SQL execution timed out"
+        else:
+            assert answer["response"].endswith(q["question"]) and failure["message"] == "[message withheld]"
+    assert read_explorer_runs(database, public=True) == []
+
+
 def test_sdk_sends_once_per_export_and_reuses_checkpoint_lineage(tmp_path, monkeypatch):
     database = tmp_path / "receiver.db"
     _initialize(database)

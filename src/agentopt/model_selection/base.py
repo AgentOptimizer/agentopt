@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from agentopt.proxy import LLMTracker
 from agentopt.proxy.output_text import assistant_text, model_inputs
-from agentopt.workflow_trace import capture_workflow_trace
+from agentopt.workflow_trace import capture_workflow_trace, shared_failure_event
 
 from ..base_models import (
     Dataset,
@@ -160,6 +160,18 @@ class EvaluationMatrix(BaseModel):
     latency_metric: str
 
 
+def _role_transcript(calls, config):
+    steps = []
+    for step in calls:
+        role = step["role"]
+        if role is None:
+            matches = [r for r, model in config.items() if model == step["model"]]
+            if len(matches) == 1:
+                role = matches[0]
+        steps.append({**step, "role": role})
+    return steps
+
+
 class SelectionResults(BaseModel):
     """Results from model selection."""
 
@@ -178,6 +190,7 @@ class SelectionResults(BaseModel):
     _run_id: Optional[str] = PrivateAttr(default=None)
     _share_numbers: bool = PrivateAttr(default=False)
     _share_text: bool = PrivateAttr(default=False)
+    _failed_answers: list = PrivateAttr(default_factory=list)
 
     def build_submission(self, *, name: str) -> Optional[dict]:
         """Build the local sharing payload using the choices made before evaluation."""
@@ -203,17 +216,14 @@ class SelectionResults(BaseModel):
                     if dp._workflow_trace:
                         entry["workflow_trace"] = dp._workflow_trace
                     if dp._transcript:
-                        steps = []
-                        for step in dp._transcript:
-                            role = step["role"]
-                            if role is None:
-                                matches = [r for r, model in row.combo.items() if model == step["model"]]
-                                if len(matches) == 1:
-                                    role = matches[0]
-                            steps.append({**step, "role": role})
-                        entry["transcript"] = steps
+                        entry["transcript"] = _role_transcript(dp._transcript, row.combo)
                     record["responses"].append(entry)
                     captured += 1
+            for index, question, entry in self._failed_answers:
+                record = by_question.setdefault(index, {
+                    "datapoint_index": index, "question": question, "responses": [],
+                })
+                record["responses"].append(entry)
             records = [by_question[i] for i in sorted(by_question)]
             if captured < self.total_evaluations:
                 logger.warning("Captured text for %d of %d completed cells. Check text extractors "
@@ -898,6 +908,7 @@ class BaseModelSelector(ABC):
         self._sharing = sharing or SharingOptions(False, False)
         self._pending_text = {}
         self._pending_traces = {}
+        self._failed_answers = []
         validate_dataset(dataset)
         self._search_cost_limit = None
         if max_search_cost_usd is not None:
@@ -1001,7 +1012,7 @@ class BaseModelSelector(ABC):
         Returns (scores, latencies, datapoint_ids).
         """
         agent = self.agent(combo)
-        return self._evaluate_agent(agent, evaluation_tasks, label, dp_offset=dp_offset)
+        return self._evaluate_agent(agent, evaluation_tasks, label, dp_offset=dp_offset, combo=combo)
 
     @staticmethod
     def _selected_text(value, extractor):
@@ -1012,9 +1023,9 @@ class BaseModelSelector(ABC):
                 return None
         return value if isinstance(value, str) else None
 
-    def _tracked_calls(self, dp_id):
+    def _tracked_calls(self, dp_id, offset):
         steps = []
-        for call in self._tracker.get_records()[self._selection_record_offset:]:
+        for call in self._tracker.get_records()[offset:]:
             if call.data_id != dp_id:
                 continue
             output = getattr(call, "output_text", None)
@@ -1028,21 +1039,36 @@ class BaseModelSelector(ABC):
         return steps
 
     @contextmanager
-    def _capture_workflow(self, dp_id, label, question, input_data):
+    def _capture_workflow(self, dp_id, label, question, input_data, combo, index):
         shared_events = [] if self._sharing.questions_and_responses else None
+        failure = None
+        call_offset = len(self._tracker.get_records())
         with capture_workflow_trace(self._submission_run_id, shared_events) as write:
             write({"event": "evaluation_started", "data_id": dp_id, "configuration": label,
                    "question": self._local_trace_value(question, input_data)})
             try:
                 yield write
             except BaseException as exc:
-                write({"event": "evaluation_failed", "error_type": type(exc).__name__, "message": str(exc)})
+                failure = {"event": "evaluation_failed", "error_type": type(exc).__name__, "message": str(exc)}
+                http_status = getattr(exc, "status_code", None)
+                if type(http_status) is int and 100 <= http_status <= 599:
+                    failure["http_status"] = http_status
+                write(failure)
                 raise
             finally:
-                calls = self._tracked_calls(dp_id)
+                calls = self._tracked_calls(dp_id, call_offset)
                 write({"event": "tracked_model_calls", "calls": calls})
                 if shared_events is not None:
-                    self._pending_traces[dp_id] = (calls, shared_events)
+                    if failure is None:
+                        self._pending_traces[dp_id] = (calls, shared_events)
+                    else:
+                        answered = self._pending_text.pop(dp_id, None)
+                        roles = {role: self._candidate_label(model) for role, model in combo.items()}
+                        entry = {"config": roles, "response": answered[1] if answered else None,
+                                 "workflow_trace": [*shared_events, shared_failure_event(failure, answered is not None)]}
+                        if calls:
+                            entry["transcript"] = _role_transcript(calls, roles)
+                        self._failed_answers.append((index, question or f"Dataset index {index}", entry))
 
     @staticmethod
     def _local_trace_value(selected, original):
@@ -1057,7 +1083,7 @@ class BaseModelSelector(ABC):
     def _score_with_trace(self, write, dp_id, question, expected, actual, latency):
         answer = self._selected_text(actual, self._sharing.response_text)
         write({"event": "evaluation_answer", "response": self._local_trace_value(answer, actual)})
-        if self._sharing.questions_and_responses and question:
+        if self._sharing.questions_and_responses:
             self._pending_text[dp_id] = (question, answer)
         score = float(self.eval_fn(expected, actual))
         write({"event": "evaluation_scored", "score": score if math.isfinite(score) else str(score),
@@ -1076,6 +1102,7 @@ class BaseModelSelector(ABC):
         label: str = "",
         dp_offset: int = 0,
         *,
+        combo: Dict[str, ModelCandidate],
         stop_before_cell: Optional[Callable[[], bool]] = None,
     ) -> Tuple[List[float], List[float], List[str]]:
         """Evaluate a pre-built agent against tasks.
@@ -1093,7 +1120,7 @@ class BaseModelSelector(ABC):
             dp_id = self._tracking_datapoint(label, dp_offset + i)
             try:
                 question = self._selected_text(input_data, self._sharing.question_text)
-                with self._capture_workflow(dp_id, label, question, input_data) as write:
+                with self._capture_workflow(dp_id, label, question, input_data, combo, dp_offset + i - 1) as write:
                     with self._tracker.track(data_id=dp_id, combo_id=label) as session:
                         start_time = time.monotonic()
                         actual_result = self._invoke_agent(agent, input_data)
@@ -1125,7 +1152,7 @@ class BaseModelSelector(ABC):
         """
         agent = self.agent(combo)
         return await self._evaluate_agent_async(
-            agent, evaluation_tasks, label, max_concurrent, dp_offset=dp_offset
+            agent, evaluation_tasks, label, max_concurrent, dp_offset=dp_offset, combo=combo
         )
 
     async def _evaluate_agent_async(
@@ -1136,6 +1163,7 @@ class BaseModelSelector(ABC):
         max_concurrent: int = 20,
         dp_offset: int = 0,
         *,
+        combo: Dict[str, ModelCandidate],
         stop_before_cell: Optional[Callable[[], bool]] = None,
     ) -> Tuple[List[float], List[float], List[str]]:
         """Evaluate a pre-built agent asynchronously.
@@ -1157,7 +1185,7 @@ class BaseModelSelector(ABC):
                     return
                 try:
                     question = self._selected_text(input_data, self._sharing.question_text)
-                    with self._capture_workflow(dp_id, label, question, input_data) as write:
+                    with self._capture_workflow(dp_id, label, question, input_data, combo, dp_offset + idx) as write:
                         with self._tracker.track(data_id=dp_id, combo_id=label) as session:
                             start_time = time.monotonic()
                             if is_async:
@@ -1454,7 +1482,8 @@ class BaseModelSelector(ABC):
         for j, dp_id in enumerate(datapoint_ids):
             inp_tok, out_tok = dp_tokens.get(dp_id, ({}, {}))
             point = DatapointResult(
-                datapoint_index=j if datapoint_indices is None else datapoint_indices[j],
+                datapoint_index=(int(dp_id.rsplit("::dp_", 1)[1]) - 1
+                                 if datapoint_indices is None else datapoint_indices[j]),
                 score=scores[j],
                 latency_seconds=latencies[j],
                 deployment_cost_usd=(
@@ -1465,10 +1494,11 @@ class BaseModelSelector(ABC):
                 output_tokens=out_tok,
             )
             if self._sharing.questions_and_responses:
-                point._transcript, point._workflow_trace = self._pending_traces.get(dp_id, ([], []))
                 pair = self._pending_text.get(dp_id)
-                if pair and (pair[1] is not None or point._workflow_trace):
+                calls, events = self._pending_traces.get(dp_id, ([], []))
+                if pair and pair[0] and (pair[1] is not None or events or calls):
                     point._shared_text = pair
+                    point._transcript, point._workflow_trace = calls, events
             results.append(point)
         return results
 
@@ -1640,6 +1670,40 @@ class BaseModelSelector(ABC):
                 return "search_cost_budget"
         return None
 
+    def _submission_matrix(self):
+        # Gittins freezes its inputs when checkpointing. Use the axes that
+        # were actually evaluated even if the caller later mutated its data.
+        candidates = getattr(self, "_run_combos", None)
+        dataset = getattr(self, "_run_dataset", self.dataset)
+        return EvaluationMatrix(
+            configurations=[
+                MatrixConfiguration(
+                    id=f"cfg-{i}",
+                    roles={role: self._candidate_label(candidate) for role, candidate in combo.items()},
+                )
+                for i, combo in enumerate(candidates if candidates is not None else self._generate_combos(), 1)
+            ],
+            question_ids=[str(i) for i in range(len(dataset))],
+            latency_metric="agent_runtime_with_cache_adjustment_seconds",
+        )
+
+    def failed_attempt_results(self):
+        """Return a private failure-only snapshot if any attempts failed with text sharing enabled."""
+        if not self._failed_answers:
+            return None
+        snapshot = SelectionResults(matrix=self._submission_matrix(), stop_reason="evaluation_failed")
+        snapshot._share_text = True
+        snapshot._run_id = self._submission_run_id
+        snapshot._failed_answers = list(self._failed_answers)
+        return snapshot
+
+    def _queue_sdk_result(self, result):
+        from ..submission_client import submit_sdk_result
+        try:
+            submit_sdk_result(result, name=self._benchmark_name, endpoint=self._submission_url)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            logger.warning("Could not prepare submission: %s", exc)
+
     def _publish_update(self, result: SelectionResults, *, final: bool = False) -> SelectionResults:
         snapshot = result.model_copy(deep=True)
         snapshot.is_final = final
@@ -1647,21 +1711,8 @@ class BaseModelSelector(ABC):
             snapshot._run_id = self._submission_run_id
             snapshot._share_numbers = self._sharing.numerical_results
             snapshot._share_text = self._sharing.questions_and_responses
-            # Gittins freezes its inputs when checkpointing. Use the axes that
-            # were actually evaluated even if the caller later mutated its data.
-            candidates = getattr(self, "_run_combos", None)
-            dataset = getattr(self, "_run_dataset", self.dataset)
-            snapshot.matrix = EvaluationMatrix(
-                configurations=[
-                    MatrixConfiguration(
-                        id=f"cfg-{i}",
-                        roles={role: self._candidate_label(candidate) for role, candidate in combo.items()},
-                    )
-                    for i, combo in enumerate(candidates if candidates is not None else self._generate_combos(), 1)
-                ],
-                question_ids=[str(i) for i in range(len(dataset))],
-                latency_metric="agent_runtime_with_cache_adjustment_seconds",
-            )
+            snapshot.matrix = self._submission_matrix()
+            snapshot._failed_answers = list(self._failed_answers)
         if not snapshot.stop_reason:
             snapshot.stop_reason = "completed" if final else "running"
         if final and self._should_stop():
@@ -1742,6 +1793,7 @@ class BaseModelSelector(ABC):
         self._on_update = on_update
         self._external_stop_event = stop_event
         self._latest_results = None
+        self._failed_answers.clear()
         try:
             self._submission_run_id = str(uuid4())
             if self._resume_uploads:
@@ -1768,15 +1820,16 @@ class BaseModelSelector(ABC):
             self._selection_record_offset = len(self._tracker.get_records())
             self._unknown_record_cursor = self._selection_record_offset
             self._unknown_charge_ids = set()
-            result = self._run_selection(parallel, max_concurrent, **run_options)
-            # Read the ledger before stop() archives tracker sessions.
-            final = self._publish_update(result, final=True)
+            try:
+                result = self._run_selection(parallel, max_concurrent, **run_options)
+                # Read the ledger before stop() archives tracker sessions.
+                final = self._publish_update(result, final=True)
+            except Exception:
+                if self._submission_url and self._failed_answers:
+                    self._queue_sdk_result(self.failed_attempt_results())
+                raise
             if self._submission_url:
-                from ..submission_client import submit_sdk_result
-                try:
-                    submit_sdk_result(final, name=self._benchmark_name, endpoint=self._submission_url)
-                except (OSError, ValueError, sqlite3.Error) as exc:
-                    logger.warning("Evaluation finished; could not prepare submission: %s", exc)
+                self._queue_sdk_result(final)
             return final
         finally:
             try:

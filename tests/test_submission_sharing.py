@@ -190,6 +190,44 @@ def test_default_sharing_and_structured_field_selection(monkeypatch, tmp_path):
         result = selector.select_best()
         check_submission(result.build_submission(name="QA"), True, True)
 
+def test_retry_keeps_failed_attempt_separate_from_scored_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    tracker = RecordingTracker()
+    attempts = []
+
+    class Agent:
+        def __init__(self, models):
+            self.model = models["solver"]
+
+        def run(self, question):
+            tracker.record(self.model, 2)
+            attempts.append(question)
+            if question == "retry" and attempts.count(question) == 1:
+                tracker.records[-1].output_text = "first attempt"
+                raise ValueError("SQL failed")
+            tracker.records[-1].output_text = "second or successful attempt"
+            return "answer"
+
+    selector = ModelSelector(agent=Agent, models={"solver": ["cheap"]}, dataset=[("retry", ""), ("ok", "")],
+                             method="ucb", eval_fn=lambda *_: 0, tracker=tracker,
+                             model_prices={"cheap": {"input_price": 1, "output_price": 0}},
+                             sharing=SharingOptions(True, True), upload=False)
+    doc = selector.select_best(parallel=True, max_concurrent=2).build_submission(name="retry")
+    assert validate(doc) == [] and doc["run"]["evaluated_cells"] == 2
+    q, = [q for q in doc["questions_and_responses"] if q["question"] == "retry"]
+    answers = q["responses"]
+    assert len(answers) == 2 and q["datapoint_index"] == 0
+    assert {a["response"] for a in answers} == {None, "answer"}
+    for entry in answers:
+        step, = entry["transcript"]
+        assert step["role"] == "solver"
+        if entry["response"] is None:
+            assert step["output"] == "first attempt"
+            assert entry["workflow_trace"][-1]["event"] == "evaluation_failed"
+        else:
+            assert step["output"] == "second or successful attempt"
+
+
 def test_streamed_transcript_uses_visible_text_in_order():
     from agentopt.proxy.output_text import streamed_text
     frames = [

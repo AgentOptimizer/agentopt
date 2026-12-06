@@ -1,6 +1,7 @@
 """Write AgentOpt-owned traces without changing the application's logging configuration."""
 import json
 import os
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -9,6 +10,20 @@ from uuid import uuid4
 
 
 _sink = ContextVar("agentopt_trace_sink", default=None)
+
+
+def shared_failure_event(event, has_answer):
+    """Include a short diagnostic without copying provider headers or credentials."""
+    from .submission_format import SECRET_PATTERNS
+
+    message = event["message"]
+    sensitive = re.search(r"(?i)authorization|bearer\s|api[-_ ]?key|access[-_ ]?token|password|"
+                          r"secret|cookie|https?://[^/\s]+@", message)
+    if "http_status" in event or sensitive or any(pattern.search(message) for pattern in SECRET_PATTERNS):
+        message = "[message withheld]"
+    else:
+        message = message.splitlines()[0][:1000] if message else ""
+    return {**event, "message": message, "stage": "scoring" if has_answer else "agent"}
 
 
 def record_trace_event(event: dict) -> None:

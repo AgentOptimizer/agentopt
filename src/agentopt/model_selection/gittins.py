@@ -517,11 +517,15 @@ class GittinsModelSelector(BaseModelSelector):
         label = f"{self._names[arm]}::gittins_{self._run_id}"
         tasks = [deepcopy(self._run_dataset[question]) if self._journal else self._run_dataset[question]]
         if parallel or self._is_async_run:
-            outcome = await self._evaluate_agent_async(agent, tasks, label, max_concurrent=1, dp_offset=question)
+            outcome = await self._evaluate_agent_async(
+                agent, tasks, label, max_concurrent=1, dp_offset=question, combo=self._run_combos[arm],
+            )
         else:
             # A synchronous SDK may run its own event loop. Await one cell at
             # a time while keeping its tracking context in the worker thread.
-            outcome = await asyncio.to_thread(self._evaluate_agent, agent, tasks, label, dp_offset=question)
+            outcome = await asyncio.to_thread(
+                self._evaluate_agent, agent, tasks, label, dp_offset=question, combo=self._run_combos[arm],
+            )
         scores, latencies, dp_ids = outcome
         attempt_id = self._tracking_datapoint(label, question + 1)
         records = [record for record in self._tracker.get_records()

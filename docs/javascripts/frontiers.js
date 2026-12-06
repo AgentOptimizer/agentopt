@@ -5,7 +5,7 @@
    [id, model index per role, quality, cost per 1k queries, latency in seconds (HotpotQA and MathQA only)]. */
 (function () {
   'use strict';
-  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>Pareto frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Hover or tap a point for details. Numbers follow the sort order above. With a chart focused, the arrow keys step through the numbers.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
+  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-view=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-view=\"3d\" aria-pressed=\"false\">3D: quality, cost, latency</button>\n<button type=\"button\" data-view=\"panels\" aria-pressed=\"false\">Three 2D views</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>Pareto frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\" id=\"hint\">Hover or tap a point for details. Numbers follow the sort order above. With a chart focused, the arrow keys step through the numbers.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
 
   function mount(root) {
     root.innerHTML = TEMPLATE;
@@ -21,7 +21,7 @@
     '3d': [{ x: 'cost', y: 'quality', size: 'big' }, { x: 'latency', y: 'quality', size: 'small' }, { x: 'cost', y: 'latency', size: 'small' }]
   };
 
-  var dead = false, ro = null, onHash = null, D = null, bi = 0, mode = '2d', order = 'cost', sel = 0, panels = [], lastW = 0;
+  var dead = false, ro = null, onHash = null, D = null, bi = 0, mode = '2d', order = 'cost', layout = 'plot', view3 = { az: -38, el: 24 }, sel = 0, panels = [], lastW = 0;
 
   function B() { return D.benchmarks[bi]; }
   function val(c, k) { return c[KEYS[k].i]; }
@@ -164,6 +164,8 @@
 
   /* ---------- chart panels ---------- */
   function renderPanels() {
+    if (mode === '3d' && layout === 'plot') { render3D(); return; }
+    setHint();
     var b = B(), host = $('#plot'), specs = SPECS[mode];
     host.replaceChildren(); panels = [];
     var grid = h('div', 'panels ' + (mode === '3d' ? 'p3' : 'p2'));
@@ -227,6 +229,160 @@
     svg.addEventListener('click', function (ev) { var j = nearest(ev); if (j >= 0) selectConfig(j); });
     svg.addEventListener('keydown', onKey);
     updateSelMarker(p);
+  }
+
+
+  /* ---------- rotatable 3D plot (orthographic projection, no libraries) ---------- */
+  var HINT_2D = 'Hover or tap a point for details. Numbers follow the sort order above. With a chart focused, the arrow keys step through the numbers.';
+  var HINT_3D = 'Drag the plot to rotate it. Click or tap a point to select it, hover for details. Numbers follow the sort order above. With the plot focused, the arrow keys step through the numbers and Shift with an arrow key rotates.';
+  function setHint() { $('#hint').textContent = (mode === '3d' && layout === 'plot') ? HINT_3D : HINT_2D; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function render3D() {
+    var host = $('#plot'); host.replaceChildren(); panels = []; setHint();
+    var wr = h('div', 'pw'); host.appendChild(wr);
+    var ctl = h('div', 'ctl3');
+    function btn(label, aria, fn) {
+      var x = h('button', 'linkbtn', label); x.type = 'button'; x.setAttribute('aria-label', aria); x.addEventListener('click', fn); ctl.appendChild(x);
+    }
+    btn('◀', 'Rotate left', function () { rotate3(-15, 0); });
+    btn('▶', 'Rotate right', function () { rotate3(15, 0); });
+    btn('▲', 'Tilt up', function () { rotate3(0, 10); });
+    btn('▼', 'Tilt down', function () { rotate3(0, -10); });
+    btn('Reset view', 'Reset view', function () { view3.az = -38; view3.el = 24; repaint3(); });
+    host.appendChild(ctl);
+    lastW = Math.floor(host.clientWidth);
+    build3D(wr);
+  }
+  function rotate3(daz, del) { view3.az += daz; view3.el = clamp(view3.el + del, 5, 85); repaint3(); }
+  var paint3 = null;
+  function repaint3() { if (paint3) paint3(); }
+
+  function build3D(wr) {
+    var b = B(), fset = new Set(ORD());
+    var w = Math.max(260, Math.floor(wr.clientWidth)), hgt = Math.round(clamp(w * 0.8, 340, 540));
+    var svg = sv('svg', {
+      width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart chart3', role: 'group', tabindex: '0',
+      'aria-label': b.name + ': three-objective frontier as a rotatable 3D plot of quality, cost and latency, ' + fset.size + ' of ' + b.configs.length +
+        ' assignments on the frontier. Arrow keys step through the numbered frontier; Shift with an arrow key rotates.'
+    });
+    var tip = h('div', 'tip'); tip.hidden = true;
+    wr.replaceChildren(svg, tip);
+    var p = { svg: svg, P: [], fset: fset, selG: null, hovG: null, tip: tip, w: w, h: hgt };
+    panels.push(p);
+    var dom = { cost: domain(b, 'cost'), latency: domain(b, 'latency'), quality: domain(b, 'quality') };
+    function nz(k, v) { var d = dom[k], x = KEYS[k].log ? Math.log10(Math.max(v, 1e-6)) : v; return ((x - d[0]) / (d[1] - d[0])) * 2 - 1; }
+    var pts = b.configs.map(function (c) { return [nz('cost', c[3]), nz('latency', c[4]), nz('quality', c[2])]; });
+
+    function paint() {
+      var A = view3.az * Math.PI / 180, E = view3.el * Math.PI / 180, cA = Math.cos(A), sA = Math.sin(A), cE = Math.cos(E), sE = Math.sin(E);
+      function raw(x, y, z) { var x1 = x * cA - y * sA, y1 = x * sA + y * cA; return { sx: x1, sy: z * cE + y1 * sE, d: y1 * cE - z * sE }; }
+      var corners = [], i, j;
+      for (i = 0; i < 8; i++) corners.push(raw(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1));
+      var minx = Math.min.apply(null, corners.map(function (c) { return c.sx; })), maxx = Math.max.apply(null, corners.map(function (c) { return c.sx; }));
+      var miny = Math.min.apply(null, corners.map(function (c) { return c.sy; })), maxy = Math.max.apply(null, corners.map(function (c) { return c.sy; }));
+      var padL = 62, padR = 30, padT = 26, padB = 70;
+      var S = Math.min((w - padL - padR) / (maxx - minx), (hgt - padT - padB) / (maxy - miny));
+      var ox = padL + ((w - padL - padR) - (maxx - minx) * S) / 2 - minx * S, oy = padT + ((hgt - padT - padB) - (maxy - miny) * S) / 2 + maxy * S;
+      function pr(x, y, z) { var r = raw(x, y, z); return { x: ox + r.sx * S, y: oy - r.sy * S, d: r.d }; }
+      function line(a, c, cls) { return sv('line', { x1: a.x.toFixed(1), y1: a.y.toFixed(1), x2: c.x.toFixed(1), y2: c.y.toFixed(1), class: cls }); }
+      function poly(arr, cls) { return sv('polygon', { points: arr.map(function (q) { return q.x.toFixed(1) + ',' + q.y.toFixed(1); }).join(' '), class: cls }); }
+      function text(x, y, str, cls, anchor) { var t = sv('text', { x: x.toFixed(1), y: y.toFixed(1), 'text-anchor': anchor || 'middle', class: cls }); t.textContent = str; return t; }
+      svg.replaceChildren();
+      var tc = ticksFor('cost', dom.cost, 200, 40), tl = ticksFor('latency', dom.latency, 200, 40), tq = ticksFor('quality', dom.quality, 200, 30);
+      function nzc(k, v) { return nz(k, v); }
+      // floor and back walls
+      svg.appendChild(poly([pr(-1, -1, -1), pr(1, -1, -1), pr(1, 1, -1), pr(-1, 1, -1)], 'wall'));
+      var walls = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      walls.forEach(function (n) {
+        var back = n[0] * sA + n[1] * cA > 0.001;   // outward normal points away from the viewer
+        if (!back) return;
+        var a = n[0] !== 0 ? [[n[0], -1], [n[0], 1]] : [[-1, n[1]], [1, n[1]]];
+        svg.appendChild(poly([pr(a[0][0], a[0][1], -1), pr(a[1][0], a[1][1], -1), pr(a[1][0], a[1][1], 1), pr(a[0][0], a[0][1], 1)], 'wall'));
+        tq.forEach(function (v) { var z = nzc('quality', v); svg.appendChild(line(pr(a[0][0], a[0][1], z), pr(a[1][0], a[1][1], z), 'grid')); });
+      });
+      tc.forEach(function (v) { var x = nzc('cost', v); svg.appendChild(line(pr(x, -1, -1), pr(x, 1, -1), 'grid')); });
+      tl.forEach(function (v) { var y = nzc('latency', v); svg.appendChild(line(pr(-1, y, -1), pr(1, y, -1), 'grid')); });
+      [[0, 1], [0, 2], [1, 3], [2, 3]].forEach(function (e) {
+        var u = corners[e[0]], v = corners[e[1]];
+        svg.appendChild(line({ x: ox + u.sx * S, y: oy - u.sy * S }, { x: ox + v.sx * S, y: oy - v.sy * S }, 'axis'));
+      });
+      // axis labels on the edges nearest the viewer
+      var edgeY = [-1, 1].map(function (y) { return { y: y, m: pr(0, y, -1) }; }).sort(function (a, c) { return c.m.y - a.m.y; })[0];
+      var edgeX = [-1, 1].map(function (x) { return { x: x, m: pr(x, 0, -1) }; }).sort(function (a, c) { return c.m.y - a.m.y; })[0];
+      var ctr = pr(0, 0, -1);
+      function away(m, k) { var dx = m.x - ctr.x, dy = m.y - ctr.y, l = Math.hypot(dx, dy) || 1; return { x: m.x + dx / l * k, y: m.y + dy / l * k }; }
+      tc.forEach(function (v) {
+        var q = pr(nzc('cost', v), edgeY.y, -1), o = away(q, 13);
+        svg.appendChild(line(q, away(q, 4), 'axis')); svg.appendChild(text(o.x, o.y + 4, fmtAxis('cost', v), 'tick'));
+      });
+      tl.forEach(function (v) {
+        var q = pr(edgeX.x, nzc('latency', v), -1), o = away(q, 13);
+        svg.appendChild(line(q, away(q, 4), 'axis')); svg.appendChild(text(o.x, o.y + 4, fmtAxis('latency', v), 'tick'));
+      });
+      var o1 = away(edgeY.m, 52), o2 = away(edgeX.m, 52);
+      svg.appendChild(text(clamp(o1.x, 70, w - 70), Math.min(o1.y + 4, hgt - 8), w < 460 ? 'Cost, USD / 1k (log)' : 'Deployment cost, USD per 1,000 queries (log)', 'atitle'));
+      svg.appendChild(text(clamp(o2.x, 60, w - 60), Math.min(o2.y + 4, hgt - 8), w < 460 ? 'Latency, s (log)' : 'Server latency, s per query (log)', 'atitle'));
+      // quality ticks on the left-most vertical edge
+      var vc = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(function (c) { return { c: c, m: pr(c[0], c[1], -1) }; }).sort(function (a, c) { return a.m.x - c.m.x; })[0];
+      tq.forEach(function (v) {
+        var q = pr(vc.c[0], vc.c[1], nzc('quality', v));
+        svg.appendChild(line({ x: q.x - 4, y: q.y }, q, 'axis')); svg.appendChild(text(q.x - 8, q.y + 4, fmtAxis('quality', v), 'tick', 'end'));
+      });
+      var top = pr(vc.c[0], vc.c[1], 1);
+      svg.appendChild(text(top.x, Math.max(12, top.y - 10), b.metric, 'atitle'));
+
+      // points
+      var P = pts.map(function (c) { return pr(c[0], c[1], c[2]); });
+      p.P = P;
+      var d = '', order3 = ORD().slice().sort(function (a, c) { return P[c].d - P[a].d; });
+      for (i = 0; i < P.length; i++) if (!fset.has(i)) d += 'M' + P[i].x.toFixed(1) + ' ' + P[i].y.toFixed(1) + 'h0';
+      svg.appendChild(sv('path', { d: d, class: 'dots', 'stroke-width': b.configs.length > 600 ? 3.5 : 6 }));
+      order3.forEach(function (k) { var f = pr(pts[k][0], pts[k][1], -1); svg.appendChild(line(P[k], f, 'stem')); });
+      order3.forEach(function (k) { svg.appendChild(sv('circle', { class: 'fp', cx: P[k].x.toFixed(1), cy: P[k].y.toFixed(1), r: 5.5 })); });
+      p.hovG = sv('g', {}); p.selG = sv('g', {});
+      svg.appendChild(p.hovG); svg.appendChild(p.selG);
+      updateSelMarker(p);
+    }
+    paint3 = function () { setHover(-1, null); paint(); };
+    paint();
+
+    function nearest(ev) {
+      var r = svg.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top, best = -1, bd = 26 * 26, P = p.P;
+      for (var j = 0; j < P.length; j++) {
+        var dx = P[j].x - px, dy = P[j].y - py, dd = dx * dx + dy * dy - (fset.has(j) ? 40 : 0);
+        if (dd < bd) { bd = dd; best = j; }
+      }
+      return best;
+    }
+    var drag = null, raf = 0;
+    svg.addEventListener('pointerdown', function (ev) {
+      if (ev.button > 0) return;
+      drag = { x: ev.clientX, y: ev.clientY, az: view3.az, el: view3.el, moved: false };
+      try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    });
+    svg.addEventListener('pointermove', function (ev) {
+      if (drag) {
+        var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+        if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+        drag.moved = true; svg.classList.add('rotating');
+        view3.az = drag.az + dx * 0.5; view3.el = clamp(drag.el + dy * 0.4, 5, 85);
+        if (!raf) raf = requestAnimationFrame(function () { raf = 0; paint3(); });
+      } else setHover(nearest(ev), p);
+    });
+    function end(ev) {
+      if (!drag) return;
+      var wasMove = drag.moved; drag = null; svg.classList.remove('rotating');
+      if (!wasMove && ev.type === 'pointerup') { var j = nearest(ev); if (j >= 0) selectConfig(j); }
+    }
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    svg.addEventListener('pointerleave', function () { if (!drag) setHover(-1, p); });
+    svg.addEventListener('keydown', function (ev) {
+      var rot = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, 8], ArrowDown: [0, -8] }[ev.key];
+      if (ev.shiftKey && rot) { ev.preventDefault(); rotate3(rot[0], rot[1]); return; }
+      onKey(ev);
+    });
   }
 
   function updateSelMarker(p) {
@@ -357,18 +513,20 @@
 
   /* ---------- state changes ---------- */
   function selectConfig(i) { sel = i; setHover(-1, null); updateSelMarkers(); drawSel(); markList(); }
-  function hashFor() { return slug(B().id) + (mode === '3d' ? '-3d' : ''); }
+  function curView() { return mode === '2d' ? '2d' : (layout === 'panels' ? 'panels' : '3d'); }
+  function hashFor() { return slug(B().id) + (mode === '3d' ? (layout === 'panels' ? '-3d-panels' : '-3d') : ''); }
   function syncHash() { try { history.replaceState(null, '', '#' + hashFor()); } catch (e) { /* ignore */ } }
   function updateViewbar() {
     var b = B();
     $('#viewbar').hidden = !b.latency; $('#nolat').hidden = !!b.latency;
-    root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)); });
+    root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.view === curView())); });
     root.querySelector('#sortbar [data-sort="latency"]').hidden = mode !== '3d';
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.sort === order)); });
   }
   function chooseBenchmark(i, m, fromHash) {
     bi = i; var b = B();
-    mode = (m === '3d' && b.latency) ? '3d' : '2d';
+    mode = (m !== '2d' && b.latency) ? '3d' : '2d';
+    layout = m === 'panels' ? 'panels' : 'plot';
     if (order === 'latency' && !(mode === '3d')) order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
     $('#bname').textContent = b.name + ' Pareto frontier';
@@ -376,9 +534,10 @@
     markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();
   }
-  function setMode(m) {
-    if (m === mode || (m === '3d' && !B().latency)) return;
-    mode = m; if (mode !== '3d' && order === 'latency') order = 'cost';
+  function setView(v) {
+    if (v === curView() || (v !== '2d' && !B().latency)) return;
+    mode = v === '2d' ? '2d' : '3d'; layout = v === 'panels' ? 'panels' : 'plot';
+    if (mode !== '3d' && order === 'latency') order = 'cost';
     updateViewbar(); renderPanels(); drawSel(); drawFrontierList(); syncHash();
   }
   function setOrder(o) {
@@ -387,7 +546,8 @@
   }
   function parseHash() {
     var hs = (location.hash || '').slice(1), m = '2d', k = -1;
-    if (/-3d$/.test(hs)) { m = '3d'; hs = hs.slice(0, -3); }
+    if (/-3d-panels$/.test(hs)) { m = 'panels'; hs = hs.slice(0, -9); }
+    else if (/-3d$/.test(hs)) { m = '3d'; hs = hs.slice(0, -3); }
     D.benchmarks.forEach(function (b, i) { if (slug(b.id) === hs) k = i; });
     return { i: k, m: m };
   }
@@ -395,7 +555,7 @@
   fetch(root.dataset.src).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (data) {
     if (dead) return;
     D = data; drawRail();
-    root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
+    root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setView(btn.dataset.view); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
     var ph = parseHash(); chooseBenchmark(ph.i >= 0 ? ph.i : 0, ph.i >= 0 ? ph.m : '2d', true);
     var raf = 0;
@@ -408,7 +568,7 @@
     });
     ro.observe($('#plot'));
     onHash = function () {
-      var q = parseHash(); if (q.i >= 0 && (q.i !== bi || q.m !== mode)) chooseBenchmark(q.i, q.m, true);
+      var q = parseHash(); if (q.i >= 0 && (q.i !== bi || q.m !== curView())) chooseBenchmark(q.i, q.m, true);
     };
     window.addEventListener('hashchange', onHash);
   }).catch(function () {

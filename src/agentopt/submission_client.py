@@ -11,9 +11,9 @@ from .submission_format import validate
 DEFAULT_PORT = 8765
 
 
-# Pilot receiver for installations from the auto-upload branch.
+# Keep previously queued pilot submissions on the pilot receiver.
 PILOT_SUBMISSION_URL = "https://agentopt-submissions-test.agentopt-lab.workers.dev/v1/submissions"
-TEAM_SUBMISSION_URL = PILOT_SUBMISSION_URL
+TEAM_SUBMISSION_URL = "https://agentopt-submissions.agentopt-lab.workers.dev/v1/submissions"
 # Existing clients keyed consent files by the SHA-256 of the pilot's original URL.
 PILOT_PREFERENCE_KEY = "a405b24b51ff9ee895293495fc81963148fbb97b382a0c54b37746edee6641fa"
 PUBLIC_NOTICE = "team-explorer-v1"

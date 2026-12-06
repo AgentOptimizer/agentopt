@@ -436,7 +436,7 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     database, port = submission_receiver
     monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
     monkeypatch.delenv("AGENTOPT_SUBMISSION_URL")
-    team_url = ("https://agentopt-submissions-test.agentopt-lab.workers.dev/v1/submissions"
+    team_url = ("https://agentopt-submissions.agentopt-lab.workers.dev/v1/submissions"
                 if use_default else "https://team.example/v1/submissions")
     local_receiver = f"http://127.0.0.1:{port}/v1/submissions"
     post = httpx.post

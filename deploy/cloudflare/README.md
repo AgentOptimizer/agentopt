@@ -9,8 +9,9 @@ Keep the Durable Object's index and bucket paired across deployments.
 The `auto-upload` pilot uses `agentopt-submissions-test.agentopt-lab.workers.dev`
 and its dedicated private test bucket. Its numeric feed powers the
 [test Explorer](https://agentopt-explorer-pilot.agentopt-lab.workers.dev/).
-For production, deploy a separate receiver with its own index and private bucket.
-Point the released package and the official Explorer at that production receiver.
+The production receiver at `agentopt-submissions.agentopt-lab.workers.dev` has
+its own index and private bucket, `agentopt-router/agentopt-submissions`.
+The package submits to `/v1/submissions` and the website reads `/v1/explorer/runs`.
 
 The receiver responds with a receipt after the archive and index writes succeed.
 Retries can finish interrupted writes, including a bucket write whose response was

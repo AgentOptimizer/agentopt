@@ -156,7 +156,7 @@ Provide your agent class, candidate models for each role, evaluation examples, a
 
 The [Run Your Benchmark guide](docs/getting-started/your-benchmark.md) covers loading JSONL examples, connecting your agent, setting budgets, and saving results. For a command-line entry point, use [the benchmark runner](examples/selection/README.md#run-your-own-benchmark).
 
-On the `auto-upload` branch, the first interactive run asks two yes/no questions before evaluation. You can share numerical results for the test Explorer and separately choose whether to archive the original questions and final answers privately. In unattended runs, both categories default to on unless you set sharing options or have saved preferences. See [sharing settings](docs/submission-format.md#two-consent-options).
+The first interactive run asks separately whether to share numerical results for the Pareto Explorer and whether to archive original questions and final answers privately. **On a first unattended run, both categories are shared by default.** Use `--no-share-text` to share only numbers, or `--no-upload` to keep the file locally. See [sharing settings](docs/submission-format.md#two-consent-options).
 
 ## Frameworks and examples
 

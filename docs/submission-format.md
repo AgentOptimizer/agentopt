@@ -52,8 +52,8 @@ Unattended callers may explicitly pass `--confirm-sharing` and their category fl
 
 ### Submit from a runner or Python
 
-On the `auto-upload` branch, the installed `agentopt-benchmark` command and Python selectors
-use the team's HTTPS test receiver by default. Choose which data to share at the prompt.
+The installed `agentopt-benchmark` command and Python selectors use the team's
+production HTTPS receiver by default. Choose which data to share at the prompt.
 To use another receiver, set `AGENTOPT_SUBMISSION_URL` to its full HTTPS submission URL,
 pass `--submission-url` to the command, or pass `submission_url` to `ModelSelector`.
 An explicitly empty environment setting disables the default address.

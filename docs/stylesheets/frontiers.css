@@ -108,3 +108,11 @@
 #fr-app .notes li { margin-bottom: 4px; }
 #fr-app .notes a { color: var(--text); }
 #fr-app .err { padding: 24px 8px; color: var(--text-2); }
+
+/* rotatable 3D plot */
+#fr-app .chart3 { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+#fr-app .chart3.rotating { cursor: grabbing; }
+#fr-app .chart .wall { fill: var(--surface-2); opacity: 0.55; stroke: none; }
+#fr-app .chart .stem { stroke: var(--accent); stroke-width: 1; opacity: 0.35; }
+#fr-app .ctl3 { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#fr-app .ctl3 .linkbtn { margin-top: 0; min-width: 34px; }

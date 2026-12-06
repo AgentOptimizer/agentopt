@@ -23,15 +23,16 @@ def _read_choices(path):
 
 
 def _ask_yes_no(question, default):
+    hint = "Y/n" if default else "y/N"
     while True:
-        answer = input(f"{question} [y/n]: ").strip().lower()
+        answer = input(f"{question} [{hint}]: ").strip().lower()
         if not answer:
             return default
         if answer in ("y", "yes"):
             return True
         if answer in ("n", "no"):
             return False
-        print("Please enter y or n.", flush=True)
+        print("Please enter Y or N.", flush=True)
 
 
 def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=None, text=None,

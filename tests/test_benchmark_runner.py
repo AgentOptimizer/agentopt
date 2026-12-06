@@ -534,8 +534,8 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
     runner.main(args)
     displayed = capsys.readouterr()
     if answer is not None:
-        assert prompts == ["Share score, latency, cost and token counts for each configuration and question? [y/n]: ",
-                           "Share the original questions and the agent's final answers? [y/n]: "]
+        assert prompts == ["Share score, latency, cost and token counts for each configuration and question? [Y/n]: ",
+                           "Share the original questions and the agent's final answers? [Y/n]: "]
         assert "[on]" not in displayed.out and "[off]" not in displayed.out
         assert ("for local export" if "--no-upload" in flags else
                 "send it to the receiver on this computer") in displayed.out

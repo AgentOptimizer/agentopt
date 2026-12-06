@@ -53,15 +53,16 @@ Unattended callers may explicitly pass `--confirm-sharing` and their category fl
 
 ### Submit from a runner or Python
 
-A configured release uses the team's HTTPS receiver. During a pilot the team can set
-`AGENTOPT_SUBMISSION_URL` to its full `/v1/submissions` URL. With no team URL,
-runs stay local. For development, the runner's explicit `--submission-port`
-selects the loopback receiver. The installed command is `agentopt-benchmark`.
+On the `auto-upload` branch, the installed `agentopt-benchmark` command and Python selectors
+use the team's HTTPS test receiver by default. Choose which data to share at the prompt.
+To use another receiver, set `AGENTOPT_SUBMISSION_URL` to its full HTTPS submission URL,
+pass `--submission-url` to the command, or pass `submission_url` to `ModelSelector`.
+An explicitly empty environment setting disables the default address.
 
 The runner saves the export beside the results. The Python selector also queues a submission on
 completion, including a cooperative stop. It saves each remote export under
-`~/.agentopt/submissions/<submission_id>.json` before transmission. With the team
-URL configured, the usual Python entry point handles consent and upload:
+`~/.agentopt/submissions/<submission_id>.json` before transmission.
+The usual Python entry point handles sharing and upload:
 
 ```python
 selector = ModelSelector(agent=Agent, models=models, dataset=dataset, eval_fn=score,
@@ -232,7 +233,7 @@ agentopt serve-submissions
 The receiver listens on `127.0.0.1:8765` and prints the path of its SQLite database
 (default `instance/submissions.sqlite3` in the working directory). Use `--database PATH` and
 `--port PORT` to change these settings. Run the benchmark in a second terminal;
-use `--submission-port PORT` if you changed the receiver port.
+pass `--submission-port 8765` to target that local receiver, or supply its configured port.
 To retry a saved file manually, use the following command (`curl.exe` on Windows PowerShell).
 
 ```shell

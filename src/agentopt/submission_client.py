@@ -10,13 +10,13 @@ from .submission_format import validate
 DEFAULT_PORT = 8765
 
 
-# Set this to the verified team receiver when publishing a configured release.
-TEAM_SUBMISSION_URL = None
+# Pilot receiver for installations from the auto-upload branch.
+TEAM_SUBMISSION_URL = "https://agentopt-submissions-test.heyueli111.workers.dev/v1/submissions"
 PUBLIC_NOTICE = "team-explorer-v1"
 
 
 def team_endpoint():
-    value = os.environ.get("AGENTOPT_SUBMISSION_URL") or TEAM_SUBMISSION_URL
+    value = os.environ.get("AGENTOPT_SUBMISSION_URL", TEAM_SUBMISSION_URL)
     return https_endpoint(value) if value else None
 
 

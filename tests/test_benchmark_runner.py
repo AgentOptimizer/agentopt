@@ -430,11 +430,14 @@ def submission_receiver(tmp_path):
     loop.close()
 
 
+@pytest.mark.parametrize("use_default", [True, False])
 def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstream, submission_receiver,
-                                                           monkeypatch, capsys):
+                                                           monkeypatch, capsys, use_default):
     database, port = submission_receiver
     monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
-    team_url = "https://team.example/v1/submissions"
+    monkeypatch.delenv("AGENTOPT_SUBMISSION_URL")
+    team_url = ("https://agentopt-submissions-test.heyueli111.workers.dev/v1/submissions"
+                if use_default else "https://team.example/v1/submissions")
     local_receiver = f"http://127.0.0.1:{port}/v1/submissions"
     post = httpx.post
     responses = []
@@ -456,7 +459,7 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     dataset = tmp_path / "qa.jsonl"
     dataset.write_text('{"input":"Capital of France?","expected":"Paris"}\n')
     runner.main(["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", "results.json",
-                 "--no-checkpoint", "--confirm-sharing", "--submission-url", team_url])
+                 "--no-checkpoint", "--confirm-sharing", *([] if use_default else ["--submission-url", team_url])])
     output = capsys.readouterr().out
     assert "Queued background upload" in output
     assert "Dataset shown in Explorer: qa\n" in output

@@ -76,7 +76,7 @@ Before the first evaluation for a receiver, the runner shows two sharing options
 
 Both start selected. Without an interactive terminal the runner uses the displayed settings. Press Enter to accept them, or enter `1,2` for both, `1` or `2` for just that category, or `0` to run privately
 without a sharing file or upload. The runner remembers your selection. Use `--review-sharing` to change it.
-Start the receiver with `agentopt serve-submissions` to receive confirmed uploads.
+Installations from the `auto-upload` branch send the selected data to the AgentOpt test receiver automatically after evaluation. Numerical summaries appear in the test Explorer, and shared question and answer text is stored privately.
 Use `--no-share-text` or `--no-share-numerical-results` to turn either category off.
 Use both flags to skip sharing entirely, or `--no-upload` to keep the sharing file on disk only.
 

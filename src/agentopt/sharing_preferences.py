@@ -63,12 +63,14 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
     if numbers is not False and text is not False:
         choices["1,2"] = SharingOptions()
     labels = {"1,2": "1,2 (both)", "1": "1", "2": "2", "0": "0 (neither)"}
-    menu = " | ".join(label for key, label in labels.items() if key in choices)
     enabled = [key for key, on in (("1", requested.numerical_results), ("2", requested.questions_and_responses)) if on]
     default = ",".join(enabled) or "0"
+    default_names = {"1,2": "both", "1": "1", "2": "2", "0": "neither"}
+    menu = " | ".join([f"Enter ({default_names[default]})"] +
+                      [label for key, label in labels.items() if key in choices and key != default])
     while True:
         try:
-            answer = input(f"Choose once for future runs [{menu}] (Enter = {default}): ").strip()
+            answer = input(f"Choose [{menu}]: ").strip()
             answer = answer.replace(" ", "") if answer else default
         except EOFError:
             print("No choice received. Continuing this run with sharing off.", flush=True)

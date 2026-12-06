@@ -509,7 +509,7 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
             assert "send it to the receiver on this computer" in displayed
         else:
             assert "for local export" in displayed
-        assert "0 (neither)" in prompt and "1,2 (both)" in prompt
+        assert "0 (neither)" in prompt and "Enter (both)" in prompt
         assert not tracker.started and not tracker.records
         return next(replies)
 

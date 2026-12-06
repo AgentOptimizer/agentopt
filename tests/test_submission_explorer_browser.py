@@ -234,6 +234,14 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             page.locator("button[data-mode='3d']").click()
             orbit = page.locator(".orbit-chart")
             assert orbit.is_visible() and page.locator(".projections svg.chart").count() == 3
+            for height in (720, 900):
+                page.set_viewport_size({"width": 1450, "height": height})
+                page.wait_for_function("""() => {
+                    const card = document.querySelector('.chart-card').getBoundingClientRect();
+                    return card.top >= 0 && card.bottom <= innerHeight &&
+                        [...document.querySelectorAll('.projections .pw')].every(panel =>
+                            Math.abs(panel.clientHeight - panel.querySelector('svg.chart').getBoundingClientRect().height) <= 1);
+                }""")
             assert orbit.evaluate("""svg => {
                 const verts = new Set([...svg.querySelectorAll('.orbit-point')].map(p => p.getAttribute('cx') + ',' + p.getAttribute('cy')));
                 const faces = [...svg.querySelectorAll('.orbit-faces polygon')];

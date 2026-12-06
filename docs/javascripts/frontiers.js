@@ -401,6 +401,17 @@
       attachBoxZoom(wr, specs[k], k);
     });
     lastW = Math.floor(host.clientWidth);
+    lastPlotHeight = host.clientHeight;
+  }
+
+  var lastPlotHeight = 0;
+  var siteHeader = document.querySelector('.md-header');
+  function headerHeight() { return siteHeader ? siteHeader.offsetHeight : 0; }
+  function fitOrbitOnScreen() {
+    var card = $('.chart-card');
+    if (!getComputedStyle(card).getPropertyValue('--fit-orbit').trim()) return;
+    var bounds = card.getBoundingClientRect(), top = headerHeight() + 8;
+    if (bounds.top < top || bounds.bottom > window.innerHeight) window.scrollBy(0, bounds.top - top);
   }
 
   function attachBoxZoom(wr, spec, k) {
@@ -480,6 +491,7 @@
     var b = B(), fset = new Set(ORD()), n = b.configs.length, big = spec.size === 'big';
     var w = Math.max(1, Math.floor(wr.clientWidth)), hgt;
     if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
+    else if (getComputedStyle(wr).getPropertyValue('--fit-orbit').trim()) hgt = Math.max(1, wr.clientHeight);
     else hgt = Math.round(Math.min(220, Math.max(170, w * 0.48)));
     var m = { l: big ? 58 : 52, r: 16, t: mode === '3d' ? 16 : 38, b: big ? 50 : 46 };
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
@@ -504,7 +516,12 @@
     svg.appendChild(sv('line', { x1: m.l, x2: w - m.r, y1: hgt - m.b, y2: hgt - m.b, class: 'axis' }));
     t = sv('text', { x: m.l + mp.iw / 2, y: hgt - 8, 'text-anchor': 'middle', class: 'atitle' }); t.textContent = axisTitle(b, spec.x, w, mp.x.log); svg.appendChild(t);
     t = sv('text', { x: 14, y: m.t + mp.ih / 2, 'text-anchor': 'middle', class: 'atitle', transform: 'rotate(-90 14 ' + (m.t + mp.ih / 2) + ')' });
-    t.textContent = axisTitle(b, spec.y, mp.ih + 200, mp.y.log); svg.appendChild(t);
+    t.textContent = axisTitle(b, spec.y, mp.ih + 200, mp.y.log);
+    if (mode === '3d' && spec.y === 'latency' && hgt < 205) {
+      var runtime = b.latency_metric === 'agent_runtime_with_cache_adjustment_seconds';
+      t.textContent = (runtime ? 'Runtime' : 'Latency') + (mp.y.log ? ' (s, log)' : ' (s)');
+    }
+    svg.appendChild(t);
 
     var P = b.configs.map(function (c) { return { x: mp.X(c), y: mp.Y(c) }; }), d = '', i;
     var clipId = 'fr-plot-clip-' + k;
@@ -736,12 +753,14 @@
     }
     markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();
+    if (mode === '3d' && (!fromHash || location.hash.endsWith('-3d'))) fitOrbitOnScreen();
   }
   function setMode(m) {
     if (m === mode || (m === '3d' && !B().latency)) return;
     views = [];
     mode = m; if (mode !== '3d' && order === 'latency') order = 'cost';
     updateViewbar(); renderPanels(); drawSel(); drawFrontierList(); syncHash();
+    if (mode === '3d') fitOrbitOnScreen();
   }
   function setOrder(o) {
     if (o === order) return;
@@ -782,16 +801,21 @@
     D = data; drawRail();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
+    root.style.setProperty('--explorer-header', headerHeight() + 'px');
     selectFromHash(true);
     var raf = 0;
     ro = new ResizeObserver(function () {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(function () {
-        var w = Math.floor($('#plot').clientWidth);
-        if (D && w > 0 && Math.abs(w - lastW) > 1) renderPanels();
+        if (dead) return;
+        root.style.setProperty('--explorer-header', headerHeight() + 'px');
+        var plot = $('#plot'), w = Math.floor(plot.clientWidth);
+        if (D && w > 0 && (Math.abs(w - lastW) > 1 ||
+            (mode === '3d' && Math.abs(plot.clientHeight - lastPlotHeight) > 1))) renderPanels();
       });
     });
     ro.observe($('#plot'));
+    if (siteHeader) ro.observe(siteHeader);
     onHash = selectFromHash;
     window.addEventListener('hashchange', onHash);
     if (feed) {

@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 
 from .submission_format import validate
+from .trace_archive import archive_documents
 
 
 DEFAULT_PORT = 8765
@@ -79,6 +80,13 @@ def upload_submission(submission: dict, *, port: int | None = None, endpoint: st
         raise ValueError("Both sharing options are off")
 
     url = https_endpoint(endpoint) if endpoint is not None else f"http://127.0.0.1:{port}/v1/submissions"
+    documents = archive_documents(submission)
+    for part in documents[:-1]:
+        _post_document(url, part)
+    return _post_document(url, documents[-1])
+
+
+def _post_document(url, submission):
     try:
         response = httpx.post(url, json=submission, trust_env=False, follow_redirects=False,
                               timeout=httpx.Timeout(30, connect=2))

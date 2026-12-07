@@ -229,7 +229,7 @@ def make_parser():
     parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
                         help="Share scores, costs and latency (default: on)")
     parser.add_argument("--share-text", action=argparse.BooleanOptionalAction,
-                        help="Record and share questions and actual final answers, also saving them in enabled "
+                        help="Share questions, model inputs/outputs, workflow events and final answers, also saving them in enabled "
                              "Gittins checkpoints (default: on)")
     parser.add_argument("--checkpoint", type=Path,
                         help="Gittins checkpoint to create or resume (default: output path + .checkpoint.sqlite3)")
@@ -526,13 +526,16 @@ def main(argv=None):
             )
         except (RuntimeError, ValueError) as error:
             parser.error(str(error))
-    def save_submission(result):
+    def save_submission(result, *, failed=False):
         try:
             submission = result.build_submission(name=benchmark_name)
             if args.submission_url and not args.no_upload:
                 submission["consent"]["notice_version"] = PUBLIC_NOTICE
-            save_json(args.submission_output, submission)
-            print(f"Saved local submission to {args.submission_output}", flush=True)
+            path = args.submission_output
+            if failed:
+                path = path.with_name(f"{path.stem}.failed-{submission['submission_id']}.json")
+            save_json(path, submission)
+            print(f"Saved local submission to {path}", flush=True)
             if not args.no_upload:
                 enqueue_submission(submission, port=args.submission_port, endpoint=args.submission_url)
                 print(f"Queued background upload ({submission['submission_id']})", flush=True)
@@ -544,6 +547,9 @@ def main(argv=None):
                                failures=failures, plot=plot, warm_start_max_concurrent=args.warm_start_max_concurrent,
                                wait_for_close=False, on_saved=save_submission if sharing_enabled else None)
     except BenchmarkRunError:
+        failed = selector.failed_attempt_results()
+        if failed is not None:
+            save_submission(failed, failed=True)
         raise SystemExit(1) from None
     if plot is not None:
         plot.wait_for_close()

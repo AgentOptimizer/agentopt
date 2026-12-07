@@ -33,6 +33,9 @@ class CallRecord:
     # Known pre-send failures cannot incur an upstream charge.
     request_not_sent: bool = False
 
+    # Visible assistant text assembled from streaming chunks, in delivery order.
+    output_text: Optional[str] = None
+
     @property
     def transport_charge_unknown(self) -> bool:
         return self.status_code == 0 and not self.request_not_sent

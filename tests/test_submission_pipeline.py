@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import json
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -40,6 +41,69 @@ class MemoryHub:
     def download_bucket_files(self, bucket, files, *, raise_on_missing_files):
         for key, dest in files:
             dest.write_bytes(self.objects[key])
+
+
+@pytest.mark.parametrize("stage,share_text,parallel", [
+    ("agent", True, False), ("scoring", True, True), ("agent", False, False),
+])
+def test_aborted_sdk_run_shares_failures_only_in_private_archive(tmp_path, monkeypatch, stage, share_text, parallel):
+    database = tmp_path / "receiver.db"
+    _initialize(database)
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/test", api=hub)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    url = "https://team.example/v1/submissions"
+
+    def receive(endpoint, *, json, **kwargs):
+        assert endpoint == url
+        from json import dumps
+        status, receipt = _receive(database, dumps(json).encode(), bucket)
+        return httpx.Response(status, json=receipt)
+
+    monkeypatch.setattr(httpx, "post", receive)
+    selector, _ = local_selector(SharingOptions(True, share_text), submission_url=url)
+    run = selector.agent.run
+
+    def fail_agent(self, item):
+        run(self, item)
+        raise TimeoutError("SQL execution timed out")
+
+    def fail_scorer(expected, actual):
+        raise ValueError("Authorization: Bearer test-private-value")
+
+    if stage == "agent":
+        monkeypatch.setattr(selector.agent, "run", fail_agent)
+    else:
+        selector.eval_fn = fail_scorer
+    with pytest.raises(RuntimeError, match="Evaluation failed"):
+        selector.select_best(parallel=parallel, show_ui=False)
+    logs = list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    assert logs and all("evaluation_failed" in log.read_text(encoding="utf8") for log in logs)
+    if not share_text:
+        assert not (tmp_path / ".agentopt/submissions").exists()
+        assert selector.failed_attempt_results() is None
+        return
+    submission_outbox.drain(submission_outbox._database())
+    assert len(hub.objects) == 1
+    body, = hub.objects.values()
+    assert b"test-private-value" not in body
+    doc = json.loads(body)
+    assert doc["run"]["evaluated_cells"] == 0 and "numerical_results" not in doc
+    entries = [(q, a) for q in doc["questions_and_responses"] for a in q["responses"]]
+    assert len(entries) == len(logs)
+    for q, answer in entries:
+        assert q["question"] == selector.dataset[q["datapoint_index"]][0]
+        assert answer["config"]["solver"] in ("cheap", "strong")
+        assert [step["role"] for step in answer["transcript"]] == ["selector", "decomposer", "refiner"]
+        workflow, failure = answer["workflow_trace"]
+        assert workflow["event"] == "fallback"
+        assert failure["event"] == "evaluation_failed" and failure["stage"] == stage
+        if stage == "agent":
+            assert answer["response"] is None and failure["message"] == "SQL execution timed out"
+        else:
+            assert answer["response"].endswith(q["question"]) and failure["message"] == "[message withheld]"
+    assert read_explorer_runs(database, public=True) == []
 
 
 def test_sdk_sends_once_per_export_and_reuses_checkpoint_lineage(tmp_path, monkeypatch):
@@ -122,3 +186,59 @@ def test_refuses_public_bucket():
     api = SimpleNamespace(bucket_info=lambda _: SimpleNamespace(private=False))
     with pytest.raises(ValueError, match="private"):
         SubmissionBucket("team/public", api=api)
+
+def test_workflow_trace_reaches_private_bucket_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/test", api=hub)
+    database = tmp_path / "receiver.db"
+    _initialize(database)
+    selector, _ = local_selector(SharingOptions(True, True), upload=False)
+    doc = selector.select_best(show_ui=False).build_submission(name="Trace archive test")
+    doc["consent"]["notice_version"] = PUBLIC_NOTICE
+    status, _ = _receive(database, json.dumps(doc).encode(), bucket=bucket)
+    assert status == 201
+    archived = json.loads(next(iter(hub.objects.values())))
+    assert archived == doc
+    assert archived["questions_and_responses"][0]["responses"][0]["workflow_trace"][0]["event"] == "fallback"
+    public = read_explorer_runs(database, public=True)
+    assert public and "fallback" not in json.dumps(public) and "workflow_trace" not in json.dumps(public)
+
+def test_large_trace_is_archived_in_order_and_retries_without_duplicate_files(tmp_path, monkeypatch):
+    from agentopt.submission_client import upload_submission
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr("agentopt.trace_archive.MAX_UPLOAD_BYTES", 12000)
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/test", api=hub)
+    database = tmp_path / "receiver.db"
+    _initialize(database)
+    selector, _ = local_selector(SharingOptions(True, True), upload=False)
+    document = selector.select_best(show_ui=False).build_submission(name="Partition test")
+    document["consent"]["notice_version"] = PUBLIC_NOTICE
+    events = [{"event": "execution", "feedback": ("row" * 1000) + str(i)} for i in range(12)]
+    document["questions_and_responses"][0]["responses"][0]["workflow_trace"] = events
+
+    def receive(url, *, json, **kwargs):
+        from json import dumps
+        payload = dumps(json, ensure_ascii=False, separators=(",", ":")).encode()
+        assert len(payload) <= 12000
+        code, receipt = _receive(database, payload, bucket=bucket)
+        return httpx.Response(code, json=receipt)
+
+    monkeypatch.setattr(httpx, "post", receive)
+    assert upload_submission(document, port=8765)["status"] == "stored"
+    assert upload_submission(document, port=8765)["status"] == "already_stored"
+    archived = {d["submission_id"]: d for d in map(json.loads, hub.objects.values())}
+    manifest = archived[document["submission_id"]]
+    assert len(archived) == 1 + len(manifest["trace_parts"])
+    recovered = []
+    config = document["questions_and_responses"][0]["responses"][0]["config"]
+    for sid in manifest["trace_parts"]:
+        for item in archived[sid]["questions_and_responses"]:
+            if item["datapoint_index"] == 0:
+                for response in item["responses"]:
+                    if response["config"] == config:
+                        recovered.extend(response.get("workflow_trace", []))
+    assert recovered == events
+    assert len(read_explorer_runs(database, public=True)) == 1

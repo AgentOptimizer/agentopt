@@ -286,12 +286,18 @@ def test_failure_saves_last_snapshot_and_preserves_complete_output(monkeypatch, 
     with pytest.raises(SystemExit) as failure:
         runner.main(["--dataset", str(SCRIPT.with_name("benchmark_sample.jsonl")),
                      "--models", "first", "second", "--objective-mode", mode,
-                     "--max-concurrent", "1", "--output", str(output)])
+                     "--max-concurrent", "1", "--no-upload", "--share-text", "--output", str(output)])
     assert failure.value.code == 1
     terminal = capsys.readouterr()
     partial = json.loads(output.with_name("results.partial.json").read_text())
     assert partial["is_partial"] and partial["is_final"]
     assert partial["stop_reason"] == "evaluation_failed"
+    archived, = tmp_path.glob("submission.failed-*.json")
+    doc = json.loads(archived.read_bytes())
+    answers = [a for q in doc["questions_and_responses"] for a in q["responses"]]
+    assert answers and all(a["workflow_trace"][-1]["event"] == "evaluation_failed" for a in answers)
+    assert all((a["response"] is not None) == scoring for a in answers)
+    assert "numerical_results" not in doc
     latest = selectors[0].latest_results
     assert partial["total_evaluations"] == latest.total_evaluations
     assert partial["results"] == latest.model_dump(mode="json")["results"]
@@ -537,7 +543,7 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
     displayed = capsys.readouterr()
     if answer is not None:
         assert prompts == ["Share score, latency, cost and token counts for each configuration and question? [Y/n]: ",
-                           "Share the original questions and the agent's final answers? [Y/n]: "]
+                           "Share the original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), and final answers? [Y/n]: "]
         assert "[on]" not in displayed.out and "[off]" not in displayed.out
         assert ("for local export" if "--no-upload" in flags else
                 "send it to the receiver on this computer") in displayed.out

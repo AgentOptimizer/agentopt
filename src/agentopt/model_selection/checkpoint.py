@@ -336,7 +336,8 @@ class EvaluationCheckpoint:
                 item = json.loads(encoded)
                 if "shared_text" in item:
                     pair = item["shared_text"]
-                    if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(t, str) for t in pair)):
+                    if not (isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str)
+                            and (isinstance(pair[1], str) or (pair[1] is None and item.get("workflow_trace")))):
                         raise ValueError("invalid checkpoint question and response")
                 raw = item["datapoint"]
                 dp = DatapointResult.model_validate(raw)

@@ -388,7 +388,8 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             )
             combo_name = self._combo_name(combo_dict)
             scores, latencies, dp_ids = self._evaluate_agent(
-                self.agent(combo_dict), self.dataset, label=combo_name, stop_before_cell=self._unknown_cost_stop
+                self.agent(combo_dict), self.dataset, label=combo_name, combo=combo_dict,
+                stop_before_cell=self._unknown_cost_stop
             )
             return self._bo_evaluation_result(combo_name, scores, latencies, dp_ids)
 
@@ -539,6 +540,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
                 self.dataset,
                 label=combo_name,
                 max_concurrent=dp_concurrent,
+                combo=combo_dict,
                 stop_before_cell=self._unknown_cost_stop,
             )
             return self._bo_evaluation_result(combo_name, scores, latencies, dp_ids)

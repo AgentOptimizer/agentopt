@@ -492,6 +492,8 @@ class GittinsModelSelector(BaseModelSelector):
         if self._sharing.questions_and_responses and "shared_text" in item:
             question, response = item["shared_text"]
             dp._shared_text = (question, response)
+            dp._transcript = item.get("transcript", [])
+            dp._workflow_trace = item.get("workflow_trace", [])
         dp.deployment_cost_usd = item["cost"]
         return dp, item["cost"], item["charge"]
 
@@ -515,11 +517,15 @@ class GittinsModelSelector(BaseModelSelector):
         label = f"{self._names[arm]}::gittins_{self._run_id}"
         tasks = [deepcopy(self._run_dataset[question]) if self._journal else self._run_dataset[question]]
         if parallel or self._is_async_run:
-            outcome = await self._evaluate_agent_async(agent, tasks, label, max_concurrent=1, dp_offset=question)
+            outcome = await self._evaluate_agent_async(
+                agent, tasks, label, max_concurrent=1, dp_offset=question, combo=self._run_combos[arm],
+            )
         else:
             # A synchronous SDK may run its own event loop. Await one cell at
             # a time while keeping its tracking context in the worker thread.
-            outcome = await asyncio.to_thread(self._evaluate_agent, agent, tasks, label, dp_offset=question)
+            outcome = await asyncio.to_thread(
+                self._evaluate_agent, agent, tasks, label, dp_offset=question, combo=self._run_combos[arm],
+            )
         scores, latencies, dp_ids = outcome
         attempt_id = self._tracking_datapoint(label, question + 1)
         records = [record for record in self._tracker.get_records()
@@ -555,6 +561,10 @@ class GittinsModelSelector(BaseModelSelector):
         cell = {"datapoint": dp.model_dump(mode="json"), "cost": cost, "charge": charge}
         if dp._shared_text is not None:
             cell["shared_text"] = dp._shared_text
+            if dp._workflow_trace:
+                cell["workflow_trace"] = dp._workflow_trace
+            if dp._transcript:
+                cell["transcript"] = dp._transcript
         return cell
 
     def _record_cell(self, arm, observation, position):

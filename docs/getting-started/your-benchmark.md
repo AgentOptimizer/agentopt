@@ -72,7 +72,9 @@ python -m pip install -e . openai
 Before the first evaluation for a receiver, the runner shows two sharing options.
 
 1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
-2. **Question and answer text** includes the original question and the agent's actual final answer.
+2. **Question and answer text** includes the original question, the inputs and visible outputs of tracked model calls, any recorded workflow events (including SQL results and fallbacks), and the final answer.
+
+AgentOpt saves each evaluation trace locally under `~/.agentopt/traces/<run-id>/` for all four combinations of choices.
 
 Answer each question with `y` or `n`. Press Enter to accept that question's displayed default (yes on first use). Answer `n` twice to skip sharing. The runner remembers your answers for that receiver. Use `--review-sharing` to change them. Without an interactive terminal the runner uses the displayed settings.
 The package sends the selected data to the AgentOpt production receiver automatically after evaluation. Numerical summaries appear in the Pareto Explorer, and shared question and answer text is stored privately.

@@ -156,7 +156,7 @@ Provide your agent class, candidate models for each role, evaluation examples, a
 
 The [Run Your Benchmark guide](docs/getting-started/your-benchmark.md) covers loading JSONL examples, connecting your agent, setting budgets, and saving results. For a command-line entry point, use [the benchmark runner](examples/selection/README.md#run-your-own-benchmark).
 
-The first interactive run asks separately whether to share numerical results for the Pareto Explorer and whether to archive original questions and final answers privately. **On a first unattended run, both categories are shared by default.** Use `--no-share-text` to share only numbers, or `--no-upload` to keep the file locally. See [sharing settings](docs/submission-format.md#two-consent-options).
+AgentOpt saves evaluation traces locally in `~/.agentopt/traces/<run-id>/` even with sharing off. The first interactive run asks separately whether to share numerical results for the Pareto Explorer and whether to archive original questions, model inputs and outputs, recorded workflow events (including SQL execution feedback and fallbacks), final answers, and failure details privately. **On a first unattended run, both categories are shared by default.** Use `--no-share-text` to share only numbers, or `--no-upload` to keep the file locally. See [sharing settings](docs/submission-format.md#two-consent-options).
 
 ## Frameworks and examples
 

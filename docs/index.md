@@ -82,9 +82,9 @@ AgentOpt searches model assignments across your workflow and recommends a set of
   Your browser does not support embedded video. <a href="assets/video/agentopt-demo.mp4">Open the MP4 video.</a>
 </video>
 
-The HotpotQA walkthrough shows a recorded run of **Cost-Coupled Gittins (CC-Gittins)**, AgentOpt's core algorithm for multi-objective model recommendation. The video's presentation layout differs from the live interface. [See demo details](demo.md).
-
 <small>Video by Yueli He and Yucheng Pan.</small>
+
+The HotpotQA walkthrough shows a recorded run of **Cost-Coupled Gittins (CC-Gittins)**, AgentOpt's core algorithm for multi-objective model recommendation. The video's presentation layout differs from the live interface. [See demo details](demo.md).
 
 ## Why AgentOpt
 
@@ -92,17 +92,17 @@ Choosing models for an agent means balancing quality, deployment cost, and laten
 
 <div class="grid cards" markdown>
 
--   :material-chart-scatter-plot:{ .lg .middle } **Multi-objective recommendation**
+-   :material-chart-scatter-plot:{ .lg .middle } **Cost-efficient model selection and recommendation**
 
     ---
 
-    Get a set of configurations representing estimated quality–cost trade-offs, then choose one that fits your deployment budget.
+    Select one configuration for your scoring objective in single-objective mode, or explore estimated quality–cost trade-offs in multi-objective mode. Allocate evaluations using quality estimates, uncertainty, and evaluation cost, and reuse cached responses.
 
--   :material-speedometer:{ .lg .middle } **Cost-efficient evaluation**
+-   :material-speedometer:{ .lg .middle } **Usage, cost, and latency tracking**
 
     ---
 
-    Allocate evaluation effort using estimated quality, uncertainty, and evaluation cost. Reuse cached responses across matching requests.
+    Record per-call token usage and API latency, and estimate costs from token counts and model pricing. Use the [tracker](api/tracker.md) independently or alongside model selection.
 
 -   :material-puzzle-outline:{ .lg .middle } **Framework flexibility**
 
@@ -131,9 +131,9 @@ The explorer shows complete benchmark measurements. To see estimated recommendat
 | Mode | `objective_mode="multi"` | `objective_mode="single"` (API default) |
 | Learn more | [Live recommendation guide](getting-started/your-benchmark.md) | [Single-objective algorithms](concepts/algorithms.md) |
 
-**Cost-Coupled Gittins (CC-Gittins)** is AgentOpt's core algorithm for multi-objective model recommendation. It allocates evaluations across configurations and questions to explore quality–cost trade-offs. See [how the algorithms work](concepts/algorithms.md).
+Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), introduces **Cost-Coupled Gittins (CC-Gittins)** for cost-efficient multi-objective model recommendation. See [how the algorithms work](concepts/algorithms.md).
 
-**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. For three-objective quality–cost–latency Pareto search, see our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), and its [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start).
+**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. The paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) provides the algorithm and experiments, including three-objective quality–cost–latency Pareto search.
 
 ## Try it on your workflow
 

@@ -2,15 +2,15 @@
 date: 2026-11-30
 authors:
   - qianxie
-  - yuelihe
   - wenyuehua
+  - yuelihe
   - sripadkarne
   - armaanagrawal
   - nikospagonas
   - eugenewu
   - kostiskaffes
-  - tianyipeng
   - nairencao
+  - tianyipeng
 categories:
   - Research
   - Pareto Recommendation
@@ -18,18 +18,18 @@ categories:
 
 # Why Your Agent Needs a Model Combo Optimizer, Not Just a Model
 
-*Qian Xie\*, Yueli He, Wenyue Hua\*, Sripad Karne, Armaan Agrawal, Nikos Pagonas, Eugene Wu, Kostis Kaffes, Tianyi Peng\*, Nairen Cao\**
+*Qian Xie\*, Wenyue Hua\*, Yueli He, Sripad Karne, Armaan Agrawal, Nikos Pagonas, Eugene Wu, Kostis Kaffes, Nairen Cao, Tianyi Peng\**
 
 *\* Corresponding authors*
 
 An agent's quality, cost, and latency depend on the models assigned throughout its workflow. A planner shapes what a solver sees; a critic changes which answers get revised. Choosing models for these roles means evaluating how they work together on your task.
 
-AgentOpt helps you explore those choices using your own benchmark. Its multi-objective mode recommends a set of quality–cost trade-offs, so you can choose a configuration that fits your deployment budget. Latency can also enter a weighted objective; the research implementation extends Pareto recommendation to all three measures. Each configuration assigns a model to every role in the workflow.
+AgentOpt helps you explore those choices using your own benchmark. Its multi-objective mode recommends a set of quality–cost trade-offs, so you can choose a configuration that fits your deployment budget. Latency can also enter a weighted objective; the algorithm paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) supports Pareto recommendation across all three measures. Each configuration assigns a model to every role in the workflow.
 
 [Explore the Pareto frontiers](../../benchmark-results/frontiers.md){ .md-button .md-button--primary }
 [Watch the demo](../../demo.md){ .md-button }
 
-The method and experimental comparisons against baselines are described in our paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676).
+The CC-Gittins algorithm and experimental comparisons against baselines are described in our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676).
 
 <!-- more -->
 
@@ -78,7 +78,7 @@ Latency can change which configuration you would deploy. Two assignments with si
 
 The paper evaluates **quality–cost–latency Pareto recommendation** on HotpotQA and MathQA. Its latency metric sums server-reported LLM durations per question, excluding tool execution time; it is not end-to-end user waiting time. See [Section 5.3 and Appendix D](https://arxiv.org/pdf/2610.26676#page=9).
 
-You can explore those recorded three-objective frontiers in the [Pareto Explorer](../../benchmark-results/frontiers.md), and run three-objective search with the [research implementation](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start). In the AgentOpt package, latency is supported through `lambda_latency` in **single-objective mode**; the multi-objective API currently returns quality–cost recommendations.
+You can explore those recorded three-objective frontiers in the [Pareto Explorer](../../benchmark-results/frontiers.md), and run three-objective search with the paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start). In the AgentOpt package, latency is supported through `lambda_latency` in **single-objective mode**; the multi-objective API currently returns quality–cost recommendations.
 
 ## Choose one objective or several trade-offs
 

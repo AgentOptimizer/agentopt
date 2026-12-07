@@ -133,7 +133,7 @@ The explorer shows complete benchmark measurements. To see estimated recommendat
 
 **Cost-Coupled Gittins (CC-Gittins)** is AgentOpt's core algorithm for multi-objective model recommendation. It allocates evaluations across configurations and questions to explore quality–cost trade-offs. See [how the algorithms work](concepts/algorithms.md).
 
-**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. For three-objective quality–cost–latency Pareto search, see the [paper](https://arxiv.org/abs/2610.26676) and [research implementation](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start).
+**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. For three-objective quality–cost–latency Pareto search, see our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), and its [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start).
 
 ## Try it on your workflow
 

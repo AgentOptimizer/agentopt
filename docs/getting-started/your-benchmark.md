@@ -190,7 +190,11 @@ results = selector.select_best(
 ```
 
 On a local desktop, the benchmark command and Python selectors open a live window.
-Single-objective runs show selection progress and the current best configuration.
+Single-objective runs plot the recommended configuration's mean score against the
+percentage of all configuration–question pairs evaluated. Gittins uses its
+full-dataset score estimate once available. The panel shows the recommended
+role assignments, their observed mean score and how many questions that
+configuration has completed.
 Multi-objective runs show the quality–cost frontier. Headless jobs and worker
 threads run without a window. Use `selector.select_best(show_ui=False)`
 to disable it, or `show_ui=True` to request it explicitly. Both UI modes honor

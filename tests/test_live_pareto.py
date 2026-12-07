@@ -97,6 +97,37 @@ def test_callback_stop_also_applies_in_plot_mode():
         plot.plt.close(plot.figure)
 
 
+def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
+    from types import SimpleNamespace
+
+    view = LiveParetoPlot(total_questions=10, objective_mode="single", show_window=False)
+    best = SimpleNamespace(model_name="chosen", combo={"planner": "large", "solver": "small"},
+                           accuracy=.7, combined_objective=-.2, datapoint_results=[None] * 3)
+    candidate = SimpleNamespace(model_name="chosen", accuracy=.76, conservative_objective=-.3)
+    snapshot = SimpleNamespace(stop_reason="running", selection_cost=None, is_final=False,
+                               total_evaluations=5, get_best=lambda: best, recommendations=[candidate])
+    try:
+        view.update(snapshot)
+        assert view.axis.get_xlabel() == "Evaluation coverage"
+        assert not view.axis.lines  # Wait for a real denominator before plotting percentages.
+        snapshot.matrix = SimpleNamespace(configurations=["A", "B"], question_ids=list(range(10)))
+        view.update(snapshot)
+        assert view.axis.get_xlim() == (0, 100)
+        assert list(view.axis.lines[0].get_xdata()) == [25]
+        assert list(view.axis.lines[0].get_ydata()) == [.76]
+        assert view.metric_values[-1].get_text() == "0.7600"
+        assert {"planner", "large", "solver", "small", "3 / 10", "0.7000"} <= {
+            item.get_text() for item in view.recommendation_axis.texts}
+        snapshot.total_evaluations = 10
+        snapshot.recommendations = []
+        snapshot.is_final = True
+        view.update(snapshot)
+        assert list(view.axis.lines[0].get_xdata()) == [25, 50]
+        assert list(view.axis.lines[0].get_ydata()) == [.76, .7]
+    finally:
+        view.plt.close(view.figure)
+
+
 def test_pause_continue_and_finish_control_real_selection(tmp_path):
     def measured(score):
         def run(_question):

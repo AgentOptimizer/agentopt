@@ -2,15 +2,15 @@
 date: 2026-11-30
 authors:
   - qianxie
-  - yuelihe
   - wenyuehua
+  - yuelihe
   - sripadkarne
   - armaanagrawal
   - nikospagonas
   - eugenewu
   - kostiskaffes
-  - tianyipeng
   - nairencao
+  - tianyipeng
 categories:
   - Research
   - Pareto Recommendation
@@ -18,7 +18,7 @@ categories:
 
 # Why Your Agent Needs a Model Combo Optimizer, Not Just a Model
 
-*Qian Xie\*, Yueli He, Wenyue Hua\*, Sripad Karne, Armaan Agrawal, Nikos Pagonas, Eugene Wu, Kostis Kaffes, Tianyi Peng\*, Nairen Cao\**
+*Qian Xie\*, Wenyue Hua\*, Yueli He, Sripad Karne, Armaan Agrawal, Nikos Pagonas, Eugene Wu, Kostis Kaffes, Nairen Cao, Tianyi Peng\**
 
 *\* Corresponding authors*
 

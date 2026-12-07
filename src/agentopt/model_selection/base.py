@@ -16,6 +16,7 @@ from uuid import uuid4
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from threading import Event, Lock
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
@@ -57,10 +58,10 @@ def save_json(path, payload):
 
 @dataclass(frozen=True)
 class SharingOptions:
-    """Select what to share. For structured values, select the public text field."""
+    """Opt in to each category. Field selectors extract text for the private archive."""
 
-    numerical_results: bool = True
-    questions_and_responses: bool = True
+    numerical_results: bool = False
+    questions_and_responses: bool = False
     question_text: Optional[Callable[[Any], str]] = None
     response_text: Optional[Callable[[Any], str]] = None
 
@@ -898,14 +899,12 @@ class BaseModelSelector(ABC):
 
         if sharing is not None and not isinstance(sharing, SharingOptions):
             raise TypeError("sharing must be SharingOptions or None")
-        from ..submission_client import team_endpoint
+        from ..submission_client import configured_team_url
         self._submission_run_id = None
-        self._confirmed_destination = False
-        self._resume_uploads = True
-        self._submission_url = team_endpoint()
+        self._submission_url = configured_team_url()
         self._benchmark_name = dataset_display_name(dataset)
         self._configured_sharing = sharing
-        self._sharing = sharing or SharingOptions(False, False)
+        self._sharing = sharing or SharingOptions()
         self._pending_text = {}
         self._pending_traces = {}
         self._failed_answers = []
@@ -1697,10 +1696,10 @@ class BaseModelSelector(ABC):
         snapshot._failed_answers = list(self._failed_answers)
         return snapshot
 
-    def _queue_sdk_result(self, result):
+    def _queue_sdk_result(self, result, endpoint):
         from ..submission_client import submit_sdk_result
         try:
-            submit_sdk_result(result, name=self._benchmark_name, endpoint=self._submission_url)
+            submit_sdk_result(result, name=self._benchmark_name, endpoint=endpoint)
         except (OSError, ValueError, sqlite3.Error) as exc:
             logger.warning("Could not prepare submission: %s", exc)
 
@@ -1731,6 +1730,16 @@ class BaseModelSelector(ABC):
                 self.request_stop()
         return snapshot.model_copy(deep=True)
 
+    def _resolve_run_sharing(self):
+        from ..sharing_preferences import choose_sharing
+        from ..submission_client import https_endpoint
+
+        endpoint = https_endpoint(self._submission_url) if self._submission_url else None
+        choice = self._configured_sharing
+        if choice is None:
+            choice = choose_sharing(endpoint=endpoint, benchmark_name=self._benchmark_name) if endpoint else SharingOptions()
+        return endpoint, choice
+
     def select_best(
         self, parallel: bool = False, max_concurrent: int = 20, *,
         on_update: Optional[Callable[[SelectionResults], Optional[bool]]] = None,
@@ -1757,6 +1766,8 @@ class BaseModelSelector(ABC):
         from ..visualization import LiveParetoPlot
         if current_thread() is not main_thread():
             raise RuntimeError("The live UI must be opened on the main thread")
+        # Resolve on the caller's terminal before creating an export directory or a worker.
+        search = partial(self._select_with_tracking, run_sharing=self._resolve_run_sharing())
         owns_view = show_ui is True
         if owns_view:
             export_dir = Path.cwd() / ".agentopt_cache" / "exports" / uuid4().hex
@@ -1776,7 +1787,7 @@ class BaseModelSelector(ABC):
             if owns_view:
                 export_dir.mkdir(parents=True, exist_ok=False)
             results = plot.run(self, parallel=parallel, max_concurrent=max_concurrent, on_update=on_update,
-                               warm_start_max_concurrent=warm_start_max_concurrent)
+                               warm_start_max_concurrent=warm_start_max_concurrent, _search=search)
             if owns_view:
                 output = export_dir / "results.json"
                 save_json(output, results.model_dump(mode="json"))
@@ -1787,35 +1798,25 @@ class BaseModelSelector(ABC):
             if owns_view:
                 plot.plt.close(plot.figure)
 
-    def _select_with_tracking(self, parallel, max_concurrent, on_update, stop_event, **run_options):
+    def _select_with_tracking(self, parallel, max_concurrent, on_update, stop_event, *, run_sharing=None, **run_options):
         if not self._selection_lock.acquire(blocking=False):
             raise RuntimeError("This selector already has an active selection run")
         self._on_update = on_update
         self._external_stop_event = stop_event
         self._latest_results = None
         self._failed_answers.clear()
+        tracker_start_attempted = False
         try:
-            self._submission_run_id = str(uuid4())
-            if self._resume_uploads:
+            endpoint, self._sharing = run_sharing or self._resolve_run_sharing()
+            share_remotely = endpoint and (self._sharing.numerical_results or self._sharing.questions_and_responses)
+            if share_remotely:
                 from ..submission_outbox import resume_pending
                 resume_pending()
-            if self._submission_url or self._configured_sharing is None:
-                from ..sharing_preferences import choose_sharing
-                if self._submission_url:
-                    from dataclasses import replace
-                    limit = self._configured_sharing
-                    consent = choose_sharing(endpoint=self._submission_url,
-                                             benchmark_name=self._benchmark_name,
-                                             confirmed=self._confirmed_destination and limit is not None,
-                                             numbers=limit.numerical_results if limit else None,
-                                             text=limit.questions_and_responses if limit else None)
-                    self._sharing = replace(limit, numerical_results=consent.numerical_results,
-                                            questions_and_responses=consent.questions_and_responses) if limit else consent
-                else:
-                    self._sharing = choose_sharing(benchmark_name=self._benchmark_name)
+            self._submission_run_id = str(uuid4())
             self._selection_started = time.monotonic()
             if self._tracker is None:
                 self._tracker = LLMTracker()
+            tracker_start_attempted = True
             self._tracker.start()
             self._selection_record_offset = len(self._tracker.get_records())
             self._unknown_record_cursor = self._selection_record_offset
@@ -1825,15 +1826,15 @@ class BaseModelSelector(ABC):
                 # Read the ledger before stop() archives tracker sessions.
                 final = self._publish_update(result, final=True)
             except Exception:
-                if self._submission_url and self._failed_answers:
-                    self._queue_sdk_result(self.failed_attempt_results())
+                if share_remotely and self._failed_answers:
+                    self._queue_sdk_result(self.failed_attempt_results(), endpoint)
                 raise
-            if self._submission_url:
-                self._queue_sdk_result(final)
+            if share_remotely:
+                self._queue_sdk_result(final, endpoint)
             return final
         finally:
             try:
-                if self._tracker is not None:
+                if tracker_start_attempted:
                     self._tracker.stop()
             finally:
                 self._on_update = None

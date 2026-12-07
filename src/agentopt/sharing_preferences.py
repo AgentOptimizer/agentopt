@@ -1,6 +1,9 @@
 """Resolve first-use sharing choices before recording benchmark observations."""
+import argparse
 import hashlib
+import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -8,89 +11,122 @@ from .model_selection.base import SharingOptions, save_json
 from .submission_client import PILOT_PREFERENCE_KEY, PILOT_SUBMISSION_URL
 
 
-def _preference_path(port, endpoint):
+def _preference_path(port, endpoint, home=None):
     scope = "local-file" if port is None else f"localhost-{port}"
     if endpoint is not None:
         key = (PILOT_PREFERENCE_KEY if endpoint == PILOT_SUBMISSION_URL
                else hashlib.sha256(endpoint.encode("utf-8")).hexdigest())
         scope = "https-" + key
-    return Path.home() / ".agentopt" / ("sharing-public-v1" if endpoint else "sharing-v1") / f"{scope}.json"
+    return (home or Path.home()) / ".agentopt" / ("sharing-public-v1" if endpoint else "sharing-v1") / f"{scope}.json"
 
 
-def _read_choices(path):
+CLI_CHOICES = """Append one of these options to your command:
+  Explorer metrics only: --confirm-sharing --share-numerical-results --no-share-text
+  Metrics and private text: --confirm-sharing --share-numerical-results --share-text
+  Local evaluation only: --no-upload"""
+
+
+class SharingChoiceRequired(ValueError):
+    """The run needs a sharing choice before evaluation can start."""
+
+
+def add_sharing_arguments(parser):
+    parser.epilog = CLI_CHOICES
+    parser.formatter_class = argparse.RawDescriptionHelpFormatter
+    parser.add_argument("--no-upload", action="store_true", help="Evaluate locally without prompting or uploading")
+    consent = parser.add_mutually_exclusive_group()
+    consent.add_argument("--review-sharing", action="store_true", help="Review saved choices for this receiver")
+    consent.add_argument("--confirm-sharing", action="store_true",
+                         help="Use the specified categories for this run. This flag alone grants no consent.")
+    parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
+                        help="Share numerical metrics for the Explorer frontier")
+    parser.add_argument("--share-text", action=argparse.BooleanOptionalAction,
+                        help="Privately share original questions, model inputs and outputs, workflow records, "
+                             "final answers and failure details")
+
+
+def cli_sharing(args, parser, *, endpoint=None, port=None, benchmark_name=None, home=None):
+    if args.no_upload:
+        endpoint = port = None
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        return SharingOptions(doc["numerical_results"], doc["questions_and_responses"])
-    except FileNotFoundError:
-        return None
+        return choose_sharing(port=port, endpoint=endpoint, benchmark_name=benchmark_name,
+                              numbers=args.share_numerical_results, text=args.share_text,
+                              review=args.review_sharing, confirmed=args.confirm_sharing, home=home)
+    except SharingChoiceRequired as error:
+        parser.error(f"{error}\n{CLI_CHOICES}")
 
 
-def _ask_yes_no(question, default):
-    hint = "Y/n" if default else "y/N"
+def _has_terminal_input():
+    try:
+        stream = sys.stdin
+        if stream is None or not stream.isatty():
+            return False
+        if os.name == "nt" and isinstance(stream, io.TextIOWrapper):
+            # The Windows CRT also reports NUL as a tty. Only a console can read an answer.
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+            handle = wintypes.HANDLE(msvcrt.get_osfhandle(stream.fileno()))
+            mode = wintypes.DWORD()
+            return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _ask_yes_no(question, default=None):
+    hint = "y/n" if default is None else ("Y/n" if default else "y/N")
     while True:
         answer = input(f"{question} [{hint}]: ").strip().lower()
-        if not answer:
+        if not answer and default is not None:
             return default
         if answer in ("y", "yes"):
             return True
         if answer in ("n", "no"):
             return False
-        print("Please enter Y or N.", flush=True)
+        print("Please enter y or n.", flush=True)
 
 
 def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=None, text=None,
-                   review=False, confirmed=False):
-    """Remember an interactive choice per destination. CLI overrides apply to this run."""
-    path = _preference_path(port, endpoint)
+                   review=False, confirmed=False, home=None):
+    """Save only completed interactive choices. Explicit overrides last one run."""
+    if port is None and endpoint is None:
+        # Explicit categories can still be used to build a local submission file.
+        return SharingOptions(numbers is True, text is True)
+    path = _preference_path(port, endpoint, home)
     try:
-        saved = _read_choices(path)
-        defaults = saved or SharingOptions()
-    except (OSError, ValueError, KeyError, TypeError):
-        print("Saved sharing choices could not be read. Review them or explicitly confirm this run.", flush=True)
-        if not confirmed and (not sys.stdin or not sys.stdin.isatty()):
-            return SharingOptions(False, False)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        saved = SharingOptions(doc["numerical_results"], doc["questions_and_responses"])
+    except FileNotFoundError:
         saved = None
-        defaults = SharingOptions() if confirmed else SharingOptions(False, False)
-    requested = SharingOptions(defaults.numerical_results if numbers is None else numbers,
-                               defaults.questions_and_responses if text is None else text)
-    print("Evaluation traces are saved locally under ~/.agentopt/traces/ for every sharing choice.", flush=True)
-    if endpoint is not None:
-        print("The AgentOpt Explorer website uses shared metrics to show this dataset's Pareto frontier.\n"
-              "AgentOpt keeps shared questions and answers private.", flush=True)
-    elif port is None:
-        print("AgentOpt will record your selection for local export.", flush=True)
-    else:
-        print("AgentOpt will record the selected data and send it to the receiver on this computer.", flush=True)
-    if benchmark_name is not None:
-        label = "Dataset" if endpoint or port is not None else "Dataset for local export"
-        print(f"{label}: {benchmark_name}", flush=True)
-    expands = saved and ((requested.numerical_results and not saved.numerical_results)
-                         or (requested.questions_and_responses and not saved.questions_and_responses))
-    if (confirmed or (numbers is False and text is False and not review)
-            or (saved and not review and not expands) or not sys.stdin or not sys.stdin.isatty()):
-        sections = []
-        if requested.numerical_results:
-            sections.append("score, latency, cost and token counts")
-        if requested.questions_and_responses:
-            sections.append("original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), final answers, and failure details")
-        print("Selected for this run: " + (" and ".join(sections) or "nothing") + ".", flush=True)
-        return requested
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        print("Saved sharing choices could not be read.", file=sys.stderr)
+        saved = None
 
-    try:
-        share_numbers = numbers is not False and _ask_yes_no(
-            "Share score, latency, cost and token counts for each configuration and question?",
-            requested.numerical_results)
-        share_text = text is not False and _ask_yes_no(
-            "Share the original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), final answers, and failure details?", requested.questions_and_responses)
-    except EOFError:
-        print("Sharing choices incomplete. Continuing this run with sharing off.", flush=True)
-        return SharingOptions(False, False)
-    choice = SharingOptions(share_numbers, share_text)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        save_json(path, {"numerical_results": choice.numerical_results,
-                         "questions_and_responses": choice.questions_and_responses})
-    except OSError:
-        print("Could not save the preference. This choice applies to the current run only; "
-              "previous settings may still apply next time.", flush=True)
-    return choice
+    explicit = numbers is not None or text is not None
+    prompt = review or (saved is None and not explicit)
+    if prompt and not _has_terminal_input():
+        raise SharingChoiceRequired("A sharing choice is required for this receiver before evaluation can start.")
+    destination = endpoint or f"http://127.0.0.1:{port}"
+    print(f"Sharing preferences for {destination}", flush=True)
+    if benchmark_name:
+        print(f"Dataset: {benchmark_name}", flush=True)
+    print("Evaluation traces are saved locally under ~/.agentopt/traces/ for every sharing choice.", flush=True)
+    if prompt:
+        try:
+            metrics = _ask_yes_no("Share numerical metrics (score, latency, cost and token counts) "
+                                  "to display the frontier in the Explorer?", saved.numerical_results if saved else None)
+            private = _ask_yes_no("Privately share original questions, model inputs and outputs, workflow records, "
+                                  "final answers and failure details?", saved.questions_and_responses if saved else None)
+        except (EOFError, OSError):
+            raise SharingChoiceRequired("Sharing choices were incomplete. Evaluation did not start.") from None
+        saved = SharingOptions(metrics, private)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            save_json(path, {"numerical_results": metrics, "questions_and_responses": private})
+        except OSError:
+            print("Could not save sharing preferences. These choices apply to this run only.", file=sys.stderr)
+
+    defaults = SharingOptions() if (confirmed and explicit) or saved is None else saved
+    return SharingOptions(defaults.numerical_results if numbers is None else numbers,
+                          defaults.questions_and_responses if text is None else text)

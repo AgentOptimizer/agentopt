@@ -28,9 +28,9 @@ def _until(fn, timeout=40):
     pytest.fail(f"Timed out waiting for {fn}")
 
 
-def _simulate_user(directory, port):
+def _simulate_user(directory, port, restart=False):
     from tests.test_benchmark_runner import runner
-    from tests.test_submission_sharing import local_selector, SharingOptions
+    from tests.test_submission_sharing import local_selector
     from unittest.mock import patch
 
     # Record the PID so the test can also simulate a complete machine shutdown.
@@ -45,21 +45,19 @@ def _simulate_user(directory, port):
     sample.write_text('{"input":"local question","expected":"answer"}\n')
     args = ["--dataset", str(sample), "--output", str(directory / "results.json"),
             "--models", "local", "--no-live-plot", "--method", "random", "--no-checkpoint",
-            "--confirm-sharing", "--no-share-text"]
-    if port:
-        args += ["--submission-port", str(port)]
-    else:
-        args += ["--no-share-numerical-results"]
+            "--confirm-sharing", "--share-numerical-results", "--no-share-text", "--submission-port", str(port)]
 
     def offline_selector(**options):
+        if restart:
+            # Close the new authorized run after pending delivery starts, before evaluating new cells.
+            raise SystemExit(0)
         # Use the real selector, local fake agent/tracker, and real CLI post-run handling.
         return local_selector(options["sharing"], upload=False)[0]
 
     with patch.object(submission_outbox, "_launch", record_launch), patch("agentopt.ModelSelector", offline_selector):
         result = runner.main(args)
     (directory / "returned").write_text(str(result.total_evaluations))
-    if port:
-        time.sleep(120)  # Parent is deliberately terminated by the test.
+    time.sleep(120)  # Parent is deliberately terminated by the test.
 
 
 def test_rejection_preserves_original_snapshot_without_retry(tmp_path, monkeypatch):
@@ -141,7 +139,7 @@ def test_detached_upload_survives_network_outage(tmp_path, stop_worker):
                     os.kill(worker_pid, signal.SIGTERM)
                 worker_pid = None
                 (tmp_path / "returned").unlink()
-                subprocess.run([*command, "0"], cwd=tmp_path, env=env, stdout=log, stderr=log, check=True, timeout=40)
+                subprocess.run([*command, str(port), "restart"], cwd=tmp_path, env=env, stdout=log, stderr=log, check=True, timeout=40)
                 worker_pid = int((tmp_path / "worker.pid").read_text())
             receiver.server_activate()
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -166,4 +164,4 @@ def test_detached_upload_survives_network_outage(tmp_path, stop_worker):
 
 
 if __name__ == "__main__":
-    _simulate_user(Path(sys.argv[1]), int(sys.argv[2]))
+    _simulate_user(Path(sys.argv[1]), int(sys.argv[2]), restart="restart" in sys.argv[3:])

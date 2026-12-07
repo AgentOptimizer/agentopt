@@ -20,8 +20,12 @@ PILOT_PREFERENCE_KEY = "a405b24b51ff9ee895293495fc81963148fbb97b382a0c54b37746ed
 PUBLIC_NOTICE = "team-explorer-v1"
 
 
+def configured_team_url():
+    return os.environ.get("AGENTOPT_SUBMISSION_URL", TEAM_SUBMISSION_URL)
+
+
 def team_endpoint():
-    value = os.environ.get("AGENTOPT_SUBMISSION_URL", TEAM_SUBMISSION_URL)
+    value = configured_team_url()
     return https_endpoint(value) if value else None
 
 

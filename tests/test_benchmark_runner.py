@@ -465,13 +465,12 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     dataset = tmp_path / "qa.jsonl"
     dataset.write_text('{"input":"Capital of France?","expected":"Paris"}\n')
     runner.main(["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", "results.json",
-                 "--no-checkpoint", "--confirm-sharing",
+                 "--no-checkpoint", "--confirm-sharing", "--share-numerical-results", "--share-text",
                  *([] if use_default else ["--submission-url", team_url, "--experiment-name", "Pilot run"])])
     output = capsys.readouterr().out
     assert "Queued background upload" in output
     expected_name = "qa" if use_default else "Pilot run"
-    assert f"Dataset: {expected_name}\n" in output
-    assert "The AgentOpt Explorer website uses shared metrics to show this dataset's Pareto frontier." in output
+    assert f"Dataset: {expected_name}\n" in output and team_url in output
     assert not responses
     submission_outbox.drain(submission_outbox._database())
     submission = json.loads((tmp_path / "submission.json").read_text(encoding="utf-8"))
@@ -488,11 +487,12 @@ def test_team_upload_retries_saved_file_after_lost_receipt(tmp_path, mock_upstre
     (("y", "n"), [], True, False, "stored"),
     (("n", "y"), [], False, True, "stored"),
     (("n", "n"), [], False, False, "off"),
-    (None, [], True, True, "stored"),
-    (("", ""), [], True, True, "stored"),
+    (None, ["--confirm-sharing", "--share-numerical-results", "--share-text"], True, True, "stored"),
+    (None, ["--confirm-sharing", "--share-text"], False, True, "stored"),
     (None, ["--no-share-numerical-results", "--no-share-text"], False, False, "off"),
-    (None, ["--confirm-sharing", "--no-share-text"], True, False, "stored"),
-    (("y", "y"), ["--no-upload", "--submission-output", "custom.json"], True, True, "off"),
+    (None, ["--confirm-sharing", "--share-numerical-results"], True, False, "stored"),
+    ((), ["--no-upload"], False, False, "off"),
+    ((), ["--no-upload", "--share-numerical-results", "--share-text", "--submission-output", "custom.json"], True, True, "off"),
     (("y", "y"), [], True, True, "offline"),
 ])
 def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys, answer, flags, numbers, text,
@@ -541,16 +541,14 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
             "--submission-port", str(port), "--no-checkpoint", *flags]
     runner.main(args)
     displayed = capsys.readouterr()
-    if answer is not None:
-        assert prompts == ["Share score, latency, cost and token counts for each configuration and question? [Y/n]: ",
-                           "Share the original questions, role inputs and outputs, workflow events (including SQL results and fallbacks), and final answers? [Y/n]: "]
-        assert "[on]" not in displayed.out and "[off]" not in displayed.out
-        assert ("for local export" if "--no-upload" in flags else
-                "send it to the receiver on this computer") in displayed.out
+    if answer:
+        assert len(prompts) == 2 and all("[y/n]" in prompt for prompt in prompts)
+        assert "frontier" in prompts[0] and "Privately" in prompts[1]
     else:
-        selected = displayed.out.split("Selected for this run: ", 1)[1].splitlines()[0]
-        assert ("token counts" in selected) == numbers
-        assert ("final answers" in selected) == text
+        assert prompts == []
+    assert list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    if delivery == "off":
+        assert not submission_outbox._database().exists()
     assert "Each evaluation runs" in displayed.out
     assert ("Queued background upload" in displayed.out) == (delivery != "off")
     if delivery != "off":
@@ -586,3 +584,24 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
             assert conn.execute("SELECT COUNT(*) FROM submission_text").fetchone()[0] == 2 * int(text)
         if numbers or text:
             assert json.loads(share.read_text())["consent"] == doc["consent"]
+
+
+@pytest.mark.parametrize("flags", [[], ["--confirm-sharing"]])
+def test_ci_missing_choices_stops_before_evaluation(tmp_path, monkeypatch, capsys, mock_upstream, flags):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(agentopt, "ModelSelector", lambda **kw: pytest.fail("created a selection task"))
+    monkeypatch.setattr(runner, "resume_pending", lambda: pytest.fail("woke the outbox"))
+    monkeypatch.setenv("OPENAI_BASE_URL", mock_upstream.base_url + "/v1")
+    source = tmp_path / "dataset.jsonl"
+    source.write_text('{"input":"q","expected":"a"}\n')
+    with pytest.raises(SystemExit) as error:
+        runner.main(["--dataset", str(source), "--models", "local", "--submission-port", "8765",
+                     "--output", str(tmp_path / "results.json"), *flags])
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    for option in ("--confirm-sharing --share-numerical-results --no-share-text",
+                   "--confirm-sharing --share-numerical-results --share-text", "--no-upload"):
+        assert option in message and option in runner.make_parser().format_help()
+    assert "A sharing choice is required" in message
+    assert mock_upstream.request_count == 0 and list(tmp_path.iterdir()) == [source]

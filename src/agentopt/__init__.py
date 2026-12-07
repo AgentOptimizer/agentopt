@@ -77,6 +77,7 @@ def get_current_session_proxy() -> Optional[SessionProxy]:
 from .base_models import AgentFn, Dataset, EvalFn, ModelsConfig
 from .routing import RandomRouter, Router
 from .model_selection.base import SharingOptions
+from .sharing_preferences import SharingChoiceRequired
 from .workflow_trace import record_trace_event
 from .submission_client import upload_submission
 from .model_selection import (
@@ -151,10 +152,8 @@ def ModelSelector(
     from .submission_client import https_endpoint
     selector = cls(agent=agent, models=models, eval_fn=eval_fn, dataset=dataset, **kwargs)
     if not upload:
-        selector._resume_uploads = False
         selector._submission_url = None
     elif submission_url is not None:
-        selector._confirmed_destination = True
         selector._submission_url = https_endpoint(submission_url)
     if benchmark_name is not None:
         selector._benchmark_name = benchmark_name
@@ -167,6 +166,7 @@ __all__ = [
     # Core API
     "ModelSelector",
     "SharingOptions",
+    "SharingChoiceRequired",
     "record_trace_event",
     "upload_submission",
     "BaseModelSelector",

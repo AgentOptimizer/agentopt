@@ -27,8 +27,7 @@ python scripts/validate_submission.py validate submission.json
 
 ## Two consent options
 
-Both sharing options start selected. The benchmark runner asks for an explicit choice before
-the first evaluation for each receiver.
+The runner and SDK resolve two independent choices before starting evaluation for a receiver.
 
 | Option | Section it controls | What it contains |
 |:---|:---|:---|
@@ -39,15 +38,18 @@ Rules that follow from this:
 
 - `consent` always records the effective sharing settings, and the matching section must be present when it is `true` and **absent** when it is `false`. The validator rejects both mismatches.
 - The two options are independent. A user can share only numbers, only text, both, or neither (in which case nothing is uploaded).
-- Before evaluation, the runner prints the enabled categories, how to disable each, where the file will be saved and whether it will be shared remotely.
 
-Answer the numerical-results question first, then the question about sharing original questions, intermediate role outputs and final answers.
-Each accepts `y` or `n`. Press Enter to accept the capitalized default for that question (yes on first use).
-The runner remembers both answers for each receiver. Saving locally only has a separate preference. To change a remembered choice,
-run with `--review-sharing`. A disabled command-line category stays off for that run.
-Without an interactive terminal, the run uses the saved settings or, on first use, enables both categories. Category flags override these settings for the run.
-If an existing preference file cannot be read, unattended runs skip sharing until the choices are reviewed or explicitly confirmed.
-Unattended callers may explicitly pass `--confirm-sharing` and their category flags for one run.
+On first use in a terminal, answer each question with `y` or `n`. Enter and invalid input repeat the current question. The two answers are saved together for that receiver. EOF ends the run before evaluation. Use `--review-sharing` in a terminal to change saved choices.
+
+Without terminal input, a run needs valid saved choices for this receiver or explicit options. A new address or an unreadable preference file requires a fresh choice. The CLI exits with status 2 and the SDK raises `agentopt.SharingChoiceRequired` before starting evaluation. Explicit category flags and Python options apply only to the current run. On first use, omitted categories stay off. With saved choices, category flags override their respective settings; `--confirm-sharing` with category flags uses only the listed categories.
+
+| For this run | Append to the command |
+| --- | --- |
+| Show the frontier in the Explorer using metrics only | `--confirm-sharing --share-numerical-results --no-share-text` |
+| Also share questions, model inputs and outputs, workflow records and final answers privately | `--confirm-sharing --share-numerical-results --share-text` |
+| Evaluate and save results locally | `--no-upload` |
+
+For private text alone, use `--confirm-sharing --no-share-numerical-results --share-text`. Answering no to both questions or selecting local evaluation preserves local results, traces and enabled checkpoints.
 
 `consent.notice_version` is optional and records which wording the user saw.
 
@@ -65,19 +67,20 @@ completion, including a cooperative stop. It saves each remote export under
 The usual Python entry point handles sharing and upload:
 
 ```python
+from agentopt import ModelSelector, SharingOptions
+
 selector = ModelSelector(agent=Agent, models=models, dataset=dataset, eval_fn=score,
-                         benchmark_name="My benchmark")
+                         benchmark_name="My benchmark",
+                         sharing=SharingOptions(numerical_results=True, questions_and_responses=False))
 result = selector.select_best()
 ```
 
-To share only numerical results in an unattended Python run, set
-`sharing=SharingOptions(numerical_results=True, questions_and_responses=False)`
-on the selector. Use `upload=False` for local export only.
+This shares metrics sufficient for the Explorer. Set both fields to `True` to include private text. For local evaluation, pass `upload=False`. Each boolean field on `SharingOptions` defaults to `False`.
 The runner and selector commit a copy of the selected JSON and its original destination
 to `~/.agentopt/outbox/pending.sqlite3` before returning. A detached process sends
 it and retries transient failures with a delay starting at two seconds and capped at
 five minutes. Closing the terminal after the local result returns leaves delivery running.
-After a shutdown, the next upload-enabled benchmark or selector run resumes pending
+After a shutdown, the next run with remote sharing enabled resumes pending
 deliveries, including ones queued for a previous destination. Explicit `--no-upload`
 and `upload=False` skip starting delivery. Sharing choices apply to the current run.
 Only a matching stored or already-stored receipt removes a pending item. Permanent
@@ -111,7 +114,7 @@ Incomparable snapshots and independent repetitions remain visible. Older submiss
 without lineage keep their own entry.
 Use `--submission-output PATH` to choose a different filename. Use `--no-share-text`
 or `--no-share-numerical-results` to disable either category. Disabling both skips the
-sharing file and the request. Use `--no-upload` to keep the sharing file locally.
+sharing file and the request. Use `--no-upload` with explicit category flags to export those sections to a local sharing file.
 If the receiver is offline, the run keeps both files and reports that delivery is unconfirmed.
 Retry the saved file before another run writes to the same path.
 
@@ -144,7 +147,7 @@ snapshot, the uploader can queue a private failure-only submission for the run.
 
 Text capture pairs the input question with the final return value of `agent.run` for each successfully
 evaluated cell. The standard results JSON contains metrics only. For structured inputs or outputs,
-pass field selectors such as `SharingOptions(question_text=lambda x: x["question"], response_text=lambda x: x["answer"])`.
+pass field selectors such as `SharingOptions(numerical_results=False, questions_and_responses=True, question_text=lambda x: x["question"], response_text=lambda x: x["answer"])`.
 Only string selections are eligible. The exporter reports incomplete text coverage when text is unavailable.
 Text-only submissions retain benchmark identifiers and coverage counts but omit scores, costs and timing.
 

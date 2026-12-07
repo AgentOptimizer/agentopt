@@ -119,6 +119,7 @@ selector = ModelSelector(
     eval_fn=eval_fn,
     dataset=dataset,
     objective_mode="multi",
+    upload=False,  # run locally
     max_search_cost_usd=1.0,  # soft limit on evaluation spending
 )
 results = selector.select_best(show_ui=False)
@@ -156,7 +157,19 @@ Provide your agent class, candidate models for each role, evaluation examples, a
 
 The [Run Your Benchmark guide](docs/getting-started/your-benchmark.md) covers loading JSONL examples, connecting your agent, setting budgets, and saving results. For a command-line entry point, use [the benchmark runner](examples/selection/README.md#run-your-own-benchmark).
 
-AgentOpt saves evaluation traces locally in `~/.agentopt/traces/<run-id>/` even with sharing off. The first interactive run asks separately whether to share numerical results for the Pareto Explorer and whether to archive original questions, model inputs and outputs, recorded workflow events (including SQL execution feedback and fallbacks), final answers, and failure details privately. **On a first unattended run, both categories are shared by default.** Use `--no-share-text` to share only numbers, or `--no-upload` to keep the file locally. See [sharing settings](docs/submission-format.md#two-consent-options).
+From the repository root, run the sample with models available to your account:
+
+```bash
+agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models gpt-4o-mini --output results.json
+```
+
+| For this run | Append to the command |
+| --- | --- |
+| Show the frontier in the Explorer using metrics only | `--confirm-sharing --share-numerical-results --no-share-text` |
+| Also share questions, model inputs and outputs, workflow records and final answers privately | `--confirm-sharing --share-numerical-results --share-text` |
+| Evaluate and save results locally | `--no-upload` |
+
+In a terminal, the first run asks two independent yes/no questions before evaluation. In CI, supply a choice or use one saved for the same receiver. All modes save local evaluation traces under `~/.agentopt/traces/<run-id>/`. For unattended Python, pass `sharing=SharingOptions(numerical_results=True, questions_and_responses=False)` for the Explorer, or `upload=False` for local evaluation. See [sharing settings](docs/submission-format.md#two-consent-options).
 
 ## Frameworks and examples
 

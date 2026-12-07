@@ -76,10 +76,7 @@ Before the first evaluation for a receiver, the runner shows two sharing options
 
 AgentOpt saves each evaluation trace locally under `~/.agentopt/traces/<run-id>/` for all four combinations of choices.
 
-Answer each question with `y` or `n`. Press Enter to accept that question's displayed default (yes on first use). Answer `n` twice to skip sharing. The runner remembers your answers for that receiver. Use `--review-sharing` to change them. Without an interactive terminal the runner uses the displayed settings.
-The package sends the selected data to the AgentOpt production receiver automatically after evaluation. Numerical summaries appear in the Pareto Explorer, and shared question and answer text is stored privately.
-Use `--no-share-text` or `--no-share-numerical-results` to turn either category off.
-Use both flags to skip sharing entirely, or `--no-upload` to keep the sharing file on disk only.
+Answer each question with `y` or `n`. On first use, Enter repeats the question. Answering `n` twice runs the evaluation locally. After both answers the runner remembers them for that receiver. Use `--review-sharing` to change them. CI needs saved choices for this receiver or explicit options for this run.
 
 Set `OPENAI_API_KEY` in your environment. The following command makes real API
 calls; replace the model names with ones available to your account:
@@ -90,6 +87,12 @@ python examples/selection/benchmark_runner.py \
   --models gpt-4o-mini gpt-4.1-nano \
   --output results.json
 ```
+
+| For this run | Append to the command |
+| --- | --- |
+| Show the frontier in the Explorer using metrics only | `--confirm-sharing --share-numerical-results --no-share-text` |
+| Also share questions, model inputs and outputs, workflow records and final answers privately | `--confirm-sharing --share-numerical-results --share-text` |
+| Evaluate and save results locally | `--no-upload` |
 
 The runner uses one model node and the exact-match scorer above. Its sample data
 illustrates the file format and controls; it is not a benchmark for comparing

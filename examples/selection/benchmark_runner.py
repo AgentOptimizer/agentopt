@@ -21,7 +21,7 @@ from pathlib import Path
 from threading import Event, Lock
 
 from agentopt.model_selection.base import save_json
-from agentopt.sharing_preferences import choose_sharing
+from agentopt.sharing_preferences import add_sharing_arguments, cli_sharing
 from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, https_endpoint, team_endpoint
 from agentopt.submission_outbox import enqueue_submission, resume_pending
 
@@ -218,19 +218,10 @@ def make_parser():
     parser.add_argument("--output", type=Path, default=Path("results.json"), help="Result JSON path (default results.json)")
     parser.add_argument("--submission-output", type=Path,
                         help="Sharing file path (default: submission.json beside --output)")
-    parser.add_argument("--no-upload", action="store_true", help="Save the sharing file locally without sending it")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--submission-url", type=https_endpoint, help="Full HTTPS URL of the team submission receiver")
     destination.add_argument("--submission-port", type=int, help="Local test receiver port")
-    consent = parser.add_mutually_exclusive_group()
-    consent.add_argument("--review-sharing", action="store_true", help="Choose new sharing preferences")
-    consent.add_argument("--confirm-sharing", action="store_true",
-                         help="Explicitly confirm the selected categories for this run, including unattended runs")
-    parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
-                        help="Share scores, costs and latency (default: on)")
-    parser.add_argument("--share-text", action=argparse.BooleanOptionalAction,
-                        help="Share questions, model inputs/outputs, workflow events and final answers, also saving them in enabled "
-                             "Gittins checkpoints (default: on)")
+    add_sharing_arguments(parser)
     parser.add_argument("--checkpoint", type=Path,
                         help="Gittins checkpoint to create or resume (default: output path + .checkpoint.sqlite3)")
     parser.add_argument("--no-checkpoint", action="store_true",
@@ -436,9 +427,7 @@ def main(argv=None):
         args.experiment_name = args.experiment_name.strip()
         if not 1 <= len(args.experiment_name) <= 200:
             parser.error("--experiment-name must be 1 to 200 characters")
-    if not args.no_upload:
-        resume_pending()
-    if args.submission_port is None and args.submission_url is None:
+    if not args.no_upload and args.submission_port is None and args.submission_url is None:
         args.submission_url = team_endpoint()
         if args.submission_url is None:
             args.no_upload = True
@@ -463,11 +452,8 @@ def main(argv=None):
     from agentopt import ModelSelector
 
     benchmark_name = args.experiment_name or args.dataset.stem[:200]
-    sharing = choose_sharing(port=None if args.no_upload else args.submission_port,
-                             benchmark_name=benchmark_name,
-                             endpoint=None if args.no_upload else args.submission_url,
-                             numbers=args.share_numerical_results, text=args.share_text,
-                             review=args.review_sharing, confirmed=args.confirm_sharing)
+    sharing = cli_sharing(args, parser, port=args.submission_port, endpoint=args.submission_url,
+                          benchmark_name=benchmark_name)
     options["sharing"] = sharing
     options["upload"] = False  # The runner submits after checking workflow errors and saving results.
     sharing_enabled = sharing.numerical_results or sharing.questions_and_responses
@@ -498,6 +484,8 @@ def main(argv=None):
         print(f"Checkpoint: {checkpoint} (saved cells are reused automatically)", flush=True)
     elif args.method in ("auto", "gittins"):
         options["checkpoint_path"] = None
+    if sharing_enabled and not args.no_upload:
+        resume_pending()
     failures = FailureState()
     try:
         selector = ModelSelector(
@@ -548,7 +536,7 @@ def main(argv=None):
                                wait_for_close=False, on_saved=save_submission if sharing_enabled else None)
     except BenchmarkRunError:
         failed = selector.failed_attempt_results()
-        if failed is not None:
+        if sharing_enabled and failed is not None:
             save_submission(failed, failed=True)
         raise SystemExit(1) from None
     if plot is not None:

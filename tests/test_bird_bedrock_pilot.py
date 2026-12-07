@@ -114,7 +114,8 @@ def test_real_workflow_stop_resume_and_reuse(tmp_path, monkeypatch):
         return "y"
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", answer)
-    choice = pilot.choose_sharing(endpoint=pilot.PILOT_SUBMISSION_URL, benchmark_name=pilot.NAME)
+    from agentopt.sharing_preferences import choose_sharing
+    choice = choose_sharing(endpoint=pilot.PILOT_SUBMISSION_URL, benchmark_name=pilot.NAME)
     assert choice == SharingOptions(True, True)
     assert len(prompts) == 2 and "score" in prompts[0] and "questions" in prompts[1]
     def run(dataset, output, ui=False, callback=None):
@@ -217,3 +218,82 @@ def test_real_workflow_stop_resume_and_reuse(tmp_path, monkeypatch):
     assert any(e["event"] == "execution" and "feedback" in e for e in events)
     assert all(call["output"] for call in private_record["calls"])
     assert not list((tmp_path / "local-only").glob("submission-*.json"))
+
+
+@pytest.mark.parametrize("flags,expected", [
+    ([], None),
+    (["--confirm-sharing"], None),
+    (["--confirm-sharing", "--share-numerical-results"], SharingOptions(True, False)),
+    (["--no-upload", "--share-text"], SharingOptions(False, True)),
+])
+def test_pilot_checks_consent_before_bedrock_and_uses_its_own_sender(tmp_path, monkeypatch, flags, expected):
+    from unittest.mock import Mock
+    from types import SimpleNamespace
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "examples" / "selection"))
+    import bird_bedrock_pilot as pilot
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    for name in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"):
+        monkeypatch.delenv(name, raising=False)
+    profile = tmp_path / "profile.json"
+    profile.write_text("{}")
+    output = tmp_path / "run"
+    monkeypatch.setattr(sys, "argv", ["bird_pilot", "--live", "--output", str(output),
+                        "--profile-map", str(profile), "--data-dir", ".", "--metadata", ".", "--workflow-root", ".", *flags])
+    monkeypatch.setattr(pilot, "prepare", lambda *args: (dict.fromkeys(pilot.QUESTION_IDS), None, "fixture"))
+    session, select, resume = Mock(), Mock(), Mock()
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(Session=session))
+    monkeypatch.setitem(sys.modules, "botocore.config", SimpleNamespace(Config=Mock()))
+    monkeypatch.setattr(pilot, "select", select)
+    monkeypatch.setattr(pilot, "resume_pending", resume)
+    if expected is None:
+        with pytest.raises(SystemExit) as error:
+            pilot.main()
+        assert error.value.code == 2 and not output.exists()
+        session.assert_not_called()
+        select.assert_not_called()
+        resume.assert_not_called()
+    else:
+        pilot.main()
+        assert select.call_args.args[7] == expected
+        local = "--no-upload" in flags
+        assert select.call_args.kwargs["send"] is (None if local else pilot.enqueue_submission)
+        assert resume.call_count == int(not local)
+
+
+def test_pilot_local_export_and_later_remote_consent(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "examples" / "selection"))
+    import bird_bedrock_pilot as pilot
+
+    def make_agent(rows, tools, client, model_ids, usage, archive, version, budget):
+        class Agent:
+            def __init__(self, models):
+                self.model = models["solver"]
+
+            def run(self, item):
+                usage.record(dict(role="solver", model=self.model, input_tokens=2, output_tokens=2,
+                                  seconds=0.01, output="SELECT 1"))
+                return {"score": 1, "sql": "SELECT 1"}
+        return Agent
+
+    monkeypatch.setattr(pilot, "make_agent", make_agent)
+    archive = pilot.Observations(tmp_path / "observations.sqlite3")
+    rows = {"1": (SimpleNamespace(question="Private pilot question"), None)}
+    args = (rows, None, "fixture", None, pilot.IDS, archive, tmp_path, SharingOptions(numerical_results=True))
+    options = dict(cap=1, batch_size=1, models={"solver": [pilot.LUNA]}, show_ui=False)
+    pilot.select(*args, send=None, **options)
+    local, = tmp_path.glob("submission-local-*.json")
+    local_doc = json.loads(local.read_bytes())
+    assert "notice_version" not in local_doc["consent"]
+    assert (tmp_path / "results.json").exists() and not (tmp_path / ".agentopt/outbox").exists()
+    sender = Mock()
+    pilot.select(*args, send=sender, **options)
+    remote, = sender.call_args.args
+    assert remote["consent"]["notice_version"] == pilot.PUBLIC_NOTICE
+    assert remote["submission_id"] != local_doc["submission_id"]
+    assert "Private pilot question" not in json.dumps(remote) and "questions_and_responses" not in remote

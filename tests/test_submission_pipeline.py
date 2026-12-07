@@ -110,6 +110,7 @@ def test_sdk_sends_once_per_export_and_reuses_checkpoint_lineage(tmp_path, monke
     database = tmp_path / "receiver.db"
     _initialize(database)
     url = "https://team.example/v1/submissions"
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", url)
     packets = []
 
     def receive(endpoint, *, json, **kwargs):
@@ -124,17 +125,23 @@ def test_sdk_sends_once_per_export_and_reuses_checkpoint_lineage(tmp_path, monke
     monkeypatch.setattr(httpx, "post", receive)
     checkpoint = tmp_path / "resume.db"
     for path, partial in [(checkpoint, True), (checkpoint, False), (None, False)]:
-        selector, _ = local_selector(SharingOptions(True, False), checkpoint=path,
-                                     submission_url=url, benchmark_name="Local QA")
-        selector.select_best(show_ui=False, parallel=False,
-                             on_update=lambda s: not partial or s.total_evaluations < 2)
+        selector, _ = local_selector(SharingOptions(numerical_results=True), checkpoint=path,
+                                     benchmark_name="Local QA")
+        # A later environment change must not redirect this explicit grant.
+        with monkeypatch.context() as changed:
+            changed.setenv("AGENTOPT_SUBMISSION_URL", "https://other.invalid/submissions")
+            selector.select_best(show_ui=False, parallel=False,
+                                 on_update=lambda s: not partial or s.total_evaluations < 2)
         submission_outbox.drain(submission_outbox._database())
     assert len(packets) == len(list((tmp_path / ".agentopt/submissions").glob("*.json"))) == 3
     old, resumed, independent = packets
     assert old["run"]["evaluated_cells"] < resumed["run"]["evaluated_cells"]
     assert old["run_id"] == resumed["run_id"] != independent["run_id"]
     assert len({p["submission_id"] for p in packets}) == 3
-    assert all("questions_and_responses" not in p for p in packets)
+    for packet in packets:
+        assert "questions_and_responses" not in packet
+        payload = json.dumps(packet)
+        assert all(key not in payload for key in ("workflow_trace", "Question ", " answered ", "transcript", "fallback"))
     assert {r["submission_id"] for r in read_explorer_runs(database, public=True)} == {
         resumed["submission_id"], independent["submission_id"]}
     selector, _ = local_selector(SharingOptions(False, False), submission_url=url)
@@ -242,3 +249,32 @@ def test_large_trace_is_archived_in_order_and_retries_without_duplicate_files(tm
                         recovered.extend(response.get("workflow_trace", []))
     assert recovered == events
     assert len(read_explorer_runs(database, public=True)) == 1
+
+
+def test_missing_consent_and_local_runs_leave_existing_outbox_intact(tmp_path, monkeypatch):
+    import sqlite3
+    import sys
+    from contextlib import closing
+    from agentopt import SharingChoiceRequired
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda _: None)
+    replay = Path(__file__).resolve().parents[1] / "examples/selection/hotpotqa-upload-example.json"
+    historical = build_replay(json.loads(replay.read_bytes()))
+    submission_outbox.enqueue_submission(historical, port=8765)
+    database = submission_outbox._database()
+
+    def entries():
+        with closing(sqlite3.connect(database)) as db:
+            return db.execute("SELECT * FROM pending").fetchall()
+
+    before = entries()
+    assert len(before) == 1
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "https://receiver.invalid/v1/submissions")
+    monkeypatch.setattr(submission_outbox, "_launch", lambda _: pytest.fail("woke historical delivery"))
+    with pytest.raises(SharingChoiceRequired):
+        local_selector(None)[0].select_best(show_ui=False)
+    for selector in (local_selector(SharingOptions())[0], local_selector(None, upload=False)[0]):
+        assert selector.select_best(show_ui=False).is_final
+    assert entries() == before

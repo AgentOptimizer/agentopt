@@ -21,7 +21,7 @@ from agentopt import ModelSelector, record_trace_event
 from agentopt.model_selection.base import save_json
 from agentopt.model_selection.gittins import DEFAULT_GITTINS_BATCH_SIZE
 from agentopt.proxy.models import CallRecord
-from agentopt.sharing_preferences import choose_sharing
+from agentopt.sharing_preferences import add_sharing_arguments, cli_sharing
 from agentopt.submission_client import PILOT_SUBMISSION_URL, PUBLIC_NOTICE
 from agentopt.submission_outbox import enqueue_submission, resume_pending
 
@@ -327,7 +327,8 @@ def select(rows, tools, version, client, model_ids, archive, output, choice, *, 
         stamp = digest([version, qids, [[r.combo, [dp.datapoint_index for dp in r.datapoint_results]]
                                        for r in snapshot.results], choice.numerical_results,
                         choice.questions_and_responses, digest(document.get("questions_and_responses"))])
-        path = output / ("submission-" + stamp + ".json")
+        prefix = "submission-local-" if send is None else "submission-"
+        path = output / (prefix + stamp + ".json")
         if path.exists():
             document = json.loads(path.read_text(encoding="utf8"))
         else:
@@ -335,10 +336,12 @@ def select(rows, tools, version, client, model_ids, archive, output, choice, *, 
             if not lineage.exists():
                 save_json(lineage, str(uuid4()))
             document["run_id"] = json.loads(lineage.read_text(encoding="utf8"))
-            document["consent"]["notice_version"] = PUBLIC_NOTICE
+            if send is not None:
+                document["consent"]["notice_version"] = PUBLIC_NOTICE
             save_json(path, document)
-        send(document, endpoint=PILOT_SUBMISSION_URL)
-        print("Queued pilot submission:", document["submission_id"], flush=True)
+        if send is not None:
+            send(document, endpoint=PILOT_SUBMISSION_URL)
+            print("Queued pilot submission:", document["submission_id"], flush=True)
 
     from agentopt.visualization.live_pareto import LiveParetoPlot
     with archive.exclusive_run():
@@ -379,8 +382,8 @@ def main():
                         help="Use a separate output directory and the same archive for a new question list")
     parser.add_argument("--full-grid", action="store_true", help="Allow all four models in each of the three roles")
     parser.add_argument("--cell-limit", type=int, help="Maximum measured cells, including warm-up")
-    parser.add_argument("--live", action="store_true", help="Start interactive evaluation using the test receiver")
-    parser.add_argument("--review-sharing", action="store_true", help="Choose new sharing preferences")
+    parser.add_argument("--live", action="store_true", help="Start the Bedrock evaluation")
+    add_sharing_arguments(parser)
     args = parser.parse_args()
     mapped = json.loads(args.profile_map.read_text(encoding="utf-8-sig"))
     model_ids = {m: mapped.get(m, IDS[m]) for m in IDS}
@@ -409,24 +412,25 @@ def main():
     print(f"Gittins: SQL execution accuracy and cost | {args.cell_limit} of {count * len(rows)} cells")
     if budget_usd is not None:
         print(f"Bedrock model budget: USD {budget_usd:.2f} total, including resumed calls")
-    print("Upload destination:", PILOT_SUBMISSION_URL)
+    print("Upload destination:", "local only" if args.no_upload else PILOT_SUBMISSION_URL)
     if not args.live:
         return
-    if not sys.stdin.isatty():
-        parser.error("Use an interactive terminal for this pilot.")
     # Keep the pilot outbox and choices isolated from any production uploads.
+    home = args.output.resolve() / "pilot-user"
+    choice = cli_sharing(args, parser, endpoint=PILOT_SUBMISSION_URL, benchmark_name=NAME, home=home)
     import boto3
     from botocore.config import Config
+    from agentopt.visualization.live_pareto import local_desktop_available
     session = boto3.Session(region_name="us-east-1")
     client = session.client("bedrock-runtime", config=Config(retries={"total_max_attempts": 1}))
-    home = args.output.resolve() / "pilot-user"
     home.mkdir(parents=True, exist_ok=True)
     os.environ.update(HOME=str(home), USERPROFILE=str(home))
-    resume_pending()
-    choice = choose_sharing(endpoint=PILOT_SUBMISSION_URL, benchmark_name=NAME, review=args.review_sharing)
+    if not args.no_upload and (choice.numerical_results or choice.questions_and_responses):
+        resume_pending()
     archive = Observations(args.archive or args.output / "observations.sqlite3")
     select(rows, tools, version, client, model_ids, archive, args.output, choice, cap=args.cell_limit,
-           batch_size=batch_size, budget_usd=budget_usd, models=models)
+           batch_size=batch_size, budget_usd=budget_usd, models=models, show_ui=local_desktop_available(cli=True),
+           send=None if args.no_upload else enqueue_submission)
 
 
 if __name__ == "__main__":

@@ -1,68 +1,91 @@
+import subprocess
 import sys
 
 import pytest
 
-from agentopt import SharingOptions
-from agentopt.sharing_preferences import choose_sharing
+from agentopt import SharingChoiceRequired, SharingOptions
+from agentopt.sharing_preferences import _preference_path, choose_sharing
 
 
-def test_remember_decline_review_and_honor_per_run_limits(tmp_path, monkeypatch):
-    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+
+def test_interactive_choices_review_and_run_overrides(monkeypatch):
+    monkeypatch.setenv("CI", "1")  # A readable terminal still accepts input.
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    answers = iter(["?", "n", "NO", "", "yes", "Y"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    assert choose_sharing(port=8765) == SharingOptions(False, False)
-    assert choose_sharing(port=8765) == SharingOptions(False, False)
-    assert choose_sharing(port=8765, review=True) == SharingOptions(False, True)
-    assert choose_sharing(port=8765, text=False) == SharingOptions(False, False)
-    assert choose_sharing(port=8765) == SharingOptions(False, True)
-    # Only the numerical question is asked while text is disabled.
-    assert choose_sharing(port=8765, review=True, text=False) == SharingOptions(True, False)
+    prompts = []
+    answers = iter(["", "?", "y", " ", "n"])
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answer)
     assert choose_sharing(port=8765) == SharingOptions(True, False)
-
-
-def test_headless_eof_and_destinations(tmp_path, monkeypatch):
-    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+    assert prompts[0] == prompts[1] == prompts[2] != prompts[3] == prompts[4]
+    assert all("[y/n]" in prompt for prompt in prompts)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert choose_sharing(port=8765) == SharingOptions(True, False)
+    assert choose_sharing(port=8765, confirmed=True, text=True) == SharingOptions(False, True)
+    assert choose_sharing(port=8765) == SharingOptions(True, False)
+    with pytest.raises(SharingChoiceRequired):
+        choose_sharing(port=8766)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _: "")
-    assert choose_sharing() == SharingOptions()
+    answers = iter(["n", "y"])
+    assert choose_sharing(port=8765, review=True) == SharingOptions(False, True)
+    assert choose_sharing(port=8765) == SharingOptions(False, True)
+
+
+def test_eof_does_not_save_partial_consent(monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+
     def eof(prompt):
         if "numerical" in prompt:
             return "y"
         raise EOFError
+
     monkeypatch.setattr("builtins.input", eof)
-    assert choose_sharing(port=8765) == SharingOptions(False, False)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    assert choose_sharing(port=8765) == SharingOptions()
-    assert choose_sharing(port=8765, confirmed=True, text=False) == SharingOptions(True, False)
-    assert choose_sharing(port=8765) == SharingOptions()
-    assert choose_sharing() == SharingOptions()
+    with pytest.raises(SharingChoiceRequired, match="incomplete"):
+        choose_sharing(port=8765)
+    assert not _preference_path(8765, None).exists()
 
 
-def test_https_receivers_do_not_inherit_other_destinations(tmp_path, monkeypatch):
-    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _: "")
-    assert choose_sharing(port=8765) == SharingOptions()
-    url = "https://team.example/v1/submissions"
-    answers = iter(["y", "n"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    assert choose_sharing(endpoint=url) == SharingOptions(True, False)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    assert choose_sharing(endpoint=url) == SharingOptions(True, False)
-    assert choose_sharing(endpoint=url + "/other") == SharingOptions()
-    assert choose_sharing(endpoint=url + "/other", text=False) == SharingOptions(True, False)
-
-
-@pytest.mark.parametrize("contents", ['{"numerical_results":false,', '{}'])
-def test_unreadable_preference_does_not_expand_sharing_headless(tmp_path, monkeypatch, contents):
-    from agentopt.sharing_preferences import _preference_path
-    monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
+@pytest.mark.parametrize("contents", ['{"numerical_results":false,', '{}',
+                                      '{"numerical_results":true,"questions_and_responses":1}', None])
+def test_invalid_or_unreadable_preference_is_not_consent(monkeypatch, contents):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     url = "https://receiver.example/v1/submissions"
     path = _preference_path(None, url)
     path.parent.mkdir(parents=True)
-    path.write_text(contents, encoding="utf-8")
-    assert choose_sharing(endpoint=url) == SharingOptions(False, False)
-    assert path.read_text(encoding="utf-8") == contents
-    assert choose_sharing(endpoint=url, confirmed=True, text=False) == SharingOptions(True, False)
+    if contents is None:
+        path.mkdir()  # Reading a directory as a file raises OSError.
+    else:
+        path.write_text(contents, encoding="utf-8")
+    with pytest.raises(SharingChoiceRequired):
+        choose_sharing(endpoint=url, confirmed=True)
+    assert choose_sharing(endpoint=url, confirmed=True, numbers=True) == SharingOptions(True, False)
+    if contents is None:
+        assert path.is_dir()
+    else:
+        assert path.read_text(encoding="utf-8") == contents
+
+@pytest.mark.parametrize("stdin", [subprocess.DEVNULL, subprocess.PIPE], ids=["null-device", "pipe"])
+def test_redirected_process_input_is_not_a_terminal(stdin):
+    result = subprocess.run([sys.executable, "-c", "from agentopt.sharing_preferences import _has_terminal_input; "
+                            "print(_has_terminal_input())"], stdin=stdin, capture_output=True, text=True,
+                            check=True, timeout=30)
+    assert result.stdout.strip() == "False"
+
+
+def test_saved_https_consent_is_scoped_to_the_full_receiver_url(monkeypatch):
+    receiver = "https://example.invalid/v1/submissions"
+    answers = iter(["y", "n"])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert choose_sharing(endpoint=receiver) == SharingOptions(True, False)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert choose_sharing(endpoint=receiver) == SharingOptions(True, False)
+    with pytest.raises(SharingChoiceRequired):
+        choose_sharing(endpoint=receiver + "/other")

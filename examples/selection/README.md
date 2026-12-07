@@ -19,6 +19,14 @@ python examples/selection/benchmark_runner.py \
   --output results.json
 ```
 
+| For this run | Append to the command |
+| --- | --- |
+| Show the frontier in the Explorer using metrics only | `--confirm-sharing --share-numerical-results --no-share-text` |
+| Also share questions, model inputs and outputs, workflow records and final answers privately | `--confirm-sharing --share-numerical-results --share-text` |
+| Evaluate and save results locally | `--no-upload` |
+
+A terminal asks for both choices on first use. CI needs explicit options or choices previously saved for this receiver. Metrics alone are sufficient for the Explorer. Local evaluation still saves results, traces and enabled checkpoints.
+
 Set `OPENAI_API_KEY` first and use models available to your account; this makes
 real API calls. The sample is a format illustration, not evidence of model
 quality. Use `--help` to see the options, or add `--objective-mode multi` for

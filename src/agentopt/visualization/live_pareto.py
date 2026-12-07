@@ -853,7 +853,8 @@ class LiveParetoPlot:
             if previous != self._last_status:
                 self._request_draw()
 
-    def run(self, selector, *, parallel=True, max_concurrent=None, on_update=None, warm_start_max_concurrent=None):
+    def run(self, selector, *, parallel=True, max_concurrent=None, on_update=None, warm_start_max_concurrent=None,
+            _search=None):
         """Run selection in a worker; render snapshots on Matplotlib's main thread.
 
         Pausing waits at the next selector update, after the scheduled batch.
@@ -900,12 +901,15 @@ class LiveParetoPlot:
 
         def search():
             try:
-                outcome["results"] = selector.select_best(
-                    parallel=parallel, max_concurrent=max_concurrent,
-                    on_update=receive, stop_event=self.stop_event,
-                    **({"show_ui": False, "warm_start_max_concurrent": warm_start_max_concurrent, "_warm_resume": self._resume}
-                       if rolling else {"show_ui": False} if hasattr(selector, "_run_window") else {}),
-                )
+                run = _search or selector.select_best
+                options = {}
+                if _search is None and hasattr(selector, "_run_window"):
+                    options["show_ui"] = False
+                if rolling:
+                    options["warm_start_max_concurrent"] = warm_start_max_concurrent
+                    options["warm_resume" if _search else "_warm_resume"] = self._resume
+                outcome["results"] = run(parallel=parallel, max_concurrent=max_concurrent,
+                                         on_update=receive, stop_event=self.stop_event, **options)
             except BaseException as exc:
                 outcome["error"] = exc
 

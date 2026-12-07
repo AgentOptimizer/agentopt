@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from agentopt import ModelSelector, SharingOptions, record_trace_event
+from agentopt import ModelSelector, SharingChoiceRequired, SharingOptions, record_trace_event
 from agentopt.submission_format import validate
 from tests.test_gittins import RecordingTracker
 
@@ -185,7 +185,9 @@ def test_default_sharing_and_structured_field_selection(monkeypatch, tmp_path):
     monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: "y")
-    for options in [None, SharingOptions(question_text=lambda x: x["question"], response_text=lambda x: x["answer"])]:
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "https://test.invalid/submit")
+    monkeypatch.setattr("agentopt.submission_outbox._launch", lambda _: None)
+    for options in [None, SharingOptions(True, True, question_text=lambda x: x["question"], response_text=lambda x: x["answer"])]:
         selector, _ = local_selector(options, structured=options is not None)
         result = selector.select_best()
         check_submission(result.build_submission(name="QA"), True, True)
@@ -238,3 +240,29 @@ def test_streamed_transcript_uses_visible_text_in_order():
     ]
     wire = b"\n\n".join(b"data: " + json.dumps(f).encode() for f in frames)
     assert streamed_text(wire + b"\n\ndata: [DONE]") == "SELECT 1"
+
+
+def test_sdk_requires_consent_before_model_checkpoint_or_outbox(tmp_path, monkeypatch):
+    import sys
+    from agentopt import submission_outbox
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "https://test.invalid/submit")
+    monkeypatch.setattr(submission_outbox, "resume_pending", lambda: pytest.fail("woke the outbox"))
+    checkpoint = tmp_path / "checkpoint.sqlite3"
+    selector, tracker = local_selector(None, checkpoint=checkpoint)
+    monkeypatch.chdir(tmp_path)
+    for show_ui in (False, True):
+        with pytest.raises(SharingChoiceRequired):
+            selector.select_best(show_ui=show_ui)
+    assert not tracker.started and not tracker.records and not list(tmp_path.iterdir())
+
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "invalid")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("prompted for local evaluation"))
+    selector, tracker = local_selector(None, checkpoint=checkpoint, upload=False)
+    result = selector.select_best(show_ui=False)
+    assert result.is_final and tracker.records and checkpoint.is_file()
+    assert list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    assert result.build_submission(name="local") is None and not submission_outbox._database().exists()

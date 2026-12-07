@@ -392,7 +392,8 @@ def test_single_zero_cost_zero_score_point_is_selectable():
         point, = plot.axis.collections[0].get_offsets()
         assert tuple(point) == pytest.approx((0, 0))
 
-        assert sum(plot.axis.get_xlim()) == pytest.approx(0)
+        left, right = plot.axis.get_xlim()
+        assert -left / (right - left) == pytest.approx(.1)
         assert [tick.get_text() for tick in plot.axis.get_xticklabels()] == ["$0"]
         formatter = plot.axis.xaxis.get_major_formatter()
         assert [formatter(x) for x in (-.06, -.03, -0.0, 0, .000002)] == ["", "", "$0", "$0", "$2e-06"]
@@ -421,8 +422,10 @@ def test_partial_frontier_displays_feasible_score_and_small_positive_cost(bounds
         view.update(snapshot)
         assert tuple(view.axis.collections[0].get_offsets()[0]) == pytest.approx((.000203, shown))
         assert view._chart_labels[0][0] == pytest.approx((.000203, shown))
-        assert sum(view.axis.get_xlim()) / 2 == pytest.approx(.000203)
-        assert sum(view.axis.get_ylim()) / 2 == pytest.approx(shown)
+        left, right = view.axis.get_xlim()
+        assert (.000203 - left) / (right - left) == pytest.approx(.1)
+        bottom, top = view.axis.get_ylim()
+        assert bottom <= shown < top
         assert [tick.get_text() for tick in view.axis.get_xticklabels()] == ["$0.000203"]
         assert any(f"Est. score {shown:.3f}  ·  $0.000203 / 1k" in t.get_text()
                    for t in view.recommendation_axis.texts)

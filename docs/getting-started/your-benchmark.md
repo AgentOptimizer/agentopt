@@ -153,7 +153,7 @@ within the scorer's configured range. The selector uses the original estimates
 for ranking. Once every question for a configuration has been tested, its point
 shows its measured means.
 
-A single cost/score location is centered, with padding around zero left unlabeled.
+A single cost/score location sits near the left edge at its score level. Only its actual price is labeled.
 The spend card shows `$0` for zero and `<$0.0001` for positive spend below that threshold.
 Reopening a single-objective Gittins checkpoint rebuilds the recommended-score history
 from saved evaluations. An unchanged checkpoint reuses its previous submission for the

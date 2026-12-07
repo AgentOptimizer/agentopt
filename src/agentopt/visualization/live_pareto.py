@@ -689,15 +689,12 @@ class LiveParetoPlot:
             # A single price level needs no invented range of price labels.
             price = costs[0]
             pad = max(price * .15, right - price)
-            ax.set_xlim(price - pad, price + pad)
-            ax.set_xticks([price])
             if min(scores) == max(scores):
-                mid = scores[0]
-                span = (ax.get_ylim()[1] - ax.get_ylim()[0]) / 2
-                ax.set_ylim(mid - span, mid + span)
-                if self._score_bounds is not None:
-                    ticks = MaxNLocator(5).tick_values(mid - span, mid + span)
-                    ax.set_yticks([t for t in ticks if max(low, mid-span) <= t <= min(high, mid+span)])
+                # Leave marker and label room at the left; keep the score on its natural scale.
+                ax.set_xlim(price - .2 * pad, price + 1.8 * pad)
+            else:
+                ax.set_xlim(price - pad, price + pad)
+            ax.set_xticks([price])
         else:
             ax.set_xlim(max(0.0, left), right)
             ax.xaxis.set_major_locator(MaxNLocator(5))

@@ -539,3 +539,23 @@ class Agent:
     assert run() == (.2, 2, 0)
     namespace["settings"]["weights"][0] = .9
     assert run() == (.9, 0, 2)
+
+def test_resumed_scalar_window_preserves_previous_score_points(tmp_path):
+    from agentopt.visualization import LiveParetoPlot
+
+    def run(stop=None):
+        selector, tracker = make_selector(mode="single", count=8, batch_size=1,
+                                          checkpoint_path=tmp_path / "history.db", checkpoint_id="scores")
+        view = LiveParetoPlot(total_questions=8, objective_mode="single", show_window=False)
+        try:
+            result = view.run(selector, parallel=False, on_update=lambda snap: stop is None or snap.total_evaluations < stop)
+            return list(view._score_history), result, tracker
+        finally:
+            view.plt.close(view.figure)
+
+    first, partial, _ = run(10)
+    complete, final, _ = run()
+    reopened, again, tracker = run()
+    assert len(first) > 1 and complete[:len(first)] == first
+    assert reopened == complete and not tracker.records
+    assert partial.total_evaluations < again.total_evaluations == final.total_evaluations

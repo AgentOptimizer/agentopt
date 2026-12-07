@@ -1708,7 +1708,9 @@ class BaseModelSelector(ABC):
             if self._submission_url:
                 from ..submission_client import submit_sdk_result
                 try:
-                    submit_sdk_result(final, name=self._benchmark_name, endpoint=self._submission_url)
+                    submit_sdk_result(final, name=self._benchmark_name, endpoint=self._submission_url,
+                                      checkpoint=getattr(self, "checkpoint_path", None) is not None,
+                                      restored_only=0 < final.total_evaluations == getattr(self, "restored_cells", 0))
                 except (OSError, ValueError, sqlite3.Error) as exc:
                     logger.warning("Evaluation finished; could not prepare submission: %s", exc)
             return final

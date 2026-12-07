@@ -222,7 +222,12 @@ def test_pause_freezes_work_and_spend_then_resume_or_finish(tmp_path, finish_whi
         original_update(snapshot)
         snapshots.append(snapshot)
         assert plot.metric_values[0].get_text() == f"{snapshot.total_evaluations / 32 * 100:.2f}%"
-        assert plot.metric_values[1].get_text() == f"${snapshot.selection_cost:.4f}"
+        expected_spend = f"${snapshot.selection_cost:.4f}"
+        if snapshot.selection_cost == 0:
+            expected_spend = "$0"
+        elif snapshot.selection_cost < .0001:
+            expected_spend = "<$0.0001"
+        assert plot.metric_values[1].get_text() == expected_spend
         assert plot.metric_values[2].get_text() == str(len(snapshot.get_recommendations()))
         if snapshot.get_recommendations():
             expected = sorted(snapshot.get_recommendations(), key=lambda r: r.conservative_cost_usd)
@@ -265,6 +270,19 @@ def test_pause_freezes_work_and_spend_then_resume_or_finish(tmp_path, finish_whi
     assert result.total_evaluations < 32
     assert snapshots[-1].model_dump() == result.model_dump()
     assert all(a.selection_cost <= b.selection_cost for a, b in zip(snapshots, snapshots[1:]))
+
+
+def test_spend_card_distinguishes_free_and_subprecision_prices():
+    from types import SimpleNamespace
+
+    view = LiveParetoPlot(total_questions=1, show_window=False)
+    try:
+        for cost, label in [(0, "$0"), (.000018, "<$0.0001"), (.0001, "$0.0001"), (None, "Unavailable")]:
+            view.update(SimpleNamespace(stop_reason="running", total_evaluations=0, selection_cost=cost,
+                                        is_final=False, get_recommendations=lambda: []))
+            assert view.metric_values[1].get_text() == label
+    finally:
+        view.plt.close(view.figure)
 
 
 def test_percentage_and_green_metrics_fit_fixed_canvas():
@@ -350,7 +368,7 @@ def test_finish_before_first_evaluation_exports_empty_frontier(tmp_path):
         assert result.total_evaluations == len(tracker.records) == 0
         assert result.get_recommendations() == []
         assert plot.evaluation_count.get_text() == "0 / 1"
-        assert [metric.get_text() for metric in plot.metric_values] == ["0.00%", "$0.0000", "0"]
+        assert [metric.get_text() for metric in plot.metric_values] == ["0.00%", "$0", "0"]
         assert plot.empty_title.get_visible() and plot.empty_title.get_text() == "No recommendation available"
         assert not plot.axis.get_visible() and not plot.progress_axis.get_visible()
         assert plot.status_text.get_text() == "Finished"
@@ -369,10 +387,15 @@ def test_single_zero_cost_zero_score_point_is_selectable():
         candidate, = result.get_recommendations()
         assert result.total_evaluations == len(tracker.records) == 1
         assert plot.evaluation_count.get_text() == "1 / 1"
-        assert [metric.get_text() for metric in plot.metric_values] == ["100.00%", "$0.0000", "1"]
+        assert [metric.get_text() for metric in plot.metric_values] == ["100.00%", "$0", "1"]
         assert plot.axis.get_visible() and not plot.empty_title.get_visible()
         point, = plot.axis.collections[0].get_offsets()
         assert tuple(point) == pytest.approx((0, 0))
+
+        assert sum(plot.axis.get_xlim()) == pytest.approx(0)
+        assert [tick.get_text() for tick in plot.axis.get_xticklabels()] == ["$0"]
+        formatter = plot.axis.xaxis.get_major_formatter()
+        assert [formatter(x) for x in (-.06, -.03, -0.0, 0, .000002)] == ["", "", "$0", "$0", "$2e-06"]
 
         canvas = plot.figure.canvas
         canvas.draw()
@@ -383,6 +406,88 @@ def test_single_zero_cost_zero_score_point_is_selectable():
         assert any("1/1 tested" in text.get_text() for text in plot.recommendation_axis.texts)
     finally:
         plot.plt.close(plot.figure)
+
+
+@pytest.mark.parametrize("bounds,shown", [((0, 1), 0.0), ((-1, 1), -0.096), (None, -0.096)])
+def test_partial_frontier_displays_feasible_score_and_small_positive_cost(bounds, shown):
+    from types import SimpleNamespace
+
+    rec = SimpleNamespace(model_name="solver", combo={"solver": "small"}, observed_samples=7,
+                          accuracy_std=.096, conservative_accuracy=-.096, conservative_cost_usd=.000000203)
+    snapshot = SimpleNamespace(stop_reason="running", total_evaluations=19, selection_cost=0.0,
+                               is_final=False, get_recommendations=lambda: [rec])
+    view = LiveParetoPlot(total_questions=10, total_combinations=3, score_bounds=bounds, show_window=False)
+    try:
+        view.update(snapshot)
+        assert tuple(view.axis.collections[0].get_offsets()[0]) == pytest.approx((.000203, shown))
+        assert view._chart_labels[0][0] == pytest.approx((.000203, shown))
+        assert sum(view.axis.get_xlim()) / 2 == pytest.approx(.000203)
+        assert sum(view.axis.get_ylim()) / 2 == pytest.approx(shown)
+        assert [tick.get_text() for tick in view.axis.get_xticklabels()] == ["$0.000203"]
+        assert any(f"Est. score {shown:.3f}  ·  $0.000203 / 1k" in t.get_text()
+                   for t in view.recommendation_axis.texts)
+        assert view.metric_values[1].get_text() == "$0"
+        assert ("limited to" in view._chart_note.get_text()) == (shown == 0)
+        assert rec.conservative_accuracy == -.096
+    finally:
+        view.plt.close(view.figure)
+
+
+def test_groups_and_hits_follow_displayed_frontier_at_zero():
+    from matplotlib.backend_bases import MouseEvent
+    from types import SimpleNamespace
+
+    recs = [SimpleNamespace(model_name=f"m{i}", combo={"solver": f"m{i}"}, observed_samples=1,
+                            conservative_accuracy=-.01 * i, conservative_cost_usd=0) for i in range(5)]
+    # A more expensive configuration also makes the mixed zero/positive axis exercise its normal locator.
+    recs.append(SimpleNamespace(model_name="positive", combo={"solver": "positive"}, observed_samples=1,
+                                conservative_accuracy=.6, conservative_cost_usd=.000002))
+    snapshot = SimpleNamespace(stop_reason="running", total_evaluations=6, selection_cost=0.0,
+                               is_final=False, get_recommendations=lambda: recs)
+    view = LiveParetoPlot(total_questions=10, score_bounds=(0, 1), show_window=False)
+    try:
+        view.update(snapshot)
+        canvas = view.figure.canvas
+        canvas.draw()
+        assert view.axis.get_xlim()[0] == 0 and min(view.axis.get_xticks()) >= 0
+        group, = view._group_labels
+        assert group == frozenset(r.model_name for r in recs[:5])
+        x, y = view.axis.transData.transform((0, 0))
+        for action in ("button_press_event", "button_release_event"):
+            canvas.callbacks.process(action, MouseEvent(action, canvas, x, y, button=1))
+        assert view._active_group == group
+    finally:
+        view.plt.close(view.figure)
+
+
+@pytest.mark.parametrize("score", [0.0, 1.0])
+def test_three_tied_numbers_remain_separate_at_chart_edge(score):
+    from types import SimpleNamespace
+    from matplotlib.backend_bases import MouseEvent
+
+    recs = [SimpleNamespace(model_name=f"m{i}", combo={"solver": f"m{i}"}, observed_samples=10,
+                            conservative_accuracy=score, conservative_cost_usd=0) for i in range(3)]
+    snapshot = SimpleNamespace(stop_reason="completed", total_evaluations=30, selection_cost=0.0,
+                               is_final=True, get_recommendations=lambda: recs)
+    view = LiveParetoPlot(total_questions=10, score_bounds=(0, 1), show_window=False)
+    try:
+        view.update(snapshot)
+        canvas = view.figure.canvas
+        for size in [(11.8, 7.2), (8.2, 5.6)]:
+            view.figure.set_size_inches(*size)
+            view._layout_chart_labels()
+            canvas.draw()
+            assert len([line for line in view._chart_leaders if line.get_visible()]) == 1
+            boxes = [label.get_window_extent() for _, label, _ in view._chart_labels]
+            assert all(view.axis.bbox.contains(*b.min) and view.axis.bbox.contains(*b.max) for b in boxes)
+            assert all(a.x1 + 2 < b.x0 for a, b in zip(boxes, boxes[1:]))
+            for i, box in enumerate(boxes):
+                x, y = box.get_points().mean(axis=0)
+                for action in ("button_press_event", "button_release_event"):
+                    canvas.callbacks.process(action, MouseEvent(action, canvas, x, y, button=1))
+                assert view._selected_combination == recs[i].model_name
+    finally:
+        view.plt.close(view.figure)
 
 
 def test_chart_number_reveals_matching_card_without_panning(monkeypatch):

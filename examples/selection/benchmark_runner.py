@@ -531,11 +531,18 @@ def main(argv=None):
             submission = result.build_submission(name=benchmark_name)
             if args.submission_url and not args.no_upload:
                 submission["consent"]["notice_version"] = PUBLIC_NOTICE
-            save_json(args.submission_output, submission)
-            print(f"Saved local submission to {args.submission_output}", flush=True)
-            if not args.no_upload:
-                enqueue_submission(submission, port=args.submission_port, endpoint=args.submission_url)
-                print(f"Queued background upload ({submission['submission_id']})", flush=True)
+            def save(document):
+                save_json(args.submission_output, document)
+                print(f"Saved local submission to {args.submission_output}", flush=True)
+
+            if args.no_upload:
+                save(submission)
+            else:
+                restored_only = 0 < result.total_evaluations == getattr(selector, "restored_cells", 0)
+                queued = enqueue_submission(submission, port=args.submission_port, endpoint=args.submission_url,
+                                            checkpoint=getattr(selector, "checkpoint_path", None) is not None,
+                                            save_local=save, previous_files=(args.submission_output,) if restored_only else ())
+                print("Queued background upload." if queued else "Unchanged checkpoint; no new upload.", flush=True)
         except (OSError, ValueError, sqlite3.Error) as error:
             print(f"Results saved, but the sharing file or upload queue could not be written: {error}",
                   file=sys.stderr, flush=True)

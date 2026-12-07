@@ -167,3 +167,50 @@ def test_detached_upload_survives_network_outage(tmp_path, stop_worker):
 
 if __name__ == "__main__":
     _simulate_user(Path(sys.argv[1]), int(sys.argv[2]))
+
+
+def test_checkpoint_export_is_reserved_once_and_preserves_a_legacy_receipt(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from agentopt.submission_format import build_replay
+
+    root = Path(__file__).resolve().parents[1]
+    old = build_replay(json.loads((root / "examples/selection/hotpotqa-upload-example.json").read_bytes()))
+    old["run_id"] = str(uuid4())
+    old_file = tmp_path / "old.json"
+    old_file.write_text(json.dumps(old))
+    restored = dict(old, submission_id=str(uuid4()), run={**old["run"], "selection_wall_time_seconds": 0.1})
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        def submit(_):
+            return submission_outbox.enqueue_submission(restored, port=8765, checkpoint=True,
+                                                        previous_files=[old_file])
+        assert sorted(pool.map(submit, range(2))) == [False, True]
+    sent = []
+    monkeypatch.setattr(submission_outbox, "upload_submission", lambda doc, **kw: sent.append(doc))
+    submission_outbox.drain(submission_outbox._database())
+    assert sent == [old]
+    exports = []
+    assert not submission_outbox.enqueue_submission(restored, port=8765, checkpoint=True, save_local=exports.append)
+    assert exports == [old]
+    # Changing receiver is a new delivery, even for the same checkpoint.
+    assert submission_outbox.enqueue_submission(restored, port=8766, checkpoint=True)
+    submission_outbox.drain(submission_outbox._database())
+    assert sent == [old, restored]
+
+
+def test_checkpoint_reservation_rolls_back_on_export_failure(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from agentopt.submission_format import build_replay
+
+    root = Path(__file__).resolve().parents[1]
+    doc = build_replay(json.loads((root / "examples/selection/hotpotqa-upload-example.json").read_bytes()))
+    doc["run_id"] = str(uuid4())
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    def fail(_):
+        raise OSError("disk full")
+
+    with pytest.raises(OSError, match="disk full"):
+        submission_outbox.enqueue_submission(doc, port=8765, checkpoint=True, save_local=fail)
+    assert submission_outbox.enqueue_submission(doc, port=8765, checkpoint=True)

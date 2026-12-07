@@ -553,14 +553,22 @@ class LiveParetoPlot:
             ax.set_axisbelow(True)
             ax.set_ylabel("Mean score", color=TEXT, fontfamily=self.font, labelpad=8)
             ax.set_xlabel("Evaluation coverage", color=TEXT, fontfamily=self.font, labelpad=9)
-            ax.set_xlim(0, 100)
-            ax.set_xticks([0, 25, 50, 75, 100])
-            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}%"))
+            coverage = 100 * self._last_evaluations / self.total_cells if self.total_cells else 0
+            ax.set_xlim(0, coverage or 1)
+            ticks = [0]
+            if coverage > 0:
+                # Keep the exact endpoint and leave room for its label.
+                ticks = [x for x in MaxNLocator(nbins=4).tick_values(0, coverage)
+                         if 0 <= x < coverage * .85]
+                ticks.append(coverage)
+            ax.set_xticks(ticks)
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.4g}%"))
             if self._score_history and self.total_cells:
                 counts, ys = zip(*self._score_history)
                 xs = [100 * count / self.total_cells for count in counts]
                 ax.plot(xs, ys, color=MINT, linewidth=2, marker=".", markersize=5)
-                ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7)
+                ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7,
+                        clip_on=False)
                 ax.margins(y=.15)
             else:
                 ax.set_yticks([])

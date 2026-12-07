@@ -111,9 +111,11 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         view.update(snapshot)
         assert view.axis.get_xlabel() == "Evaluation coverage"
         assert not view.axis.lines  # Wait for a real denominator before plotting percentages.
+        assert list(view.axis.get_xticks()) == [0]
         snapshot.matrix = SimpleNamespace(configurations=["A", "B"], question_ids=list(range(10)))
         view.update(snapshot)
-        assert view.axis.get_xlim() == (0, 100)
+        assert view.axis.get_xlim() == (0, 25)
+        assert view.axis.get_xticklabels()[-1].get_text() == "25%"
         assert list(view.axis.lines[0].get_xdata()) == [25]
         assert list(view.axis.lines[0].get_ydata()) == [.76]
         assert view.metric_values[-1].get_text() == "0.7600"
@@ -131,6 +133,7 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         snapshot.is_final = True
         view.update(snapshot)
         assert list(view.axis.lines[0].get_xdata()) == [25, 50]
+        assert view.axis.get_xlim() == (0, 50)
         assert list(view.axis.lines[0].get_ydata()) == [.76, .7]
         assert view.score_scope.get_text() == "3 tested questions"
         best.datapoint_results = [None] * 10
@@ -142,6 +145,7 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         view.update(snapshot)
         assert view.score_heading.get_text() == "MEASURED MEAN SCORE"
         assert view.score_scope.get_text() == "All 10 questions"
+        assert view.axis.get_xlim() == (0, 100)
     finally:
         view.plt.close(view.figure)
 

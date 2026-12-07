@@ -103,9 +103,10 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
     view = LiveParetoPlot(total_questions=10, objective_mode="single", show_window=False)
     best = SimpleNamespace(model_name="chosen", combo={"planner": "large", "solver": "small"},
                            accuracy=.7, combined_objective=-.2, datapoint_results=[None] * 3)
-    candidate = SimpleNamespace(model_name="chosen", accuracy=.76, conservative_objective=-.3)
+    candidate = SimpleNamespace(model_name="chosen", accuracy=.76, conservative_objective=-.3, observed_samples=3)
     snapshot = SimpleNamespace(stop_reason="running", selection_cost=None, is_final=False,
-                               total_evaluations=5, get_best=lambda: best, recommendations=[candidate])
+                               total_evaluations=5, get_best=lambda: best, recommendations=[candidate],
+                               estimates_full_dataset_score=True)
     try:
         view.update(snapshot)
         assert view.axis.get_xlabel() == "Evaluation coverage"
@@ -116,14 +117,31 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert list(view.axis.lines[0].get_xdata()) == [25]
         assert list(view.axis.lines[0].get_ydata()) == [.76]
         assert view.metric_values[-1].get_text() == "0.7600"
-        assert {"planner", "large", "solver", "small", "3 / 10", "0.7000"} <= {
+        assert view.score_heading.get_text() == "ESTIMATED MEAN SCORE"
+        assert view.score_scope.get_text() == "All 10 questions"
+        assert {"planner", "large", "solver", "small", "3 / 10", "Average on 3 tested questions", "0.7000"} <= {
             item.get_text() for item in view.recommendation_axis.texts}
+        snapshot.estimates_full_dataset_score = False
+        candidate.observed_samples = 2
+        view.update(snapshot)
+        assert view.score_heading.get_text() == "MEASURED MEAN SCORE"
+        assert view.score_scope.get_text() == "2 tested questions"
         snapshot.total_evaluations = 10
         snapshot.recommendations = []
         snapshot.is_final = True
         view.update(snapshot)
         assert list(view.axis.lines[0].get_xdata()) == [25, 50]
         assert list(view.axis.lines[0].get_ydata()) == [.76, .7]
+        assert view.score_scope.get_text() == "3 tested questions"
+        best.datapoint_results = [None] * 10
+        candidate.observed_samples = 10
+        candidate.accuracy = best.accuracy
+        snapshot.estimates_full_dataset_score = True
+        snapshot.total_evaluations = 20
+        snapshot.recommendations = [candidate]
+        view.update(snapshot)
+        assert view.score_heading.get_text() == "MEASURED MEAN SCORE"
+        assert view.score_scope.get_text() == "All 10 questions"
     finally:
         view.plt.close(view.figure)
 

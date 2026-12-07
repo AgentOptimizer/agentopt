@@ -153,12 +153,16 @@ class LiveParetoPlot:
         self.status_text = self.figure.text(.96, .942, "", ha="right", color=MINT, fontsize=FONT_MEDIUM,
                                             fontfamily=self.font, weight="bold")
         self.metric_values = []
-        for x, label in ((.04, "EVALUATED CELLS"), (.355, "EVALUATION SPEND"), (.67, "CURRENT SCORE" if self.scalar else "PARETO RECOMMENDATIONS")):
+        for x, label in ((.04, "EVALUATED CELLS"), (.355, "EVALUATION SPEND"), (.67, "MEAN SCORE" if self.scalar else "PARETO RECOMMENDATIONS")):
             self.figure.add_artist(FancyBboxPatch((x, .759), .29, .103, transform=self.figure.transFigure,
                 boxstyle="round,pad=0.006,rounding_size=0.012", facecolor=PANEL, edgecolor=EDGE, linewidth=.8, zorder=0))
-            self.figure.text(x+.018, .832, label, color=MUTED, fontsize=FONT_MEDIUM, fontfamily=self.font)
+            heading = self.figure.text(x+.018, .832, label, color=MUTED, fontsize=FONT_MEDIUM, fontfamily=self.font)
             self.metric_values.append(self.figure.text(x+.018, .783, "—", color=TEXT, fontsize=FONT_LARGE,
                                                        fontfamily=self.font, weight="bold"))
+        if self.scalar:
+            self.score_heading = heading  # The score occupies the last metric card.
+            self.score_scope = self.figure.text(.94, .790, "", ha="right", color=MUTED,
+                                                fontsize=FONT_SMALL, fontfamily=self.font)
         self.evaluation_count = self.figure.text(.312, .790, "", ha="right", color=MUTED,
                                                  fontsize=FONT_SMALL, fontfamily=self.font)
         self.figure.text(.067, .698, "Score history" if self.scalar else "Estimated Pareto frontier", color=TEXT, fontsize=15,
@@ -771,7 +775,7 @@ class LiveParetoPlot:
         ax.plot([left, right], [.39, .39], color=EDGE, linewidth=1)
         observed = len(self._best.datapoint_results)
         for x, label, value in (
-            (left, "Observed mean score", f"{self._best.accuracy:.4f}"),
+            (left, f"Average on {observed:,} tested question{'s' if observed != 1 else ''}", f"{self._best.accuracy:.4f}"),
             (.56, "Questions tested", f"{observed:,} / {self.total_questions:,}"),
         ):
             ax.text(x, .30, label, va="center", color=MUTED, fontsize=FONT_SMALL, fontfamily=self.font)
@@ -849,15 +853,29 @@ class LiveParetoPlot:
                 self._legend_offset = 0
             if self._best is not None:
                 score = self._best.accuracy
+                count = len(self._best.datapoint_results)
+                estimated = False
                 for candidate in getattr(snapshot, "recommendations", []):
                     if candidate.model_name == self._best.model_name:
                         score = candidate.accuracy
+                        count = candidate.observed_samples
+                        estimated = getattr(snapshot, "estimates_full_dataset_score", False) and count < self.total_questions
                         break
+                self.score_heading.set_text("ESTIMATED MEAN SCORE" if estimated else "MEASURED MEAN SCORE")
+                if estimated or count == self.total_questions:
+                    count = self.total_questions
+                    scope = f"All {count:,} question{'s' if count != 1 else ''}"
+                else:
+                    scope = f"{count:,} tested question{'s' if count != 1 else ''}"
+                self.score_scope.set_text(scope)
                 point = (snapshot.total_evaluations, score)
                 if self._score_history and self._score_history[-1][0] == point[0]:
                     self._score_history[-1] = point
                 else:
                     self._score_history.append(point)
+            else:
+                self.score_heading.set_text("MEAN SCORE")
+                self.score_scope.set_text("")
         recommendations = sorted([] if self.scalar else snapshot.get_recommendations(),
             key=lambda r: (r.conservative_cost_usd, -r.conservative_accuracy, r.model_name))
         redraw_legend = (self.scalar or recommendations != self._recommendations or self.finished != snapshot.is_final

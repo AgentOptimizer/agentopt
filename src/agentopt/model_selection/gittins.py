@@ -17,6 +17,7 @@ import logging
 import math
 import operator
 from pathlib import Path
+from typing import ClassVar
 from uuid import uuid4
 import warnings
 
@@ -78,6 +79,7 @@ class GittinsSelectionResults(SelectionResults):
     express a deployment preference, or inspect ``recommendations`` directly.
     """
 
+    estimates_full_dataset_score: ClassVar[bool] = True
     objective_mode: str
     unmeasured_failed_attempts: int = Field(
         default=0, description="Evaluation attempts with unknown charges, counted once per attempt even after multiple HTTP timeouts."

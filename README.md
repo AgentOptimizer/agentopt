@@ -48,7 +48,7 @@ Choosing models for an agent means balancing quality, deployment cost, and laten
 - **Cost-efficient evaluation** — allocate evaluation effort using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
 - **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
 
-**Latency can also be an objective.** In the package, [single-objective selection](docs/api/selectors.md#combined-objective-optional-costlatency-weights) supports `lambda_latency` alongside the quality score and an optional cost penalty; `objective_mode="multi"` currently recommends quality–cost trade-offs. Our [paper](https://arxiv.org/abs/2610.26676) and [research implementation](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) also cover **quality–cost–latency Pareto recommendation**.
+**Latency can also be an objective.** In the package, [single-objective selection](docs/api/selectors.md#combined-objective-optional-costlatency-weights) supports `lambda_latency` alongside the quality score and an optional cost penalty; `objective_mode="multi"` currently recommends quality–cost trade-offs. Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), and its [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) also cover **quality–cost–latency Pareto recommendation**.
 
 Recommendation compares configurations before deployment. See the [tracking guide](docs/api/tracker.md) for token usage, latency, and cost records.
 
@@ -190,7 +190,7 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 |---|---|
 | Recorded Pareto frontiers, including latency views | [Pareto Explorer](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) |
 | Data, scoring, live recommendations, stopping, and continuation | [Run Your Benchmark](docs/getting-started/your-benchmark.md) |
-| CC-Gittins method and multi-objective experiments | [Paper](https://arxiv.org/abs/2610.26676) and [research code](https://github.com/AgentOptimizer/agentopt-research) |
+| CC-Gittins algorithm and multi-objective experiments | [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676) (algorithm paper) and [companion codebase](https://github.com/AgentOptimizer/agentopt-research) |
 | Algorithms, objective modes, and evaluation strategy | [Selection Algorithms](docs/concepts/algorithms.md) |
 | Budgets, concurrency, custom pricing, and algorithm parameters | [Selectors](docs/api/selectors.md) and [Parallel Evaluation](docs/concepts/parallelism.md) |
 | Recommendation fields, choosing a configuration, and exports | [Results API](docs/api/results.md) |
@@ -201,7 +201,7 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 
 ## News
 
-[2026/04] Version 0.1.0 released.
+[2026/04] Version 0.1.0 released. Read the [*AgentOpt v0.1 Technical Report: Client-Side Optimization for LLM-Based Agent*](https://arxiv.org/abs/2604.06296).
 
 ## License
 

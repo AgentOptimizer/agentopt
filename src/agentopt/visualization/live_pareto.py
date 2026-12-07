@@ -780,8 +780,6 @@ class LiveParetoPlot:
         ):
             ax.text(x, .30, label, va="center", color=MUTED, fontsize=FONT_SMALL, fontfamily=self.font)
             ax.text(x, .20, value, va="center", color=TEXT, fontsize=15, weight="bold", fontfamily=self.font)
-        ax.barh(.115, right - left, left=left, height=.024, color=EDGE)
-        ax.barh(.115, (right - left) * observed / self.total_questions, left=left, height=.024, color=MINT)
 
     def toggle_pause(self, _event):
         if self.finished or self.finish_requested:

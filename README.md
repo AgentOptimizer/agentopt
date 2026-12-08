@@ -58,23 +58,25 @@ The default selector is single-objective Gittins. Both objective modes also offe
 
 ## Installation
 
-Requires **Python 3.12+**. To install the published PyPI release:
+To install the published PyPI release (0.1.0):
 
 ```bash
 python -m pip install agentopt-py
 ```
 
-For the Quick Start and benchmark commands below, install this checkout and the OpenAI SDK from the repository root:
+The Quick Start and benchmark CLI below require the development version and **Python 3.12+**. Install the source and the OpenAI SDK together:
 
 ```bash
+git clone https://github.com/AgentOptimizer/agentopt.git
+cd agentopt
 python -m pip install . openai
 ```
 
-See [installation options](docs/getting-started/installation.md) for requirements and development setup.
+If following a feature branch, add `--branch <branch-name>` to the clone command. See [installation options](docs/getting-started/installation.md) for development setup.
 
 ## Quick Start
 
-This example compares nine planner–solver configurations, returns quality–cost Pareto recommendations, and selects one under a deployment budget. Set `OPENAI_API_KEY` first and use models available to your account. The example calls the model provider and keeps evaluation results local.
+This example compares nine planner–solver configurations, returns quality–cost Pareto recommendations, and selects one under a deployment budget. Set `OPENAI_API_KEY` and use models available to your account. Model calls may incur API charges. Evaluation results stay local.
 
 ```python
 from openai import OpenAI
@@ -137,7 +139,16 @@ else:
     print("No recommendation fits this deployment budget.")
 ```
 
-`get_recommendations()` returns alternatives with conservative quality and cost estimates. `choose(...)` applies your deployment preference to that set. Multi-objective mode has no unique best configuration.
+### Expected Output
+
+Example from a mock run. Each recommendation shows the model configuration, conservative quality estimate and estimated deployment cost in USD per question. The last line shows the choice under the $0.01 per-question budget.
+
+```text
+{'planner': 'gpt-4.1-nano', 'solver': 'gpt-4.1-nano'} 1.0 2.2e-06
+Selected models: {'planner': 'gpt-4.1-nano', 'solver': 'gpt-4.1-nano'}
+```
+
+`choose(...)` applies your deployment preference to the recommendation set. Multi-objective mode has no unique best configuration.
 
 - **Evaluation budget:** `max_search_cost_usd` limits new search spending. It is a soft cap: work already scheduled can exceed it, and a small budget can leave no recommendation.
 - **Deployment budget:** `choose(max_cost_usd=...)` sets the estimated cost limit **per question** for your chosen configuration. This is separate from the evaluation budget.

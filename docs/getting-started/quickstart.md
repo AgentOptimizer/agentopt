@@ -122,8 +122,6 @@ results = selector.select_best(parallel=True)
 results.print_summary()
 ```
 
-On a local desktop with an interactive Matplotlib backend, this single-objective example opens a live score chart. After the run finishes, close the chart to print the summary. Headless runs print the summary directly.
-
 The `models` dict maps each step name (matching the keys your `__init__` expects) to a **list of candidates**. AgentOpt picks one from each list, constructs `MyAgent({"planner": pick1, "solver": pick2})`, and evaluates it across your dataset.
 
 With 3 candidates per step and 2 steps, that's 9 combinations. The default `ModelSelector` uses Gittins to allocate further evaluations after a warm start on each combination. Set `observation_budget_fraction` to limit configuration–question evaluations, optionally add `max_search_cost_usd` to limit spending, or stop while watching live recommendations. Single mode advises when to stop but continues by default; use `stop_on_recommendation=True` for automatic stopping. Use `objective_mode="multi"` to inspect accuracy/cost alternatives.

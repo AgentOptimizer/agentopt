@@ -179,19 +179,6 @@ def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budg
     from examples.selection.macsql.agentopt_benchmark import bind_benchmark
     from examples.selection.macsql.reference_core import ModelReply, WorkflowConfig
     from examples.selection.macsql.context import ContextPolicy
-    from examples.selection.macsql.tools import SQLiteTools
-
-    class PilotScoringTools(SQLiteTools):
-        def __init__(self, reference):
-            super().__init__(sql_tools.databases, sql_tools.limits, metadata=sql_tools.metadata)
-            self.reference_sql = reference.sql
-
-        def _execute(self, conn, sql):
-            # The pinned reference can take longer than the agent's query deadline.
-            # Each full-result query gets its own read-only SQLite connection.
-            if sql == self.reference_sql:
-                conn.set_progress_handler(None, 0)
-            return super()._execute(conn, sql)
 
     class MacSQL:
         def __init__(self, models):
@@ -251,8 +238,8 @@ def make_agent(rows, sql_tools, client, model_ids, usage, archive, version, budg
 
             config = WorkflowConfig(sql_tools, converse, context=ContextPolicy(input_budget=14000, context_window=16384),
                                     schema_retrieval=True, value_lookup=True, trace=trace)
+            agent, score = bind_benchmark(lambda models, q: config, sql_tools, trace)
             question, reference = rows[qid]
-            agent, score = bind_benchmark(lambda models, q: config, PilotScoringTools(reference), trace)
             start = monotonic()
             # The SDK executes synchronous agents in worker threads. Each cell's
             # MAC-SQL coroutine calls the blocking boto3 Converse API internally.

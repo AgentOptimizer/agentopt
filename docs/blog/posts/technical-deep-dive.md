@@ -119,7 +119,7 @@ selector = ModelSelector(
     objective_mode="multi",
     max_search_cost_usd=1.0,  # soft limit on evaluation spending
 )
-results = selector.select_best()
+results = selector.select_best(show_ui=False)
 
 for candidate in results.get_recommendations():
     print(candidate.combo, candidate.conservative_accuracy,

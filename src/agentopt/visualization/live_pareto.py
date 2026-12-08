@@ -609,6 +609,7 @@ class LiveParetoPlot:
         self.finish_button.label.set_text("Finished" if self.finished else "Finishing…" if self.finish_requested else "Finish")
 
     def _render_chart(self):
+        from matplotlib.patches import Rectangle
         from matplotlib.ticker import FuncFormatter, MaxNLocator
 
         ax = self.axis
@@ -620,25 +621,30 @@ class LiveParetoPlot:
             ax.tick_params(length=0, colors=MUTED, labelsize=FONT_SMALL, pad=6)
             ax.yaxis.grid(True, color=EDGE, linewidth=.8)
             ax.set_axisbelow(True)
-            ax.set_ylabel("Mean score", color=TEXT, fontfamily=self.font, labelpad=8)
+            ax.set_ylabel("Recommended mean score", color=TEXT, fontfamily=self.font, labelpad=8)
             ax.set_xlabel("Evaluation coverage", color=TEXT, fontfamily=self.font, labelpad=9)
             coverage = 100 * self._last_evaluations / self.total_cells if self.total_cells else 0
-            ax.set_xlim(0, coverage or 1)
-            ticks = [0]
-            if coverage > 0:
-                # Keep the exact endpoint and leave room for its label.
-                ticks = [x for x in MaxNLocator(nbins=4).tick_values(0, coverage)
-                         if 0 <= x < coverage * .85]
+            start = (100 * self._score_history[0][0] / self.total_cells
+                     if self.warm_total and self._score_history and self.total_cells else 0)
+            span = coverage - start
+            # At the first score, give the single point room until the next update.
+            left = max(0, start - coverage * .04) if span == 0 else start
+            ax.set_xlim(left, coverage or 1)
+            ticks = [start]
+            if span > 0:
+                ticks.extend(x for x in MaxNLocator(nbins=4).tick_values(start, coverage)
+                             if start + span * .15 < x < coverage - span * .15)
                 ticks.append(coverage)
             ax.set_xticks(ticks)
             ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.4g}%"))
             if self.warm_total and self.total_cells:
                 sampled = min(self._last_evaluations, self.warm_total)
                 end = 100 * sampled / self.total_cells
-                ax.axvspan(0, end, color="#dce9e7", linewidth=0, zorder=0)
                 label = (f"Initial sampling · {sampled:,} / {self.warm_total:,} evaluations"
                          if sampled < self.warm_total else f"Initial sampling · 0–{end:.4g}%")
-                ax.text(0, 1.02, label, transform=ax.transAxes, va="bottom",
+                ax.add_patch(Rectangle((0, 1.03), .035, .018, transform=ax.transAxes,
+                                       clip_on=False, facecolor="#acc6c2", linewidth=0))
+                ax.text(.05, 1.02, label, transform=ax.transAxes, va="bottom",
                         color=TEXT, fontfamily=self.font, fontsize=FONT_SMALL)
             if self._score_history and self.total_cells:
                 counts, ys = zip(*self._score_history)

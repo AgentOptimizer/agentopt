@@ -163,14 +163,16 @@ def test_single_chart_marks_observed_warmup_coverage():
     try:
         view.update(snapshot)
         assert view.axis.texts[0].get_text() == "Initial sampling · 2 / 6 evaluations"
-        assert view.axis.patches[0].get_path().get_extents(
-            view.axis.patches[0].get_transform() - view.axis.transData).xmax == pytest.approx(100 * 2 / 24)
+        marker = view.axis.patches[0]
+        assert marker.get_y() >= 1 and marker.get_width() < .05
+        assert view.axis.get_ylabel() == "Recommended mean score"
+        view._score_history = [(6, .7), (12, .9)]
         snapshot.total_evaluations = 12
         snapshot.stop_reason = "running"
         view.update(snapshot)
         assert view.axis.texts[0].get_text() == "Initial sampling · 0–25%"
-        assert view.axis.patches[0].get_path().get_extents(
-            view.axis.patches[0].get_transform() - view.axis.transData).xmax == pytest.approx(25)
+        assert view.axis.get_xlim() == (25, 50)
+        assert view.axis.get_xticks()[[0, -1]].tolist() == [25, 50]
     finally:
         view.plt.close(view.figure)
 

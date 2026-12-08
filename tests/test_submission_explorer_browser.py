@@ -251,15 +251,23 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
                 });
             }""")
             mark = orbit.locator(".orbit-point").first
+            stem = orbit.locator(".orbit-stem")
+            selected_x = stem.get_attribute("x1")
+            assert stem.get_attribute("x2") == selected_x
+            assert float(stem.get_attribute("y2")) > float(stem.get_attribute("y1"))
             initial_x = mark.get_attribute("cx")
             orbit.focus()
             page.keyboard.press("ArrowLeft")
             assert mark.get_attribute("cx") != initial_x
+            rotated_x = stem.get_attribute("x1")
+            assert rotated_x != selected_x and stem.get_attribute("x2") == rotated_x
             def hover_center(marker):
                 box = marker.bounding_box()
                 page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
             hover_center(mark)
+            assert stem.get_attribute("x1") == mark.get_attribute("cx")
+            assert stem.get_attribute("y1") == mark.get_attribute("cy")
             orbit_tip = page.locator(".orbit .tip")
             assert orbit_tip.is_visible()
             details = orbit_tip.inner_text()
@@ -268,6 +276,9 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             hover_center(projection.locator(".hov-ring"))
             assert not orbit_tip.is_visible()
             assert page.locator(".projections .tip").first.inner_text() == details
+            assert stem.get_attribute("x1") == mark.get_attribute("cx")
+            page.mouse.move(0, 0)
+            assert stem.get_attribute("x1") == rotated_x
             page.keyboard.press("Home")
             assert mark.get_attribute("cx") == initial_x
             page.locator("button[data-sort='quality']").click()

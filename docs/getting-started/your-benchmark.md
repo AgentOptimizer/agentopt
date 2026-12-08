@@ -150,14 +150,26 @@ This command calls the selected model APIs. The window shows completed
 evaluations as a percentage of all model combinations × benchmark questions,
 along with cumulative evaluation spend. The Pareto chart and recommendation
 cards show conservative estimates for quality and deployment cost in USD per
-1,000 queries. Each card includes its evaluated question count.
+1,000 queries. Each card includes its evaluated question count. With questions
+still untested, Gittins discounts its score estimate and adds an uncertainty
+allowance to its cost estimate. A positive cost estimate can therefore appear
+while evaluation spend is zero. The desktop chart and cards display the score
+within the scorer's configured range. The selector uses the original estimates
+for ranking. Once every question for a configuration has been tested, its point
+shows its measured means.
+
+A single cost/score location sits near the left edge at its score level. Only its actual price is labeled.
+The spend card shows `$0` for zero and `<$0.0001` for positive spend below that threshold.
+Reopening a single-objective Gittins checkpoint rebuilds the recommended-score history
+from saved evaluations. An unchanged checkpoint reuses its previous submission for the
+same receiver and sharing settings. New observations can still queue a new snapshot.
 
 The header names the selection algorithm. Click a point or its number to
 highlight the corresponding recommendation and bring its card into view.
 The chart automatically fits the frontier. Short lines connect crowded labels
 to their points. Click a recommendation card to highlight its point and number.
-When five or more combinations share identical cost and quality estimates,
-click the count above their point to see the matching cards. **Show all**
+At a shared point, two to four numbers appear side by side when space permits. Each number selects its own card.
+For five or more coincident combinations, click the count beside the point to see all matching cards. **Show all**
 returns to the full list.
 Scroll or drag the scrollbar in the recommendations panel to browse longer lists.
 
@@ -195,7 +207,11 @@ results = selector.select_best(
 ```
 
 On a local desktop, the benchmark command and Python selectors open a live window.
-Single-objective runs show selection progress and the current best configuration.
+Single-objective runs plot the recommended configuration's mean score against the
+percentage of all configuration–question pairs evaluated. Gittins uses its
+full-dataset score estimate once available. The panel shows the recommended
+role assignments, their observed mean score and how many questions that
+configuration has completed.
 Multi-objective runs show the quality–cost frontier. Headless jobs and worker
 threads run without a window. Use `selector.select_best(show_ui=False)`
 to disable it, or `show_ui=True` to request it explicitly. Both UI modes honor

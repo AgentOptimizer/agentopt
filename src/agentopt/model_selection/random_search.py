@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 from uuid import uuid4
 
 import numpy as np
@@ -21,6 +22,7 @@ class RandomSelectionResults(GittinsSelectionResults):
     evaluation records but do not enter recommendations.
     """
 
+    estimates_full_dataset_score: ClassVar[bool] = False
     sampling: str
     completed_units: int
 

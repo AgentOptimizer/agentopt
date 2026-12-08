@@ -24,6 +24,7 @@ from agentopt.proxy.models import CallRecord
 from agentopt.sharing_preferences import add_sharing_arguments, cli_sharing
 from agentopt.submission_client import PILOT_SUBMISSION_URL, PUBLIC_NOTICE
 from agentopt.submission_outbox import enqueue_submission, resume_pending
+from agentopt.workflow_trace import existing_output_directory
 
 QUESTION_IDS = ("4", "40", "126", "219", "297", "388")
 HAIKU, LUNA, QWEN, OSS = "Claude Haiku 5.5", "GPT-5.6 Luna", "Qwen3 Next 80B A3B", "gpt-oss-20b"
@@ -349,7 +350,8 @@ def select(rows, tools, version, client, model_ids, archive, output, choice, *, 
         view = LiveParetoPlot(total_questions=len(rows), objective_mode="multi", warm_total=warm,
                               output=output / "frontier.png") if show_ui is True else show_ui
         try:
-            result = selector.select_best(show_ui=view, on_update=updated)
+            with existing_output_directory(output):
+                result = selector.select_best(show_ui=view, on_update=updated)
         except Exception as error:
             if not final_snapshot_seen:
                 failed = selector.failed_attempt_results()

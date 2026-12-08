@@ -10,6 +10,7 @@ import logging
 import math
 import os
 import sqlite3
+import sys
 import tempfile
 import time
 from uuid import uuid4
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from agentopt.proxy import LLMTracker
 from agentopt.proxy.output_text import assistant_text, model_inputs
-from agentopt.workflow_trace import capture_workflow_trace, shared_failure_event
+from agentopt.workflow_trace import _external_output, capture_workflow_trace, shared_failure_event
 
 from ..base_models import (
     Dataset,
@@ -949,6 +950,7 @@ class BaseModelSelector(ABC):
         self._stop_requested = Event()
         self._selection_lock = Lock()
         self._external_stop_event = None
+        self._headless_scores = None
         self._on_update = None
         self._latest_results = None
 
@@ -1042,7 +1044,7 @@ class BaseModelSelector(ABC):
         shared_events = [] if self._sharing.questions_and_responses else None
         failure = None
         call_offset = len(self._tracker.get_records())
-        with capture_workflow_trace(self._submission_run_id, shared_events) as write:
+        with capture_workflow_trace(self._trace_directory, shared_events) as write:
             write({"event": "evaluation_started", "data_id": dp_id, "configuration": label,
                    "question": self._local_trace_value(question, input_data)})
             try:
@@ -1725,6 +1727,13 @@ class BaseModelSelector(ABC):
         if self._search_cost_limit is not None:
             snapshot.search_cost_overshoot_usd = max(0.0, snapshot.selection_cost - self._search_cost_limit)
         self._latest_results = snapshot
+        if self._headless_scores is not None and (best := snapshot.get_best()) is not None:
+            from ..visualization.live_pareto import recommended_score
+            for point in getattr(snapshot, "_history_prefix", ()):
+                self._headless_scores[point[0]] = point
+            score, count = recommended_score(snapshot, best)
+            self._headless_scores[snapshot.total_evaluations] = (
+                snapshot.total_evaluations, score, count == len(self.dataset))
         if self._on_update is not None:
             # User code cannot mutate the stored snapshot or algorithm state.
             decision = self._on_update(snapshot.model_copy(deep=True))
@@ -1769,10 +1778,11 @@ class BaseModelSelector(ABC):
         if current_thread() is not main_thread():
             raise RuntimeError("The live UI must be opened on the main thread")
         # Resolve on the caller's terminal before creating an export directory or a worker.
-        search = partial(self._select_with_tracking, run_sharing=self._resolve_run_sharing())
+        sharing = self._resolve_run_sharing()
+        run_id = str(uuid4())
+        export_dir = Path.home() / ".agentopt" / "runs" / run_id
         owns_view = show_ui is True
         if owns_view:
-            export_dir = Path.cwd() / ".agentopt_cache" / "exports" / uuid4().hex
             mode = getattr(self, "objective_mode", "single")
             plot = LiveParetoPlot(output=export_dir / ("frontier.png" if mode == "multi" else "selection.png"),
                                   total_questions=len(self.dataset), objective_mode=mode,
@@ -1786,13 +1796,15 @@ class BaseModelSelector(ABC):
         else:
             raise TypeError("show_ui must be a boolean or a LiveParetoPlot")
         try:
-            if owns_view:
-                export_dir.mkdir(parents=True, exist_ok=False)
+            external = _external_output.get()
+            if external is None and not owns_view and plot.output is not None:
+                external = plot.output.resolve().parent
+            search = partial(self._select_with_tracking, run_sharing=sharing, run_id=run_id,
+                             external_output=external, window=True)
             results = plot.run(self, parallel=parallel, max_concurrent=max_concurrent, on_update=on_update,
                                warm_start_max_concurrent=warm_start_max_concurrent, _search=search)
             if owns_view:
                 output = export_dir / "results.json"
-                save_json(output, results.model_dump(mode="json"))
                 plot.show_saved_results(output)
                 plot.wait_for_close()
             return results
@@ -1800,7 +1812,8 @@ class BaseModelSelector(ABC):
             if owns_view:
                 plot.plt.close(plot.figure)
 
-    def _select_with_tracking(self, parallel, max_concurrent, on_update, stop_event, *, run_sharing=None, **run_options):
+    def _select_with_tracking(self, parallel, max_concurrent, on_update, stop_event, *, run_sharing=None, run_id=None,
+                              external_output=None, window=False, **run_options):
         if not self._selection_lock.acquire(blocking=False):
             raise RuntimeError("This selector already has an active selection run")
         self._on_update = on_update
@@ -1808,13 +1821,25 @@ class BaseModelSelector(ABC):
         self._latest_results = None
         self._failed_answers.clear()
         tracker_start_attempted = False
+        trace_dir = None
         try:
             endpoint, self._sharing = run_sharing or self._resolve_run_sharing()
             share_remotely = endpoint and (self._sharing.numerical_results or self._sharing.questions_and_responses)
             if share_remotely:
                 from ..submission_outbox import resume_pending
                 resume_pending()
-            self._submission_run_id = str(uuid4())
+            self._submission_run_id = run_id or str(uuid4())
+            external = external_output or _external_output.get()
+            run_dir = external or Path.home() / ".agentopt" / "runs" / self._submission_run_id
+            mode = getattr(self, "objective_mode", "single")
+            if not window and external is None and mode == "single":
+                self._headless_scores = {}
+            trace_dir = run_dir / "traces"
+            if external is not None:
+                # Custom output directories may be reused across runs.
+                trace_dir = trace_dir / self._submission_run_id
+            trace_dir.mkdir(parents=True, mode=0o700, exist_ok=False)
+            self._trace_directory = trace_dir
             self._selection_started = time.monotonic()
             if self._tracker is None:
                 self._tracker = LLMTracker()
@@ -1833,12 +1858,31 @@ class BaseModelSelector(ABC):
                 raise
             if share_remotely:
                 self._queue_sdk_result(final, endpoint)
+            if external is None:
+                save_json(run_dir / "results.json", final.model_dump(mode="json"))
+                if not window:
+                    from ..visualization import LiveParetoPlot
+                    chart = LiveParetoPlot(total_questions=len(self.dataset), objective_mode=mode,
+                                           algorithm=type(self).__name__.removesuffix("ModelSelector"),
+                                           output=run_dir / ("frontier.png" if mode == "multi" else "selection.png"),
+                                           show_window=False)
+                    try:
+                        chart._score_history = list((self._headless_scores or {}).values())
+                        chart.update(final)
+                    finally:
+                        chart.plt.close(chart.figure)
+            print(f"Run folder: {run_dir}", flush=True)
             return final
+        except BaseException:
+            if trace_dir is not None and next(trace_dir.glob("*.jsonl"), None) is not None:
+                print(f"Run folder: {run_dir}", file=sys.stderr, flush=True)
+            raise
         finally:
             try:
                 if tracker_start_attempted:
                     self._tracker.stop()
             finally:
+                self._headless_scores = None
                 self._on_update = None
                 self._external_stop_event = None
                 self._stop_requested.clear()

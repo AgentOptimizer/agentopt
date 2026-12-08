@@ -78,7 +78,7 @@ def test_aborted_sdk_run_shares_failures_only_in_private_archive(tmp_path, monke
         selector.eval_fn = fail_scorer
     with pytest.raises(RuntimeError, match="Evaluation failed"):
         selector.select_best(parallel=parallel, show_ui=False)
-    logs = list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    logs = list((tmp_path / ".agentopt/runs").rglob("*.jsonl"))
     assert logs and all("evaluation_failed" in log.read_text(encoding="utf8") for log in logs)
     if not share_text:
         assert not (tmp_path / ".agentopt/submissions").exists()

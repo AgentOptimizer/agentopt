@@ -546,7 +546,7 @@ def test_cli_sharing_writes_only_selected_sections(tmp_path, monkeypatch, capsys
         assert "frontier" in prompts[0] and "Privately" in prompts[1]
     else:
         assert prompts == []
-    assert list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    assert list((tmp_path / "traces").rglob("*.jsonl"))
     if delivery == "off":
         assert not submission_outbox._database().exists()
     assert "Each evaluation runs" in displayed.out

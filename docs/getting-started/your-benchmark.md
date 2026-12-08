@@ -74,7 +74,7 @@ Before the first evaluation for a receiver, the runner shows two sharing options
 1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
 2. **Question and answer text** includes the original question, the inputs and visible outputs of tracked model calls, any recorded workflow events (including SQL results and fallbacks), and the final answer.
 
-AgentOpt saves each evaluation trace locally under `~/.agentopt/traces/<run-id>/` for all four combinations of choices.
+The benchmark command writes traces under `traces/<run-id>/` beside the result JSON for all four sharing choices.
 
 Answer each question with `y` or `n`. On first use, Enter repeats the question. Answering `n` twice runs the evaluation locally. After both answers the runner remembers them for that receiver. Use `--review-sharing` to change them. CI needs saved choices for this receiver or explicit options for this run.
 
@@ -179,8 +179,7 @@ Closing the window also requests a finish. The saved JSON contains the final
 selection results. These controls do not cancel calls already in flight, and
 the JSON report is not a restart file. Gittins separately saves each successful
 cell to a SQLite checkpoint. Re-running the same command restores saved work;
-Finish and window close keep that checkpoint. Add `--plot-output frontier.png`
-to save the final figure as well.
+Finish and window close keep that checkpoint. The final figure is saved beside the result JSON. Use `--plot-output` to choose a different path.
 
 For an agent with multiple model roles, use the same view with your own
 `ModelSelector`. With a `MyAgent` class from the
@@ -218,7 +217,7 @@ to disable it, or `show_ui=True` to request it explicitly. Both UI modes honor
 the same execution settings. The existing `LiveParetoPlot.run(selector, ...)`
 API remains available for custom views. The automatically created window
 offers **Open results** and **Open folder** for the JSON and selection plot saved
-in a new `.agentopt_cache/exports/` subdirectory for each run.
+in the run folder alongside `traces/`.
 
 Warm-up samples the same seeded questions at every concurrency level. Parallel
 warm-up fills each free slot across configurations and saves completed cells

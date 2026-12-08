@@ -190,7 +190,7 @@ agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models 
 | Share questions, answers and captured traces privately only | `--confirm-sharing --no-share-numerical-results --share-text` |
 | Evaluate and save results locally | `--no-upload` |
 
-On first use with a receiver, the terminal asks separately about metrics and private text. In CI, supply a choice or use one saved for that receiver. Evaluations save local traces under `~/.agentopt/traces/<run-id>/`, including when uploads are off. For unattended Python, import `SharingOptions` from `agentopt` and pass `sharing=SharingOptions(numerical_results=True, questions_and_responses=False)` for the Explorer, or `upload=False` to keep results local. See [sharing settings](docs/submission-format.md#two-consent-options).
+On first use with a receiver, the terminal asks separately about metrics and private text. In CI, supply a choice or use one saved for that receiver. The Python selector prints its run folder (`~/.agentopt/runs/<run-id>/`), which contains the results, chart and local `traces/` even with uploads off. For unattended Python, import `SharingOptions` from `agentopt` and pass `sharing=SharingOptions(numerical_results=True, questions_and_responses=False)` for the Explorer, or `upload=False` to keep results local. See [sharing settings](docs/submission-format.md#two-consent-options).
 
 ## Frameworks and examples
 

@@ -111,7 +111,7 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
     print(f"Sharing preferences for {destination}", flush=True)
     if benchmark_name:
         print(f"Dataset: {benchmark_name}", flush=True)
-    print("Evaluation traces are saved locally under ~/.agentopt/traces/ for every sharing choice.", flush=True)
+    print("Evaluation traces are saved locally in the run folder for every sharing choice.", flush=True)
     if prompt:
         try:
             metrics = _ask_yes_no("Share numerical metrics (score, latency, cost and token counts) "

@@ -70,6 +70,7 @@
 #fr-app .orbit-faces .seam { stroke-width: .75; stroke-opacity: .36; }
 #fr-app .orbit-dots { stroke: var(--dim); stroke-width: 3.6; stroke-linecap: round; opacity: .55; fill: none; }
 #fr-app .orbit-point { fill: var(--accent); stroke: var(--surface); stroke-width: 1; }
+#fr-app .orbit-stem { stroke: var(--text); stroke-width: 1.4; stroke-dasharray: 4 3; pointer-events: none; }
 #fr-app .orbit-ring { fill: none; stroke: var(--text); stroke-width: 2; }
 #fr-app .orbit-note, #fr-app .orbit-caption { margin: 2px 0; font-size: 12px; color: var(--text-2); }
 #fr-app .orbit-caption::before { content: ''; display: inline-block; width: 12px; height: 9px; background: color-mix(in srgb, var(--text-2) 12%, transparent); border: 1px solid var(--dim); margin-right: 6px; }

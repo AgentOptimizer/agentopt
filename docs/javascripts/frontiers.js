@@ -269,14 +269,14 @@
       'The gray mesh connects measured frontier points. Its interior is a visual guide.'));
     var projected = [], hover = -1, held = null;
     var angle = orbitAngles;
-    var markerLayer;
+    var markerLayer, project;
     function paint() {
       var ca=Math.cos(angle[0]), sa=Math.sin(angle[0]), ce=Math.cos(angle[1]), se=Math.sin(angle[1]);
-      function project(v) {
+      project = function (v) {
         var x=(v[0]-.5)*282, y=(v[1]-.5)*232, z=(v[2]-.5)*212;
         var near=x*ca+y*sa;
         return [300-x*sa+y*ca, 229+near*se-z*ce, near*ce+z*se];
-      }
+      };
       function polygon(vs) { return vs.map(function(v){ return project(v).slice(0,2).join(','); }).join(' '); }
       function at(dim,t,base) { var v=base.slice(); v[dim]=t; return v; }
       svg.replaceChildren();
@@ -332,7 +332,13 @@
     }
     function markers() {
       markerLayer.replaceChildren();
-      [sel,hover].forEach(function(i){
+      var active = hover >= 0 ? hover : sel;
+      if (active >= 0) {
+        var point = points[active], top = projected[active];
+        var foot = project([point[0], point[1], 0]);
+        markerLayer.appendChild(sv('line', {x1:top[0], y1:top[1], x2:foot[0], y2:foot[1], class:'orbit-stem'}));
+      }
+      new Set([sel,hover]).forEach(function(i){
         if(i<0) return;
         var p=projected[i];
         markerLayer.appendChild(sv('circle',{cx:p[0],cy:p[1],r:7.4,class:'orbit-ring'}));

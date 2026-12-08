@@ -180,7 +180,7 @@ In Python, pass the same controls to `ModelSelector`.
 
 On a local desktop with an interactive Matplotlib backend, `select_best()` opens the live chart automatically. The benchmark CLI does the same in an interactive terminal. The Quick Start shows quality against estimated deployment cost per 1,000 queries. In single-objective Gittins, the chart shows the recommended configuration’s estimated mean score against the percentage of configuration–question pairs evaluated and marks the initial sampling phase.
 
-Use **Pause**, **Continue**, or **Finish** in either window. Once the run finishes, close the chart to let the Quick Start print its recommendation. Headless runs continue without a window. To use terminal output only on a desktop, pass `show_ui=False` in Python or `--no-live-plot` on the CLI. Ctrl+C in the CLI requests a finish after scheduled work completes.
+Use **Pause**, **Continue**, or **Finish** in either window. Once the run finishes, close the chart to let the Quick Start print its recommendation. Headless runs continue without a window. To run without opening a chart window, pass `show_ui=False` in Python or `--no-live-plot` on the CLI. Ctrl+C in the CLI requests a finish after scheduled work completes.
 
 Gittins saves completed evaluations in a SQLite checkpoint. The CLI defaults to `<output>.checkpoint.sqlite3`. Run the same command to resume, or raise a budget to extend the run. Saved evaluations count toward the total and the single-objective chart restores its score history. With sharing enabled, reopening an unchanged snapshot for the same receiver and sharing settings skips a new upload. See [checkpoint settings and limits](docs/getting-started/your-benchmark.md#continue-after-closing-the-window).
 

@@ -22,7 +22,7 @@ from uuid import uuid4
 import warnings
 
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from ..model_price import MODEL_PRICES, get_model_price
 from .axis_gittins_dp import AxisGittinsBoundaryCache
@@ -79,6 +79,7 @@ class GittinsSelectionResults(SelectionResults):
     express a deployment preference, or inspect ``recommendations`` directly.
     """
 
+    _history_prefix: tuple = PrivateAttr(default=())
     estimates_full_dataset_score: ClassVar[bool] = True
     objective_mode: str
     unmeasured_failed_attempts: int = Field(
@@ -427,6 +428,7 @@ class GittinsModelSelector(BaseModelSelector):
             self._submission_run_id = journal.submission_run_id()
             self._journal = journal
             self.restored_cells = journal.saved_cells
+            self._replay_scores = {}
             try:
                 result = asyncio.run(self._select(parallel, concurrency))
                 if journal.batch_index < journal.saved_batches:
@@ -445,7 +447,12 @@ class GittinsModelSelector(BaseModelSelector):
         # Do not animate the historical warm start or let callbacks stop its
         # reconstruction. The first update contains all restored observations.
         if self._journal is not None and self._journal.batch_index < self._journal.saved_batches and not final:
+            if self.objective_mode == "single" and result.recommendations:
+                self._replay_scores[result.total_evaluations] = result.recommendations[0].accuracy
             return result
+        if getattr(self, "_replay_scores", None):
+            result._history_prefix = tuple(self._replay_scores.items())
+            self._replay_scores.clear()
         return super()._publish_update(result, final=final)
 
     def _selection_cost_so_far(self):

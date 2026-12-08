@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import math
 import os
 import subprocess
 import sys
@@ -25,6 +26,12 @@ FONT_MEDIUM = 11
 FONT_LARGE = 19
 _ALL_COMBINATIONS = object()
 _MIN_IDENTICAL_POINTS = 5
+
+
+def _cost_tick(value, _position):
+    if value < 0:
+        return ""
+    return f"${value:.3g}" if value else "$0"
 
 
 def _wrap_label(label, figure, font, size, available_width):
@@ -82,7 +89,8 @@ class LiveParetoPlot:
                  title: str = "Model selection", output: Path | None = None,
                  total_combinations: int | None = None,
                  algorithm: str = "CC-Gittins", objective_mode: str = "multi",
-                 show_window: bool = True, stop_event: Event | None = None):
+                 show_window: bool = True, stop_event: Event | None = None,
+                 score_bounds: tuple[float, float] | None = None):
         try:
             import matplotlib.pyplot as plt
             from matplotlib.font_manager import fontManager
@@ -94,11 +102,20 @@ class LiveParetoPlot:
             raise ValueError("Question and warm-start counts must be positive")
         if show_window and plt.get_backend().lower() in {"agg", "pdf", "ps", "svg", "cairo", "template"}:
             raise RuntimeError("Live plotting requires an interactive Matplotlib backend")
+        if score_bounds is not None:
+            low, high = score_bounds
+            if not (math.isfinite(low) and math.isfinite(high) and low < high):
+                raise ValueError("score_bounds must be finite with upper > lower")
+        self._configured_score_bounds = self._score_bounds = score_bounds
         self.scalar = objective_mode == "single"
         self._best = None
         self._score_history = []
         self.plt = plt
-        self.font = "Segoe UI" if any(f.name == "Segoe UI" for f in fontManager.ttflist) else "DejaVu Sans"
+        available_fonts = {f.name for f in fontManager.ttflist}
+        # Use the same glyph fallbacks for measuring, drawing and exporting user labels.
+        self.font = [name for name in ("Segoe UI", "DejaVu Sans", "Microsoft YaHei",
+                                       "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei")
+                     if name in available_fonts]
         if total_combinations is not None and total_combinations < 1:
             raise ValueError("Combination count must be positive")
         self.total_cells = total_combinations * total_questions if total_combinations is not None else None
@@ -167,8 +184,10 @@ class LiveParetoPlot:
                                                  fontsize=FONT_SMALL, fontfamily=self.font)
         self.figure.text(.067, .698, "Score history" if self.scalar else "Estimated Pareto frontier", color=TEXT, fontsize=15,
                          fontfamily=self.font, weight="bold")
-        self.figure.text(.067, .666, "Mean score of the recommended configuration at each update" if self.scalar else "Conservative estimates · Click a point or number to inspect", color=MUTED,
-                         fontsize=FONT_SMALL, fontfamily=self.font)
+        self._chart_note = self.figure.text(
+            .067, .666, "Mean score of the recommended configuration at each update" if self.scalar
+            else "Conservative estimates · Click a point or number to inspect",
+            color=MUTED, fontsize=FONT_SMALL, fontfamily=self.font)
         self.axis = self.figure.add_axes((.085, .258, .45, .355), facecolor=BG)
         self.recommendation_axis = self.figure.add_axes((.59, .202, .37, .515), facecolor=PANEL)
         self.recommendation_axis.set_axis_off()
@@ -363,22 +382,30 @@ class LiveParetoPlot:
             step = 1 if event.button == "down" else -1
             self._scroll_to(self._legend_offset + .09 * step)
 
+    def _frontier_point(self, rec):
+        """Display conservative estimates in USD per 1k queries and in the scorer's domain."""
+        score = rec.conservative_accuracy
+        if self._score_bounds is not None:
+            low, high = self._score_bounds
+            score = min(high, max(low, score))
+        return rec.conservative_cost_usd * 1000, score
+
     def _place_groups(self, scale, occupied):
-        """Group exact ties in the original data, independently of display scale."""
+        """Group coincident displayed points, independently of the zoom level."""
         for badge in self._group_labels.values():
             badge.remove()
         self._group_labels.clear()
         self._point_groups.clear()
         by_coordinate = {}
         for rec in self._recommendations:
-            key = (rec.conservative_cost_usd, rec.conservative_accuracy)
+            key = self._frontier_point(rec)
             by_coordinate.setdefault(key, []).append(rec.model_name)
         for (cost, score), names in by_coordinate.items():
             if len(names) < _MIN_IDENTICAL_POINTS:
                 continue
             group = frozenset(names)
             self._point_groups.update((name, group) for name in group)
-            label = self.axis.annotate(f"{len(group)} combinations", (cost * 1000, score),
+            label = self.axis.annotate(f"{len(group)} combinations", (cost, score),
                 xytext=(0, 12), textcoords="offset points", ha="center", va="bottom",
                 fontsize=10, fontfamily=self.font, color=MUTED, zorder=6)
             bounds = self.axis.bbox
@@ -391,7 +418,7 @@ class LiveParetoPlot:
             for dy in offsets:
                 label.set_position((0, dy))
                 box = label.get_window_extent().padded(3 * scale)
-                dx = max(0, bounds.x0-box.x0) - max(0, box.x1-bounds.x1)
+                dx = max(0, bounds.x0 + scale - box.x0) - max(0, box.x1 - bounds.x1 + scale)
                 label.set_position((dx / scale, dy))
                 box = label.get_window_extent().padded(3 * scale)
                 if bounds.contains(*box.min) and bounds.contains(*box.max) and not box.count_overlaps(occupied):
@@ -411,6 +438,45 @@ class LiveParetoPlot:
         if self._active_group in self._group_labels:
             self._group_labels[self._active_group].set_color(MINT)
 
+    def _place_tied_numbers(self, points, occupied, scale):
+        """Keep a short row of individually selectable numbers beside an exact tie."""
+        from matplotlib.transforms import Bbox
+
+        runs = {}
+        for i, point in enumerate(points):
+            runs.setdefault(tuple(point), []).append(i)
+        bounds = self.axis.bbox
+        placed = set()
+        for (px, py), indices in runs.items():
+            if not (2 <= len(indices) < _MIN_IDENTICAL_POINTS and bounds.contains(px, py)):
+                continue
+            artists = [self._chart_labels[i][1] for i in indices]
+            for artist in artists:
+                artist.set_visible(True)
+            sizes = [artist.get_window_extent().size for artist in artists]
+            gap = 6 * scale
+            width = sum(w for w, _ in sizes) + gap * (len(indices) - 1)
+            height = max(h for _, h in sizes)
+            left = max(bounds.x0 + 3*scale, min(px - width/2, bounds.x1 - width - 3*scale))
+            for bottom in (py + 10*scale, py - height - 10*scale):
+                box = Bbox.from_bounds(left, bottom, width, height).padded(2*scale)
+                if not (bounds.contains(*box.min) and bounds.contains(*box.max)) or box.count_overlaps(occupied):
+                    continue
+                x = left
+                for i, artist, (w, _) in zip(indices, artists, sizes):
+                    artist.set_position(((x-px)/scale, (bottom-py)/scale))
+                    self._chart_leaders[i].set_visible(False)
+                    x += w + gap
+                # Connect the marker to the nearest edge of the row, outside the digits.
+                leader = self._chart_leaders[indices[0]]
+                edge_y = bottom if bottom > py else bottom + height
+                leader.set_position(((left + width/2 - px)/scale, (edge_y - py)/scale))
+                leader.set_visible(True)
+                occupied.append(box)
+                placed.update(indices)
+                break
+        return placed
+
     def _layout_chart_labels(self, _event=None, *, prioritize_selected=False):
         """Keep numbers near their own markers, with room to click each target."""
         from matplotlib.path import Path
@@ -426,12 +492,15 @@ class LiveParetoPlot:
         occupied = [Bbox.from_bounds(x-6*scale, y-6*scale, 12*scale, 12*scale)
                     for x, y in set(map(tuple, points))]
         self._place_groups(scale, occupied)
+        tied_numbers = self._place_tied_numbers(points, occupied, scale)
         if _event is not None:
             self._render_legend()
         order = range(len(labels))
         if prioritize_selected:
             order = sorted(order, key=lambda i: labels[i][2] != self._selected_combination)
         for i in order:
+            if i in tied_numbers:
+                continue
             _, artist, name = labels[i]
             leader = self._chart_leaders[i]
             px, py = points[i]
@@ -598,17 +667,42 @@ class LiveParetoPlot:
             self.empty_detail.set_text(progress)
             return
         ax.clear()
-        costs = [r.conservative_cost_usd * 1000 for r in self._recommendations]
-        scores = [r.conservative_accuracy for r in self._recommendations]
+        costs, scores = zip(*(self._frontier_point(rec) for rec in self._recommendations))
         ax.plot(costs, scores, color=MINT, linewidth=2, zorder=2)
-        ax.scatter(costs, scores, color=BLUE, edgecolor=BG, linewidth=1.5, s=70, zorder=3)
-        ax.set_ylim(min(-.03, min(scores)-.08), max(1.03, max(scores)+.08))
+        ax.scatter(costs, scores, color=BLUE, edgecolor=BG, linewidth=1.5, s=70, zorder=3, clip_on=False)
+        if self._score_bounds is None:
+            ax.set_ylim(min(-.03, min(scores)-.08), max(1.03, max(scores)+.08))
+        else:
+            low, high = self._score_bounds
+            pad = (high - low) * .05
+            ax.set_ylim(low-pad, high+pad)
+            ticks = MaxNLocator(5).tick_values(low, high)
+            ax.set_yticks([tick for tick in ticks if low <= tick <= high])
+        note = "Conservative estimates · Click a point or number to inspect"
+        if any(score != rec.conservative_accuracy for score, rec in zip(scores, self._recommendations)):
+            low, high = self._score_bounds
+            note = f"Conservative estimates · Score limited to [{low:g}, {high:g}]"
+        self._chart_note.set_text(note)
         ax.margins(x=.14)
+        left, right = ax.get_xlim()
+        if min(costs) == max(costs):
+            # A single price level needs no invented range of price labels.
+            price = costs[0]
+            pad = max(price * .15, right - price)
+            if min(scores) == max(scores):
+                # Leave marker and label room at the left; keep the score on its natural scale.
+                ax.set_xlim(price - .2 * pad, price + 1.8 * pad)
+            else:
+                ax.set_xlim(price - pad, price + pad)
+            ax.set_xticks([price])
+        else:
+            ax.set_xlim(max(0.0, left), right)
+            ax.xaxis.set_major_locator(MaxNLocator(5))
         for number, (cost, score, recommendation) in enumerate(zip(costs, scores, self._recommendations), 1):
             selected = recommendation.model_name == self._selected_combination
             if selected:
                 ax.scatter([cost], [score], facecolor=BLUE, edgecolor=MINT, linewidth=2,
-                           s=115, zorder=4)
+                           s=115, zorder=4, clip_on=False)
             label = ax.annotate(str(number), (cost, score),
                                 xytext=(0, 0), textcoords="offset points", ha="left", va="bottom",
                                 fontsize=FONT_MEDIUM, color=MINT if selected else TEXT,
@@ -625,9 +719,8 @@ class LiveParetoPlot:
         for side in ("bottom", "left"):
             ax.spines[side].set_color(EDGE)
         ax.tick_params(colors=MUTED, labelsize=FONT_MEDIUM, length=0, pad=8)
-        ax.xaxis.set_major_locator(MaxNLocator(5))
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"${value:.3g}"))
-        ax.set_xlabel("Deployment cost · USD / 1,000 queries", color=MUTED, fontsize=FONT_MEDIUM, labelpad=13, fontfamily=self.font)
+        ax.xaxis.set_major_formatter(FuncFormatter(_cost_tick))
+        ax.set_xlabel("Estimated deployment cost · USD / 1,000 queries", color=MUTED, fontsize=FONT_MEDIUM, labelpad=13, fontfamily=self.font)
         ax.set_ylabel("Estimated quality", color=MUTED, fontsize=FONT_MEDIUM, labelpad=12, fontfamily=self.font)
         for label in ax.get_xticklabels() + ax.get_yticklabels():
             label.set_fontfamily(self.font)
@@ -727,8 +820,12 @@ class LiveParetoPlot:
                 for line_index, line in enumerate(role_lines):
                     ax.text(text_left, top-.039-.048*line_index, line, va="top", color=TEXT,
                             fontsize=role_font_size, fontfamily=self.font)
+                cost, score = self._frontier_point(recommendation)
+                price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"
+                estimated = getattr(recommendation, "accuracy_std", 0) or getattr(recommendation, "cost_std_usd", 0)
+                label = "Est. score" if estimated else "Score"
                 ax.text(.135, bottom+.026,
-                        f"Quality {recommendation.conservative_accuracy:.3f}  ·  ${recommendation.conservative_cost_usd*1000:.3f} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested",
+                        f"{label} {score:.3f}  ·  {price} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested",
                         color=MINT, fontsize=10, fontfamily=self.font)
                 for artist in (card, *ax.texts[first_text:]):
                     artist.set_clip_on(True)
@@ -848,11 +945,21 @@ class LiveParetoPlot:
         self._stop_reason = snapshot.stop_reason
         self._pending_batch_evaluations = getattr(snapshot, "pending_batch_evaluations", 0)
         self._last_evaluations = snapshot.total_evaluations
-        self._last_spent = "Unavailable" if snapshot.selection_cost is None else f"${snapshot.selection_cost:.4f}"
+        spend = snapshot.selection_cost
+        if spend is None:
+            self._last_spent = "Unavailable"
+        elif spend == 0:
+            self._last_spent = "$0"
+        elif 0 < spend < .0001:
+            self._last_spent = "<$0.0001"
+        else:
+            self._last_spent = f"${spend:.4f}"
         if self.scalar:
             matrix = getattr(snapshot, "matrix", None)
             if self.total_cells is None and matrix is not None:
                 self.total_cells = len(matrix.configurations) * len(matrix.question_ids)
+            if prefix := getattr(snapshot, "_history_prefix", ()):
+                self._score_history = list(prefix)
             previous = self._best
             self._best = snapshot.get_best()
             if self._best is None or previous is None or self._best.model_name != previous.model_name:
@@ -979,6 +1086,7 @@ class LiveParetoPlot:
         warm_start_max_concurrent = _integer(warm_start_max_concurrent, "warm_start_max_concurrent")
         self._budget_limited_warmup = (parallel and warm_start_max_concurrent > 1
                                        and getattr(selector, "max_spend", None) is not None)
+        self._score_bounds = getattr(selector, "score_bounds", self._configured_score_bounds)
         self.total_questions = len(selector.dataset)
         self.total_cells = len(selector._all_combos()) * self.total_questions
         self._render_status()

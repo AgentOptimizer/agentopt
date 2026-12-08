@@ -109,7 +109,7 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
                                estimates_full_dataset_score=True)
     try:
         view.update(snapshot)
-        assert view.axis.get_xlabel() == "Evaluation coverage"
+        assert view.axis.get_xlabel() == "Entries evaluated (%)"
         assert not view.axis.lines  # Wait for a real denominator before plotting percentages.
         assert list(view.axis.get_xticks()) == [0]
         snapshot.matrix = SimpleNamespace(configurations=["A", "B"], question_ids=list(range(10)))
@@ -120,7 +120,9 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert list(view.axis.lines[0].get_ydata()) == [.76]
         assert view.metric_values[-1].get_text() == "0.7600"
         assert view.score_heading.get_text() == "ESTIMATED MEAN SCORE"
-        assert view._chart_note.get_text() == "Latest point: estimated mean score · All 10 questions"
+        assert view.axis.get_ylabel() == "Estimated mean score"
+        assert "10/10 tested" not in {t.get_text() for t in view.axis.texts}
+        assert view._chart_note.get_text() == "Latest recommendation: estimated average over all 10 questions"
         assert not view.axis.patches
         assert view.score_scope.get_text() == "All 10 questions"
         assert {"planner", "large", "solver", "small", "3 / 10", "Average on 3 tested questions", "0.7000"} <= {
@@ -128,9 +130,10 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         snapshot.estimates_full_dataset_score = False
         candidate.observed_samples = 2
         view.update(snapshot)
-        assert view.score_heading.get_text() == "MEASURED MEAN SCORE"
+        assert view.score_heading.get_text() == "AVERAGE SCORE"
         assert view.score_scope.get_text() == "2 tested questions"
-        assert view._chart_note.get_text() == "Latest point: measured mean score · 2 tested questions"
+        assert view.axis.get_ylabel() == "Mean score on tested questions"
+        assert view._chart_note.get_text() == "Latest recommendation: average on 2 tested questions"
         snapshot.total_evaluations = 10
         snapshot.recommendations = []
         snapshot.is_final = True
@@ -143,36 +146,51 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         candidate.observed_samples = 10
         candidate.accuracy = best.accuracy
         snapshot.estimates_full_dataset_score = True
-        snapshot.total_evaluations = 20
+        snapshot.total_evaluations = 16
         snapshot.recommendations = [candidate]
         view.update(snapshot)
-        assert view.score_heading.get_text() == "MEASURED MEAN SCORE"
+        assert next(t for t in view.axis.texts if t.get_text() == "10/10 tested").xy == (80, .7)
+        snapshot.total_evaluations = 20
+        view.update(snapshot)
+        assert view.score_heading.get_text() == "AVERAGE SCORE"
         assert view.score_scope.get_text() == "All 10 questions"
         assert view.axis.get_xlim() == (0, 100)
+        assert view.axis.get_ylabel() == "Estimated mean score"
+        assert next(t for t in view.axis.texts if t.get_text() == "10/10 tested").xy == (100, .7)
     finally:
         view.plt.close(view.figure)
 
 
-def test_single_chart_marks_observed_warmup_coverage():
+@pytest.mark.parametrize("warm_cells", [3, 6, 12])
+def test_single_chart_marks_observed_warmup_coverage(warm_cells):
     from types import SimpleNamespace
 
-    view = LiveParetoPlot(total_questions=8, total_combinations=3, warm_total=6,
+    view = LiveParetoPlot(total_questions=8, total_combinations=3, warm_total=warm_cells,
                           objective_mode="single", show_window=False)
     snapshot = SimpleNamespace(stop_reason="warming_up", selection_cost=None, is_final=False,
                                total_evaluations=2, get_best=lambda: None, recommendations=[])
     try:
         view.update(snapshot)
-        assert view.axis.texts[0].get_text() == "Initial sampling · 2 / 6 evaluations"
-        marker = view.axis.patches[0]
-        assert marker.get_y() >= 1 and marker.get_width() < .05
-        assert view.axis.get_ylabel() == "Recommended mean score"
-        view._score_history = [(6, .7), (12, .9)]
-        snapshot.total_evaluations = 12
+        assert view.axis.texts[0].get_text() == f"Initial sampling · 2 / {warm_cells} evaluations"
+        def shaded_bounds():
+            marker = view.axis.patches[0]
+            return marker.get_path().get_extents(marker.get_transform() - view.axis.transAxes)
+        assert shaded_bounds().width == pytest.approx(.075)
+        assert view.axis.get_ylabel() == "Estimated mean score"
+        view._score_history = [(warm_cells, .7, False)]
+        snapshot.total_evaluations = warm_cells
+        view.update(snapshot)
+        start = 100 * warm_cells / 24
+        assert list(view.axis.get_xticks()) == [start]
+        assert shaded_bounds().width == pytest.approx(.075)
+        view._score_history.append((18, .9, False))
+        snapshot.total_evaluations = 18
         snapshot.stop_reason = "running"
         view.update(snapshot)
-        assert view.axis.texts[0].get_text() == "Initial sampling · 0–25%"
-        assert view.axis.get_xlim() == (25, 50)
-        assert view.axis.get_xticks()[[0, -1]].tolist() == [25, 50]
+        assert view.axis.texts[0].get_text() == f"Initial sampling · 0–{start:g}%"
+        assert shaded_bounds().height == pytest.approx(1)
+        assert shaded_bounds().width == pytest.approx(.075)
+        assert view.axis.get_xticks()[[0, -1]].tolist() == [start, 75]
     finally:
         view.plt.close(view.figure)
 

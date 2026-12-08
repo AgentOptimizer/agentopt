@@ -448,10 +448,12 @@ class GittinsModelSelector(BaseModelSelector):
         # reconstruction. The first update contains all restored observations.
         if self._journal is not None and self._journal.batch_index < self._journal.saved_batches and not final:
             if self.objective_mode == "single" and result.recommendations:
-                self._replay_scores[result.total_evaluations] = result.recommendations[0].accuracy
+                winner = result.recommendations[0]
+                self._replay_scores[result.total_evaluations] = (
+                    result.total_evaluations, winner.accuracy, winner.observed_samples == len(self._run_dataset))
             return result
         if getattr(self, "_replay_scores", None):
-            result._history_prefix = tuple(self._replay_scores.items())
+            result._history_prefix = tuple(self._replay_scores.values())
             self._replay_scores.clear()
         return super()._publish_update(result, final=final)
 

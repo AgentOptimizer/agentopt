@@ -108,6 +108,7 @@ class LiveParetoPlot:
                 raise ValueError("score_bounds must be finite with upper > lower")
         self._configured_score_bounds = self._score_bounds = score_bounds
         self.scalar = objective_mode == "single"
+        self._estimates_full_dataset_score = warm_total is not None
         self._best = None
         self._score_history = []
         self.plt = plt
@@ -621,38 +622,55 @@ class LiveParetoPlot:
             ax.tick_params(length=0, colors=MUTED, labelsize=FONT_SMALL, pad=6)
             ax.yaxis.grid(True, color=EDGE, linewidth=.8)
             ax.set_axisbelow(True)
-            ax.set_ylabel("Recommended mean score", color=TEXT, fontfamily=self.font, labelpad=8)
-            ax.set_xlabel("Evaluation coverage", color=TEXT, fontfamily=self.font, labelpad=9)
+            ylabel = "Estimated mean score" if self._estimates_full_dataset_score else "Mean score on tested questions"
+            ax.set_ylabel(ylabel, color=TEXT, fontfamily=self.font, labelpad=8)
+            ax.set_xlabel("Entries evaluated (%)", color=TEXT, fontfamily=self.font, labelpad=9)
             coverage = 100 * self._last_evaluations / self.total_cells if self.total_cells else 0
             start = (100 * self._score_history[0][0] / self.total_cells
                      if self.warm_total and self._score_history and self.total_cells else 0)
             span = coverage - start
-            # At the first score, give the single point room until the next update.
-            left = max(0, start - coverage * .04) if span == 0 else start
-            ax.set_xlim(left, coverage or 1)
-            ticks = [start]
-            if span > 0:
+            sampling = bool(self.warm_total and self.total_cells)
+            # The shaded phase marker has a fixed visual width; data ticks start to its right.
+            phase_width = .075
+            if sampling:
+                width = span if self._score_history and span > 0 else 1
+                ax.set_xlim(start - width * phase_width / (1 - phase_width), start + width)
+            else:
+                ax.set_xlim(0, coverage or 1)
+            ticks = [start] if self._score_history or not sampling else []
+            if ticks and span > 0:
                 ticks.extend(x for x in MaxNLocator(nbins=4).tick_values(start, coverage)
                              if start + span * .15 < x < coverage - span * .15)
                 ticks.append(coverage)
             ax.set_xticks(ticks)
             ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.4g}%"))
-            if self.warm_total and self.total_cells:
+            if sampling:
                 sampled = min(self._last_evaluations, self.warm_total)
                 end = 100 * sampled / self.total_cells
                 label = (f"Initial sampling · {sampled:,} / {self.warm_total:,} evaluations"
                          if sampled < self.warm_total else f"Initial sampling · 0–{end:.4g}%")
-                ax.add_patch(Rectangle((0, 1.03), .035, .018, transform=ax.transAxes,
-                                       clip_on=False, facecolor="#acc6c2", linewidth=0))
-                ax.text(.05, 1.02, label, transform=ax.transAxes, va="bottom",
+                ax.add_patch(Rectangle((0, 0), phase_width, 1, transform=ax.transAxes,
+                                       facecolor="#d0e2df", linewidth=0, zorder=0))
+                ax.text(0, 1.02, label, transform=ax.transAxes, va="bottom",
                         color=TEXT, fontfamily=self.font, fontsize=FONT_SMALL)
             if self._score_history and self.total_cells:
-                counts, ys = zip(*self._score_history)
+                counts, ys, fully_tested = zip(*self._score_history)
                 xs = [100 * count / self.total_cells for count in counts]
                 ax.plot(xs, ys, color=MINT, linewidth=2, marker=".", markersize=5)
                 ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7,
                         clip_on=False)
                 ax.margins(y=.15)
+                measured = [(x, y) for x, y, full in zip(xs, ys, fully_tested) if full]
+                if self._estimates_full_dataset_score and measured:
+                    mx, my = zip(*measured)
+                    ax.plot(mx, my, linestyle="none", marker="D", markersize=5, color=MINT,
+                            markerfacecolor=PANEL, clip_on=False)
+                    last = measured[-1]
+                    near_left = last[0] < sum(ax.get_xlim()) / 2
+                    ax.annotate(f"{self.total_questions:,}/{self.total_questions:,} tested", last,
+                                xytext=(6 if near_left else -6, 8),
+                                textcoords="offset points", ha="left" if near_left else "right",
+                                color=TEXT, fontfamily=self.font, fontsize=FONT_SMALL)
             else:
                 ax.set_yticks([])
                 if self._score_history:
@@ -969,6 +987,8 @@ class LiveParetoPlot:
         else:
             self._last_spent = f"${spend:.4f}"
         if self.scalar:
+            self._estimates_full_dataset_score = getattr(snapshot, "estimates_full_dataset_score",
+                                                         self._estimates_full_dataset_score)
             matrix = getattr(snapshot, "matrix", None)
             if self.total_cells is None and matrix is not None:
                 self.total_cells = len(matrix.configurations) * len(matrix.question_ids)
@@ -988,16 +1008,17 @@ class LiveParetoPlot:
                         count = candidate.observed_samples
                         estimated = getattr(snapshot, "estimates_full_dataset_score", False) and count < self.total_questions
                         break
-                self.score_heading.set_text("ESTIMATED MEAN SCORE" if estimated else "MEASURED MEAN SCORE")
+                self.score_heading.set_text("ESTIMATED MEAN SCORE" if estimated else "AVERAGE SCORE")
+                fully_tested = count == self.total_questions
                 if estimated or count == self.total_questions:
                     count = self.total_questions
                     scope = f"All {count:,} question{'s' if count != 1 else ''}"
                 else:
                     scope = f"{count:,} tested question{'s' if count != 1 else ''}"
                 self.score_scope.set_text(scope)
-                kind = "estimated" if estimated else "measured"
-                self._chart_note.set_text(f"Latest point: {kind} mean score · {scope}")
-                point = (snapshot.total_evaluations, score)
+                kind = "estimated average over" if estimated else "average on"
+                self._chart_note.set_text(f"Latest recommendation: {kind} {scope.lower()}")
+                point = (snapshot.total_evaluations, score, fully_tested)
                 if self._score_history and self._score_history[-1][0] == point[0]:
                     self._score_history[-1] = point
                 else:
@@ -1110,6 +1131,7 @@ class LiveParetoPlot:
         self.total_cells = combinations * self.total_questions
         if self.scalar:
             self.warm_total = combinations * selector.warm_size if rolling else None
+            self._estimates_full_dataset_score = rolling
             self._render_chart()
         self._render_status()
         updates = Queue()

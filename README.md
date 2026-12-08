@@ -38,7 +38,7 @@
 
 The HotpotQA segment visualizes a recorded AgentOpt run using real evaluation records. It shows how Cost-Coupled Gittins (CC-Gittins), AgentOpt's core algorithm for multi-objective model recommendation, explores quality–cost trade-offs.
 
-The video uses a custom layout. To follow your own evaluation, open the [live score chart or Pareto view](#watch-and-resume-your-search).
+Explore the [recorded benchmark results](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) in your browser. To watch the quality–cost frontier update during your own evaluation, run the [Quick Start](#quick-start) on a local desktop.
 
 ## Why AgentOpt
 
@@ -124,7 +124,7 @@ selector = ModelSelector(
     upload=False,  # keep results and traces on this machine
     max_search_cost_usd=1.0,  # soft limit on evaluation spending
 )
-results = selector.select_best(show_ui=False)
+results = selector.select_best()
 
 for candidate in results.get_recommendations():
     print(candidate.combo, candidate.conservative_accuracy,
@@ -167,7 +167,9 @@ In Python, pass the same controls to `ModelSelector`.
 
 ### Watch and resume your search
 
-In a desktop script, call `selector.select_best(show_ui=True)` to open the live chart. Single-objective Gittins plots the recommended configuration’s estimated mean score against the percentage of configuration–question pairs evaluated and marks the initial sampling phase. The two-objective view plots quality against estimated deployment cost per 1,000 queries. Use **Pause**, **Continue**, or **Finish** in either window. In the benchmark CLI, Ctrl+C also requests a finish after scheduled work completes.
+On a local desktop with an interactive Matplotlib backend, `select_best()` opens the live chart automatically. The benchmark CLI does the same in an interactive terminal. The Quick Start shows quality against estimated deployment cost per 1,000 queries. In single-objective Gittins, the chart shows the recommended configuration’s estimated mean score against the percentage of configuration–question pairs evaluated and marks the initial sampling phase.
+
+Use **Pause**, **Continue**, or **Finish** in either window. Once the run finishes, close the chart to let the Quick Start print its recommendation. Headless runs continue without a window. To use terminal output only on a desktop, pass `show_ui=False` in Python or `--no-live-plot` on the CLI. Ctrl+C in the CLI requests a finish after scheduled work completes.
 
 Gittins saves completed evaluations in a SQLite checkpoint. The CLI defaults to `<output>.checkpoint.sqlite3`. Run the same command to resume, or raise a budget to extend the run. Saved evaluations count toward the total and the single-objective chart restores its score history. With sharing enabled, reopening an unchanged snapshot for the same receiver and sharing settings skips a new upload. See [checkpoint settings and limits](docs/getting-started/your-benchmark.md#continue-after-closing-the-window).
 

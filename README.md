@@ -44,8 +44,8 @@ The video uses a custom layout. To follow your own evaluation, open the [live sc
 
 Choosing models for an agent means balancing quality, deployment cost, and latency across its workflow. For example, with 10 candidate models for each of three roles, there are already **1,000 configurations** to compare. Each configuration assigns a model to each role in the workflow. AgentOpt helps you explore those choices using your own benchmark.
 
-- **Cost-efficient model selection and recommendation** — use single-objective mode to select one configuration for your scoring objective, or multi-objective mode to explore estimated quality–cost trade-offs. Allocate evaluations using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
 - **Usage, cost, and latency tracking** — record per-call token usage and API latency, and estimate costs from token counts and model pricing. Use the [tracker](docs/api/tracker.md) independently or alongside model selection.
+- **Cost-efficient model recommendation** — use single-objective mode to select one configuration for your scoring objective, or multi-objective mode to explore estimated quality–cost trade-offs. Allocate evaluations using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
 - **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
 
 Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), introduces **Cost-Coupled Gittins (CC-Gittins)** for cost-efficient multi-objective model recommendation. The [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) provides the algorithm and experiment code.

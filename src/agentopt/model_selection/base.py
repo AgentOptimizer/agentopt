@@ -1699,7 +1699,9 @@ class BaseModelSelector(ABC):
     def _queue_sdk_result(self, result, endpoint):
         from ..submission_client import submit_sdk_result
         try:
-            submit_sdk_result(result, name=self._benchmark_name, endpoint=endpoint)
+            submit_sdk_result(result, name=self._benchmark_name, endpoint=endpoint,
+                              checkpoint=getattr(self, "checkpoint_path", None) is not None,
+                              restored_only=0 < result.total_evaluations == getattr(self, "restored_cells", 0))
         except (OSError, ValueError, sqlite3.Error) as exc:
             logger.warning("Could not prepare submission: %s", exc)
 

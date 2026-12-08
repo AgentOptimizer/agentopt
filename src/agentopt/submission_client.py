@@ -29,7 +29,7 @@ def team_endpoint():
     return https_endpoint(value) if value else None
 
 
-def submit_sdk_result(result, *, name, endpoint):
+def submit_sdk_result(result, *, name, endpoint, checkpoint=False, restored_only=False):
     from .model_selection.base import save_json
     from .submission_outbox import enqueue_submission
 
@@ -39,10 +39,14 @@ def submit_sdk_result(result, *, name, endpoint):
     doc["consent"]["notice_version"] = PUBLIC_NOTICE
     directory = Path.home() / ".agentopt" / "submissions"
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / (doc["submission_id"] + ".json")
-    save_json(path, doc)
-    enqueue_submission(doc, endpoint=endpoint)
-    print(f"Queued background upload. Local submission: {path}", flush=True)
+    def save(document):
+        path = directory / (document["submission_id"] + ".json")
+        save_json(path, document)
+        print(f"Local submission: {path}", flush=True)
+
+    queued = enqueue_submission(doc, endpoint=endpoint, checkpoint=checkpoint, save_local=save,
+                                previous_files=directory.glob("*.json") if restored_only else ())
+    print("Queued background upload." if queued else "Unchanged checkpoint; no new upload.", flush=True)
 
 
 class SubmissionUploadError(RuntimeError):

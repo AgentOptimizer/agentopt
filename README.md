@@ -38,7 +38,7 @@
 
 The HotpotQA segment visualizes a recorded AgentOpt run using real evaluation records. It shows how Cost-Coupled Gittins (CC-Gittins), AgentOpt's core algorithm for multi-objective model recommendation, explores quality–cost trade-offs.
 
-Its presentation layout is designed for the video rather than captured from the current product interface. To watch your own search as evaluations finish, [run the live Pareto view](docs/getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
+The video uses a custom layout. To follow your own evaluation, open the [live score chart or Pareto view](#watch-and-resume-your-search).
 
 ## Why AgentOpt
 
@@ -52,29 +52,29 @@ Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recomme
 
 **Latency can also be an objective.** In the package, [single-objective selection](docs/api/selectors.md#combined-objective-optional-costlatency-weights) supports `lambda_latency` alongside the quality score and an optional cost penalty; `objective_mode="multi"` currently recommends quality–cost trade-offs. The companion codebase supports **quality–cost–latency Pareto recommendation**.
 
-Selection and recommendation compare configurations before deployment.
+The default selector is single-objective Gittins. Both objective modes also offer random baselines that sample whole configurations or shared questions. Single-objective runs additionally support UCB and optional Bayesian optimization. [Selection algorithms](docs/concepts/algorithms.md)
 
 **Routing (under development)** aims to choose a model for each LLM call during execution. See the [routing development reference](docs/api/router.md) for the current interfaces and limitations.
 
 ## Installation
 
-Requires **Python 3.12+**. Install the published PyPI release with:
+Requires **Python 3.12+**. To install the published PyPI release:
 
 ```bash
-pip install agentopt-py
+python -m pip install agentopt-py
 ```
 
-The example below targets the code in this checkout. From the repository root, install it with the OpenAI SDK:
+For the Quick Start and benchmark commands below, install this checkout and the OpenAI SDK from the repository root:
 
 ```bash
-python -m pip install -e . openai
+python -m pip install . openai
 ```
 
 See [installation options](docs/getting-started/installation.md) for requirements and development setup.
 
 ## Quick Start
 
-This example compares models for a planner and a solver, returns a Pareto recommendation set, and chooses a configuration under a deployment budget. Set `OPENAI_API_KEY` first and use models available to your account; the example makes real model API calls.
+This example compares nine planner–solver configurations, returns quality–cost Pareto recommendations, and selects one under a deployment budget. Set `OPENAI_API_KEY` first and use models available to your account. The example calls the model provider and keeps evaluation results local.
 
 ```python
 from openai import OpenAI
@@ -121,7 +121,7 @@ selector = ModelSelector(
     eval_fn=eval_fn,
     dataset=dataset,
     objective_mode="multi",
-    upload=False,  # run locally
+    upload=False,  # keep results and traces on this machine
     max_search_cost_usd=1.0,  # soft limit on evaluation spending
 )
 results = selector.select_best(show_ui=False)
@@ -145,13 +145,31 @@ else:
 
 For one recommendation based on your scoring objective, use `objective_mode="single"` and `results.get_best_combo()`. Single-objective mode is the API default. See the [step-by-step tutorial](docs/getting-started/quickstart.md) for the agent, dataset, and scorer contracts.
 
-For recorded model measurements and single-objective selector comparisons, see the [benchmark results](docs/benchmark-results/index.md#single-objective-evaluation-scope).
+For recorded model measurements and single-objective selector comparisons, see the [benchmark results](docs/benchmark-results/index.md).
+
+### When does Gittins stop?
+
+For a single-objective run, you can set a dollar budget, limit the fraction of evaluations, or let Gittins stop on its recommendation. The following command combines all three on the 10-question sample with two models.
+
+```bash
+agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models gpt-4o-mini gpt-4.1-nano \
+  --method gittins --objective-mode single --max-search-cost-usd 1.00 \
+  --evaluation-fraction 0.75 --stop-on-recommendation --output single.json --no-upload
+```
+
+In Python, pass the same controls to `ModelSelector`.
+
+- `max_search_cost_usd=1.00` gives the search a soft $1 budget. Gittins checks recorded spending and the estimated cost of the next batch. Work already in flight can take spending over $1.
+- `observation_budget_fraction=0.75` allows up to 15 evaluations here (0.75 × 2 configurations × 10 questions). Gittins rounds the allowance up to a whole configuration–question pair. It must cover initial sampling (eight pairs here). A run can finish below 15 if the next batch would exceed the allowance.
+- `stop_on_recommendation=True` lets single-objective Gittins finish as soon as it advises stopping, even with budget left. By default it reports that advice and keeps searching.
+
+**For two objectives** (quality and cost), use `--objective-mode multi`, omit the single-objective `--stop-on-recommendation` flag, and choose a separate output such as `--output multi.json` for its checkpoint. Both budgets work the same way. The Pareto search continues until a budget prevents further evaluation, you stop it, or all configuration–question pairs have been evaluated.
 
 ### Watch and resume your search
 
-In a desktop script, change the call to `selector.select_best(show_ui=True)` to open the live Pareto chart. You can inspect recommendations, pause, continue, or finish after in-flight work completes.
+In a desktop script, call `selector.select_best(show_ui=True)` to open the live chart. Single-objective Gittins plots the recommended configuration’s estimated mean score against the percentage of configuration–question pairs evaluated and marks the initial sampling phase. The two-objective view plots quality against estimated deployment cost per 1,000 queries. Use **Pause**, **Continue**, or **Finish** in either window. In the benchmark CLI, Ctrl+C also requests a finish after scheduled work completes.
 
-Gittins saves progress automatically when the workflow supports checkpointing. Re-running the same setup from the same working directory can restore saved evaluations. See [live chart controls](docs/getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier) and [continuation settings and limits](docs/getting-started/your-benchmark.md#continue-after-closing-the-window).
+Gittins saves completed evaluations in a SQLite checkpoint. The CLI defaults to `<output>.checkpoint.sqlite3`. Run the same command to resume, or raise a budget to extend the run. Saved evaluations count toward the total and the single-objective chart restores its score history. With sharing enabled, reopening an unchanged snapshot for the same receiver and sharing settings skips a new upload. See [checkpoint settings and limits](docs/getting-started/your-benchmark.md#continue-after-closing-the-window).
 
 ### Use your own workflow
 
@@ -159,23 +177,24 @@ Provide your agent class, candidate models for each role, evaluation examples, a
 
 The [Run Your Benchmark guide](docs/getting-started/your-benchmark.md) covers loading JSONL examples, connecting your agent, setting budgets, and saving results. For a command-line entry point, use [the benchmark runner](examples/selection/README.md#run-your-own-benchmark).
 
-From the repository root, run the sample with models available to your account:
+The runner accepts a JSONL file with one `{"input": "...", "expected": "..."}` pair per line. From the repository root, compare two models on the bundled sample:
 
 ```bash
-agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models gpt-4o-mini --output results.json
+agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models gpt-4o-mini gpt-4.1-nano --output results.json
 ```
 
 | For this run | Append to the command |
 | --- | --- |
 | Show the frontier in the Explorer using metrics only | `--confirm-sharing --share-numerical-results --no-share-text` |
-| Also share questions, model inputs and outputs, workflow records and final answers privately | `--confirm-sharing --share-numerical-results --share-text` |
+| Share metrics publicly and questions, answers and captured traces privately | `--confirm-sharing --share-numerical-results --share-text` |
+| Share questions, answers and captured traces privately only | `--confirm-sharing --no-share-numerical-results --share-text` |
 | Evaluate and save results locally | `--no-upload` |
 
-In a terminal, the first run asks two independent yes/no questions before evaluation. In CI, supply a choice or use one saved for the same receiver. All modes save local evaluation traces under `~/.agentopt/traces/<run-id>/`. For unattended Python, pass `sharing=SharingOptions(numerical_results=True, questions_and_responses=False)` for the Explorer, or `upload=False` for local evaluation. See [sharing settings](docs/submission-format.md#two-consent-options).
+On first use with a receiver, the terminal asks separately about metrics and private text. In CI, supply a choice or use one saved for that receiver. Evaluations save local traces under `~/.agentopt/traces/<run-id>/`, including when uploads are off. For unattended Python, import `SharingOptions` from `agentopt` and pass `sharing=SharingOptions(numerical_results=True, questions_and_responses=False)` for the Explorer, or `upload=False` to keep results local. See [sharing settings](docs/submission-format.md#two-consent-options).
 
 ## Frameworks and examples
 
-Examples cover OpenAI Agents SDK, LangChain, LangGraph, CrewAI, LlamaIndex, AG2, and plain Python with an OpenAI-compatible API. Command-line examples include Gemini CLI, OpenHarness, Terminal Bench, and OpenClaw. Availability and setup vary by framework and feature; consult the example notes.
+Examples cover OpenAI Agents SDK, LangChain, LangGraph, CrewAI, LlamaIndex, AG2, and plain Python with an OpenAI-compatible API. Command-line examples include Gemini CLI, OpenHarness, Terminal Bench, and OpenClaw. Each [selection example](examples/selection/local/) lists its framework or CLI prerequisites.
 
 | What you want to do | Start here |
 |---|---|
@@ -190,7 +209,8 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 
 | Topic | Reference |
 |---|---|
-| Recorded Pareto frontiers, including latency views | [Pareto Explorer](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) |
+| Recorded benchmarks, shared numerical runs, and latency views where measurements are available | [Pareto Explorer](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) |
+| What gets saved locally, shared privately, or displayed publicly | [Submission format and sharing options](docs/submission-format.md#two-consent-options) |
 | Data, scoring, live recommendations, stopping, and continuation | [Run Your Benchmark](docs/getting-started/your-benchmark.md) |
 | CC-Gittins algorithm and multi-objective experiments | [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676) (algorithm paper) and [companion codebase](https://github.com/AgentOptimizer/agentopt-research) |
 | Algorithms, objective modes, and evaluation strategy | [Selection Algorithms](docs/concepts/algorithms.md) |
@@ -203,8 +223,9 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 
 ## News
 
-[2026/04] Version 0.1.0 released. Read the [*AgentOpt v0.1 Technical Report: Client-Side Optimization for LLM-Based Agent*](https://arxiv.org/abs/2604.06296).
+- April 2026 — [*AgentOpt v0.1 Technical Report: Client-Side Optimization for LLM-Based Agent*](https://arxiv.org/abs/2604.06296).
+- March 2026 — [AgentOpt 0.1.0 released on PyPI](https://pypi.org/project/agentopt-py/0.1.0/).
 
 ## License
 
-Apache 2.0
+[Apache License 2.0](LICENSE)

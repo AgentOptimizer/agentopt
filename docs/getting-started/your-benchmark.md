@@ -21,13 +21,12 @@ passing them to the selector; `dataset` does not accept a filename or a generato
 For this format, the example runner below supplies a validated loader:
 
 ```python
-from examples.selection.benchmark_runner import load_dataset
+from agentopt.benchmark_runner import load_dataset
 
 dataset = load_dataset("my_benchmark.jsonl")
 ```
 
-That import is for a repository checkout. In your own application, the basic
-conversion is:
+For custom records, you can also load and score them in your application:
 
 ```python
 import json
@@ -61,7 +60,7 @@ selection and a separate held-out set when reporting generalization performance.
 ## Try a complete terminal run
 
 The repository includes
-[`benchmark_runner.py`](https://github.com/AgentOptimizer/agentopt/blob/main/examples/selection/benchmark_runner.py)
+[`benchmark_runner.py`](https://github.com/AgentOptimizer/agentopt/blob/main/src/agentopt/benchmark_runner.py)
 and a small illustrative dataset. From the repository root, install the checkout
 and the OpenAI SDK in a Python 3.12+ environment:
 
@@ -82,11 +81,13 @@ Set `OPENAI_API_KEY` in your environment. The following command makes real API
 calls; replace the model names with ones available to your account:
 
 ```bash
-python examples/selection/benchmark_runner.py \
+agentopt-benchmark \
   --dataset examples/selection/benchmark_sample.jsonl \
   --models gpt-4o-mini gpt-4.1-nano \
   --output results.json
 ```
+
+From a checkout, `python examples/selection/benchmark_runner.py` accepts the same arguments.
 
 | For this run | Append to the command |
 | --- | --- |

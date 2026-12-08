@@ -1,11 +1,11 @@
 """User benchmark loading and a terminal stop through the real selection loop."""
 
 import asyncio
-import importlib.util
 import json
 import signal
 import socket
 import sqlite3
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -16,14 +16,19 @@ import pytest
 import httpx
 
 import agentopt
-from agentopt import submission_outbox
+from agentopt import benchmark_runner as runner, submission_outbox
 from tests.test_gittins import RecordingTracker, make_selector
 
 
 SCRIPT = Path(__file__).parents[1] / "examples" / "selection" / "benchmark_runner.py"
-spec = importlib.util.spec_from_file_location("benchmark_runner", SCRIPT)
-runner = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(runner)
+
+
+@pytest.mark.parametrize("entry", [[str(SCRIPT)], ["-m", "agentopt.benchmark_runner"]])
+def test_runner_help_outside_checkout(entry, tmp_path):
+    result = subprocess.run(
+        [sys.executable, *entry, "--help"], cwd=tmp_path, capture_output=True, text=True, check=True,
+    )
+    assert "--objective-mode" in result.stdout
 
 
 def test_progress_displays_model_alias_verbatim(capsys):

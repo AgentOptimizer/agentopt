@@ -21,6 +21,11 @@ from pathlib import Path
 from threading import Event, Lock
 
 from agentopt.model_selection.base import save_json
+from agentopt.model_selection.stop_reasons import (
+    STOP_REASON_MESSAGES as STOP_REASON_MESSAGES,
+    final_stop_message,
+    stop_reason_message as stop_reason_message,
+)
 from agentopt.sharing_preferences import add_sharing_arguments, cli_sharing
 from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, https_endpoint, team_endpoint
 from agentopt.submission_outbox import enqueue_submission, resume_pending
@@ -279,24 +284,6 @@ def selector_options(args):
     return options
 
 
-STOP_REASON_MESSAGES = {
-    "user_stopped": "You requested a stop.",
-    "question_budget": "The remaining evaluation allowance cannot cover the next batch.",
-    "search_cost_budget": "The search cost limit was reached, or the next batch would exceed it.",
-    "search_cost_unknown": "A request may have incurred an unknown charge. The dollar limit prevents scheduling another batch.",
-    "warm_start_budget": "The budget was reached during initial sampling; recommendations may not be available.",
-    "gittins_stop": "The search ended on Gittins stopping advice.",
-    "all_arms_completed": "All configurations have been evaluated on every test question.",
-    "direction_eta_numerical_floor": "The multi-objective search reached its numerical stopping limit.",
-    "evaluation_failed": "The evaluation batch produced no usable results.",
-    "completed": "The search completed.",
-}
-
-
-def stop_reason_message(reason):
-    return STOP_REASON_MESSAGES.get(reason, (reason or "The search ended.").replace("_", " "))
-
-
 def show_progress(snapshot, *, total_questions):
     cost = "unavailable" if snapshot.selection_cost is None else f"${snapshot.selection_cost:.6f}"
     if snapshot.is_final and getattr(snapshot, "unmeasured_failed_attempts", 0):
@@ -338,7 +325,7 @@ def show_progress(snapshot, *, total_questions):
         print("Stopping advice: Gittins suggests that further evaluation may not be worth its cost.", flush=True)
         print("The search can continue unless automatic stopping is enabled or a stop is requested.", flush=True)
     if snapshot.is_final:
-        print(f"Reason: {stop_reason_message(snapshot.stop_reason)}", flush=True)
+        print(f"Reason: {final_stop_message(snapshot)}", flush=True)
         if snapshot.search_cost_overshoot_usd > 0:
             print(f"Search cost limit exceeded by: ${snapshot.search_cost_overshoot_usd:.6f}", flush=True)
 

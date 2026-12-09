@@ -16,6 +16,7 @@ from threading import Event, Thread, current_thread, main_thread
 from textwrap import wrap
 
 from ..model_selection.score_history import ScoreCheckpoint
+from ..model_selection.stop_reasons import final_stop_message
 
 
 BG = "#f4f6f5"
@@ -154,7 +155,7 @@ class LiveParetoPlot:
         self.finish_requested = False
         self._warming_up = True
         self._budget_limited_warmup = False
-        self._stop_reason = ""
+        self._finish_message = ""
         self._recommendations = []
         self._selected_combination = None
         self._chart_labels = []
@@ -574,7 +575,7 @@ class LiveParetoPlot:
         phase = ("Finished" if self.finished else "Finishing…" if self.finish_requested
                  else "Paused" if self._pause_active else "Pausing…" if self.paused
                  else "Initial sampling" if self._warming_up else "Searching")
-        status = (phase, self.total_cells, self._last_evaluations, self._last_spent, len(self._recommendations), self._stop_reason, self._saved_results, self._pending_batch_evaluations)
+        status = (phase, self.total_cells, self._last_evaluations, self._last_spent, len(self._recommendations), self._finish_message, self._saved_results, self._pending_batch_evaluations)
         if self.scalar:
             status += (self._score_label(),)
         if status == self._last_status:
@@ -589,10 +590,7 @@ class LiveParetoPlot:
             artist.set_text(value)
         detail = "Recommendations update after each completed evaluation batch."
         if self.finished:
-            detail = {
-                "user_stopped": "Stopped by user",
-                "direction_eta_numerical_floor": "CC-Gittins reached its stopping criterion. Recommendations are ready.",
-            }.get(self._stop_reason, (self._stop_reason or "completed").replace("_", " ").capitalize())
+            detail = self._finish_message
         elif self.finish_requested:
             detail = "Finishing scheduled evaluations. Results will be saved when they complete."
         elif self._pause_active:
@@ -979,7 +977,6 @@ class LiveParetoPlot:
     def update(self, snapshot):
         was_warming_up = self._warming_up
         self._warming_up = snapshot.stop_reason == "warming_up"
-        self._stop_reason = snapshot.stop_reason
         self._pending_batch_evaluations = getattr(snapshot, "pending_batch_evaluations", 0)
         self._last_evaluations = snapshot.total_evaluations
         spend = snapshot.selection_cost
@@ -996,6 +993,8 @@ class LiveParetoPlot:
         matrix = getattr(snapshot, "matrix", None)
         if self.total_cells is None and matrix is not None:
             self.total_cells = len(matrix.configurations) * len(matrix.question_ids)
+        if snapshot.is_final:
+            self._finish_message = final_stop_message(snapshot, total_cells=self.total_cells)
         if self.scalar:
             if prefix := getattr(snapshot, "_history_prefix", ()):
                 self._score_history = list(prefix)

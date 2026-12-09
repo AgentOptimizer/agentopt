@@ -406,9 +406,31 @@ def test_pause_continue_and_finish_control_real_selection(tmp_path, mode):
     assert (tmp_path / "stopped.png").read_bytes().startswith(b"\x89PNG")
 
 
+@pytest.mark.parametrize("mode", ["single", "multi"])
+def test_evaluation_limit_explained_in_window_and_terminal(mode, capsys):
+    from types import SimpleNamespace
+    from agentopt.benchmark_runner import show_progress
+
+    snapshot = SimpleNamespace(
+        is_final=True, stop_reason="question_budget", total_evaluations=36, selection_cost=0.,
+        matrix=SimpleNamespace(configurations=range(6), question_ids=range(12)),
+        objective_mode=mode, get_best=lambda: None, get_recommendations=lambda: [],
+        stop_recommended=False, search_cost_overshoot_usd=0.,
+    )
+    view = LiveParetoPlot(total_questions=12, objective_mode=mode, show_window=False)
+    try:
+        view.update(snapshot)
+        message = "The next batch would exceed the evaluation limit. Completed 36 of 72 evaluations (50%)."
+        assert " ".join(view.detail_text.get_text().split()) == message
+        show_progress(snapshot, total_questions=12)
+        assert f"Reason: {message}" in capsys.readouterr().out
+    finally:
+        view.plt.close(view.figure)
+
+
 @pytest.mark.parametrize(("reason", "message"), [
-    ("user_stopped", "Stopped by user"),
-    ("direction_eta_numerical_floor", "CC-Gittins reached its stopping criterion.\nRecommendations are ready."),
+    ("user_stopped", "You requested a stop."),
+    ("direction_eta_numerical_floor", "The search reached its numerical stopping limit."),
 ])
 def test_final_export_survives_closed_window_dimensions(tmp_path, reason, message):
     from types import SimpleNamespace
@@ -654,6 +676,9 @@ def test_partial_frontier_displays_feasible_score_and_small_positive_cost(bounds
         assert (tmp_path / "frontier.png").is_file()
         assert view.metric_values[0].get_text() == "63.33%"
         assert view.evaluation_count.get_text() == "19 / 30"
+        assert " ".join(view.detail_text.get_text().split()) == (
+            "The next batch would exceed the evaluation limit. Completed 19 of 30 evaluations (63.33%)."
+        )
         assert view.axis.get_ylabel() == "Estimated quality"
         assert any(f"Estimated quality {shown:.3f}  ·  $0.000203 / 1k" in t.get_text()
                    for t in view.recommendation_axis.texts)

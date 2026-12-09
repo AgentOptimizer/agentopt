@@ -1012,11 +1012,7 @@ class LiveParetoPlot:
                     row = next(r for r in snapshot.results if r.model_name == point.second.model_name)
                     self._ranked.append((row, point.second))
                 if point.first.sd is not None:
-                    note = "Uncertainty bands: benchmark mean ± 1 posterior std"
-                    if (point.second and point.second.upper is not None
-                            and point.first.lower > point.second.upper):
-                        note += "  ·  Rank 1 LCB > rank 2 UCB"
-                    self._chart_note.set_text(note)
+                    self._chart_note.set_text("Uncertainty bands: benchmark mean ± 1 posterior std")
                 if self._score_history and self._score_history[-1].evaluations == point.evaluations:
                     self._score_history[-1] = point
                 else:

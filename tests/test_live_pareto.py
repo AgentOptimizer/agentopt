@@ -220,10 +220,10 @@ def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_
         update(2, [("A", .65, .1, 2)])
         assert len(view.axis.collections) == 1 and view._score_history[-1].second is None
         update(6, [("A", .68, .12, 3), ("B", .63, .1, 3)])
-        assert "LCB >" not in view._chart_note.get_text()
+        band_label = "Uncertainty bands: benchmark mean ± 1 posterior std"
+        assert view._chart_note.get_text() == band_label
         update(14, [("B", .82, .02, 8), ("A", .65, .04, 6)], final=True)
-        assert view._chart_note.get_text() == (
-            "Uncertainty bands: benchmark mean ± 1 posterior std  ·  Rank 1 LCB > rank 2 UCB")
+        assert view._chart_note.get_text() == band_label
         assert [row.combo["solver"] for row, _ in view._ranked] == ["B", "A"]
         assert [point.first.model_name for point in view._score_history] == ["A", "A", "B"]
         card_text = [t.get_text() for t in view.recommendation_axis.texts]

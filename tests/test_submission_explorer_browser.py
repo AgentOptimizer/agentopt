@@ -391,9 +391,15 @@ def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
             if link == "#hotpotqa":
                 cards.nth(1).click()
             run = json.loads((docs / "assets/frontiers/data.json").read_text())["benchmarks"][0]
-            run.update(id="run-pending", name="Submitted QA")
+            run.update(id="run-pending", name="Submitted QA", group="Submitted runs",
+                       submission_id="01234567-test", evaluated_cells=8, total_cells=8)
             page.evaluate("data => window.deliver(data)", {"benchmarks": [run]})
             cards.nth(8).wait_for()
             assert ("MathQA" if link == "#hotpotqa" else "Submitted QA") in page.locator("#bname").inner_text()
+            cards.nth(8).click()
+            assert page.locator("#bname").inner_text() == "Submitted QA"
+            assert "8/8 cells" in page.locator("#bmeta").inner_text()
+            assert "01234567" not in page.locator("#fr-app").inner_text()
+            assert "#run-pending" in page.url
         finally:
             browser.close()

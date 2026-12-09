@@ -560,7 +560,7 @@ def test_resumed_scalar_window_preserves_previous_score_points(tmp_path):
     complete, final, _ = run()
     reopened, again, tracker = run()
     assert len(first) > 1 and complete[:len(first)] == first
-    assert any(point[3] is not None for point in complete)
+    assert any(point.second is not None and point.second.sd is not None for point in complete)
     assert again._first_stop == final._first_stop
     assert reopened == complete and not tracker.records
     assert partial.total_evaluations < again.total_evaluations == final.total_evaluations

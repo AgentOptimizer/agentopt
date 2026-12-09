@@ -14,6 +14,8 @@ from queue import Empty, Queue
 from threading import Event, Thread, current_thread, main_thread
 from textwrap import wrap
 
+from ..model_selection.score_history import ScoreCheckpoint
+
 
 BG = "#f4f6f5"
 PANEL = "#ffffff"
@@ -59,31 +61,6 @@ def _wrap_label(label, figure, font, size, available_width):
         lines.append(label[:end])
         label = label[end:].lstrip()
     return lines
-
-
-def recommended_score(snapshot, best):
-    for candidate in getattr(snapshot, "recommendations", ()):
-        if candidate.model_name == best.model_name:
-            return candidate.accuracy, candidate.observed_samples
-    return best.accuracy, len(best.datapoint_results)
-
-
-def second_rank(snapshot, best):
-    """Return the eligible runner-up and its score on the same scale as rank one."""
-    rows = getattr(snapshot, "results", ())
-    if hasattr(snapshot, "recommendations"):
-        candidate = getattr(snapshot, "_runner_up", None)
-        if candidate is not None:
-            row = next(r for r in rows if r.model_name == candidate.model_name)
-            return row, candidate.accuracy
-    else:
-        from ..model_selection.base import BaseModelSelector
-        remaining = [r for r in rows if r.model_name != best.model_name]
-        ranked = BaseModelSelector._find_best(remaining)
-        if ranked is not None:
-            row = next(r for r in remaining if r.model_name == ranked[0])
-            return row, row.accuracy
-    return None, None
 
 
 def local_desktop_available(*, cli=False):
@@ -679,7 +656,7 @@ class LiveParetoPlot:
             ax.set_ylabel(ylabel, color=TEXT, fontfamily=self.font, labelpad=8)
             ax.set_xlabel("Entries evaluated (%)", color=TEXT, fontfamily=self.font, labelpad=9)
             coverage = 100 * self._last_evaluations / self.total_cells if self.total_cells else 0
-            start = (100 * self._score_history[0][0] / self.total_cells
+            start = (100 * self._score_history[0].evaluations / self.total_cells
                      if self.warm_total and self._score_history and self.total_cells else 0)
             stop_x = (100 * self._first_stop / self.total_cells
                       if self._first_stop is not None and self.total_cells else None)
@@ -695,12 +672,21 @@ class LiveParetoPlot:
             ax.set_xticks(ticks)
             ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.4g}%"))
             if self._score_history and self.total_cells:
-                counts, ys, fully_tested, seconds = zip(*self._score_history)
-                xs = [100 * count / self.total_cells for count in counts]
-                ax.plot(xs, ys, color=MINT, linewidth=2, marker=".", markersize=5, label="Rank 1", zorder=3)
-                if any(value is not None for value in seconds):
-                    ax.plot(xs, seconds, color="#9ba9ab", linewidth=1.6, marker=".", markersize=4,
-                            label="Rank 2", zorder=2)
+                xs = [100 * point.evaluations / self.total_cells for point in self._score_history]
+                ys = [point.first.mean for point in self._score_history]
+                for rank, color, width, marker_size in (("first", MINT, 2, 5), ("second", "#9ba9ab", 1.6, 4)):
+                    scores = [getattr(point, rank) for point in self._score_history]
+                    if not any(scores):
+                        continue
+                    first = rank == "first"
+                    ax.plot(xs, [s.mean if s else float("nan") for s in scores], color=color, linewidth=width,
+                            marker=".", markersize=marker_size, label="Rank 1" if first else "Rank 2",
+                            zorder=3 if first else 2)
+                    if any(s and s.sd is not None for s in scores):
+                        lows = [s.lower if s and s.sd is not None else float("nan") for s in scores]
+                        highs = [s.upper if s and s.sd is not None else float("nan") for s in scores]
+                        ax.fill_between(xs, lows, highs, color=color, alpha=.17 if first else .24, linewidth=0)
+                if any(p.second for p in self._score_history):
                     ax.legend(loc="best", fontsize=FONT_SMALL, frameon=False)
                 if stop_x is not None:
                     near_right = stop_x > (start + coverage) / 2
@@ -713,7 +699,8 @@ class LiveParetoPlot:
                 ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7,
                         clip_on=False)
                 ax.margins(y=.15)
-                measured = [(x, y) for x, y, full in zip(xs, ys, fully_tested) if full]
+                measured = [(x, p.first.mean) for x, p in zip(xs, self._score_history)
+                            if p.first.samples == self.total_questions]
                 if self._estimates_full_dataset_score and measured:
                     mx, my = zip(*measured)
                     ax.plot(mx, my, linestyle="none", marker="D", markersize=5, color=MINT,
@@ -796,7 +783,7 @@ class LiveParetoPlot:
         self._layout_chart_labels()
 
     def _score_label(self):
-        return f"{self._score_history[-1][1]:.4f}" if self._best and self._score_history else "—"
+        return f"{self._score_history[-1].first.mean:.4f}" if self._best and self._score_history else "—"
 
     def _render_legend(self, *, reveal_selection=False):
         from matplotlib.patches import FancyBboxPatch, Rectangle
@@ -843,9 +830,13 @@ class LiveParetoPlot:
                 role_lines.extend(_wrap_label(f"{role.replace('_', ' ').title()}: {model}",
                                               self.figure, self.font, role_font_size, available_width))
             if self.scalar:
-                observed = len(recommendation.datapoint_results)
-                label = "Estimated mean" if self._estimates_full_dataset_score and observed < self.total_questions else "Mean score"
-                role_lines.append(f"{label} {self._ranked[rank-1][1]:.4f}")
+                score = self._ranked[rank-1][1]
+                if score.sd is not None:
+                    role_lines.extend([f"Posterior mean {score.mean:.4f}  ·  SD {score.sd:.4f}",
+                                       f"LCB {score.lower:.4f}  ·  UCB {score.upper:.4f}"])
+                else:
+                    label = "Estimated mean" if self._estimates_full_dataset_score and score.samples < self.total_questions else "Mean score"
+                    role_lines.append(f"{label} {score.mean:.4f}")
             cards.append((rank, recommendation, role_lines, .098 + .048 * len(role_lines)))
 
         viewport_top, viewport_bottom = .86, .084
@@ -890,7 +881,9 @@ class LiveParetoPlot:
                             fontsize=role_font_size, fontfamily=self.font)
                 if self.scalar:
                     observed = len(recommendation.datapoint_results)
-                    detail = f"Observed mean {recommendation.accuracy:.4f}  ·  {observed}/{self.total_questions} tested"
+                    score = self._ranked[index-1][1]
+                    detail = (f"{score.samples}/{self.total_questions} tested" if score.sd is not None
+                              else f"Observed mean {recommendation.accuracy:.4f}  ·  {observed}/{self.total_questions} tested")
                 else:
                     cost, score = self._frontier_point(recommendation)
                     price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"
@@ -997,7 +990,8 @@ class LiveParetoPlot:
             if self._best is None or previous is None or self._best.model_name != previous.model_name:
                 self._legend_offset = 0
             if self._best is not None:
-                score, count = recommended_score(snapshot, self._best)
+                point = ScoreCheckpoint.from_snapshot(snapshot, self._best)
+                count = point.first.samples
                 estimated = self._estimates_full_dataset_score and count < self.total_questions
                 self.score_heading.set_text("ESTIMATED MEAN SCORE" if estimated else "AVERAGE SCORE")
                 fully_tested = count == self.total_questions
@@ -1009,12 +1003,17 @@ class LiveParetoPlot:
                 self.score_scope.set_text(scope)
                 kind = "estimated average over" if estimated else "average on"
                 self._chart_note.set_text(f"Latest recommendation: {kind} {scope.lower()}")
-                second, second_score = second_rank(snapshot, self._best)
-                self._ranked = [(self._best, score)]
-                if second is not None:
-                    self._ranked.append((second, second_score))
-                point = (snapshot.total_evaluations, score, fully_tested, second_score)
-                if self._score_history and self._score_history[-1][0] == point[0]:
+                self._ranked = [(self._best, point.first)]
+                if point.second:
+                    row = next(r for r in snapshot.results if r.model_name == point.second.model_name)
+                    self._ranked.append((row, point.second))
+                if point.first.sd is not None:
+                    note = "Quality bands: posterior mean ± 1 predictive SD"
+                    if (point.second and point.second.upper is not None
+                            and point.first.lower > point.second.upper):
+                        note += "  ·  Rank 1 LCB > rank 2 UCB"
+                    self._chart_note.set_text(note)
+                if self._score_history and self._score_history[-1].evaluations == point.evaluations:
                     self._score_history[-1] = point
                 else:
                     self._score_history.append(point)

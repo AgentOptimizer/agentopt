@@ -192,6 +192,79 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         view.plt.close(view.figure)
 
 
+def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    view = LiveParetoPlot(total_questions=10, total_combinations=2, objective_mode="single",
+                          show_window=False, output=tmp_path / "selection.png")
+
+    def update(count, ranked, final=False):
+        rows = [SimpleNamespace(model_name=name, combo={"solver": name}, accuracy=mean,
+                                datapoint_results=[None] * n) for name, mean, sd, n in ranked]
+        candidates = [SimpleNamespace(model_name=name, accuracy=mean, accuracy_std=sd, observed_samples=n)
+                      for name, mean, sd, n in ranked]
+        view.update(SimpleNamespace(total_evaluations=count, stop_reason="user_stopped" if final else "running",
+                                    get_best=lambda: rows[0], recommendations=candidates[:1], results=rows,
+                                    _runner_up=candidates[1] if len(rows) > 1 else None,
+                                    estimates_full_dataset_score=True, is_final=final, selection_cost=0))
+
+    saved_bands = []
+    save = view._save_plot
+
+    def capture_export():
+        saved_bands.extend(band.get_paths()[0].vertices.copy() for band in view.axis.collections)
+        save()
+
+    monkeypatch.setattr(view, "_save_plot", capture_export)
+    try:
+        update(2, [("A", .65, .1, 2)])
+        assert len(view.axis.collections) == 1 and view._score_history[-1].second is None
+        update(6, [("A", .68, .12, 3), ("B", .63, .1, 3)])
+        assert "LCB >" not in view._chart_note.get_text()
+        update(14, [("B", .82, .02, 8), ("A", .65, .04, 6)], final=True)
+        assert "Rank 1 LCB > rank 2 UCB" in view._chart_note.get_text()
+        assert [row.combo["solver"] for row, _ in view._ranked] == ["B", "A"]
+        assert [point.first.model_name for point in view._score_history] == ["A", "A", "B"]
+        assert [t.get_text() for t in view.recommendation_axis.texts].count("LCB 0.8000  ·  UCB 0.8400") == 1
+        for vertices, expected in zip(saved_bands, [(.56, .80, .80, .84), (.53, .73, .61, .69)], strict=True):
+            for x, bounds in [(30, expected[:2]), (70, expected[2:])]:
+                ys = [y for xx, y in vertices if xx == x]
+                assert (min(ys), max(ys)) == pytest.approx(bounds)
+        assert view.output.read_bytes().startswith(b"\x89PNG")
+    finally:
+        view.plt.close(view.figure)
+
+
+def test_single_arm_predictive_band_uses_only_evaluated_questions():
+    import math
+    from agentopt.model_selection.score_history import ScoreCheckpoint
+
+    selector, _ = make_selector(mode="single", outcomes={"cheap": lambda q: .2 * q}, count=6,
+                                batch_size=2, recommendation_min_samples=3)
+    history = []
+
+    def check(snapshot):
+        best = snapshot.get_best()
+        if best is None:
+            assert not snapshot.recommendations
+            return
+        point = ScoreCheckpoint.from_snapshot(snapshot, best)
+        assert point.second is None
+        n = len(best.datapoint_results)
+        observed = sum(dp.score for dp in best.datapoint_results)
+        latent_var = 1 / (1 / .04 + n / .25)
+        latent_mean = latent_var * (.5 / .04 + observed / .25)
+        mean = (observed + (6-n) * latent_mean) / 6
+        sd = math.sqrt((6-n)**2 * latent_var + (6-n) * .25) / 6
+        assert (point.first.mean, point.first.sd, point.first.lower, point.first.upper) == pytest.approx(
+            (mean, sd, mean-sd, mean+sd))
+        history.append(point)
+
+    selector.select_best(parallel=False, show_ui=False, on_update=check)
+    assert history[0].first.samples == 4 and history[0].first.sd > 0
+    assert history[-1].first.samples == 6 and history[-1].first.sd == 0
+
+
 @pytest.mark.parametrize("warm_cells", [3, 6, 12])
 def test_single_chart_marks_observed_warmup_coverage(warm_cells):
     from types import SimpleNamespace
@@ -211,7 +284,7 @@ def test_single_chart_marks_observed_warmup_coverage(warm_cells):
                                  datapoint_results=[None] * 2)
         snapshot.get_best = lambda: first
         snapshot.results = [first, second]
-        snapshot._runner_up = SimpleNamespace(model_name="two", accuracy=.62)
+        snapshot._runner_up = SimpleNamespace(model_name="two", accuracy=.62, observed_samples=2)
         snapshot.stop_reason = "running"
         snapshot.total_evaluations = warm_cells
         view.update(snapshot)
@@ -230,18 +303,19 @@ def test_single_chart_marks_observed_warmup_coverage(warm_cells):
         view.plt.close(view.figure)
 
 
-def test_pause_continue_and_finish_control_real_selection(tmp_path):
+@pytest.mark.parametrize("mode", ["single", "multi"])
+def test_pause_continue_and_finish_control_real_selection(tmp_path, mode):
     def measured(score):
         def run(_question):
             time.sleep(0.04)
             return score
         return run
 
-    selector, tracker = make_selector(count=12, outcomes={
+    selector, tracker = make_selector(count=12, mode=mode, outcomes={
         "cheap": measured(0.6), "middle": measured(0.8),
         "expensive": measured(0.9), "dominated": measured(0.5),
     })
-    plot = LiveParetoPlot(total_questions=12, warm_total=8,
+    plot = LiveParetoPlot(total_questions=12, warm_total=8, objective_mode=mode,
                           show_window=False, output=tmp_path / "stopped.png")
     plot.toggle_pause(None)
     updates = []

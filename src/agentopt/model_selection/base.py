@@ -1728,12 +1728,12 @@ class BaseModelSelector(ABC):
             snapshot.search_cost_overshoot_usd = max(0.0, snapshot.selection_cost - self._search_cost_limit)
         self._latest_results = snapshot
         if self._headless_scores is not None and (best := snapshot.get_best()) is not None:
-            from ..visualization.live_pareto import recommended_score
+            from ..visualization.live_pareto import recommended_score, second_rank
             for point in getattr(snapshot, "_history_prefix", ()):
                 self._headless_scores[point[0]] = point
             score, count = recommended_score(snapshot, best)
             self._headless_scores[snapshot.total_evaluations] = (
-                snapshot.total_evaluations, score, count == len(self.dataset))
+                snapshot.total_evaluations, score, count == len(self.dataset), second_rank(snapshot, best)[1])
         if self._on_update is not None:
             # User code cannot mutate the stored snapshot or algorithm state.
             decision = self._on_update(snapshot.model_copy(deep=True))

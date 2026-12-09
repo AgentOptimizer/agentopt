@@ -156,7 +156,7 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert view._chart_note.get_text() == "Latest recommendation: estimated average over all 10 questions"
         assert not view.axis.patches
         assert view.score_scope.get_text() == "All 10 questions"
-        assert {"planner", "large", "solver", "small", "3 / 10", "Average on 3 tested questions", "0.7000"} <= {
+        assert {"Planner: large", "Solver: small", "Estimated mean 0.7600", "Observed mean 0.7000  ·  3/10 tested"} <= {
             item.get_text() for item in view.recommendation_axis.texts}
         snapshot.estimates_full_dataset_score = False
         candidate.observed_samples = 2
@@ -202,26 +202,30 @@ def test_single_chart_marks_observed_warmup_coverage(warm_cells):
                                total_evaluations=2, get_best=lambda: None, recommendations=[])
     try:
         view.update(snapshot)
-        assert view.axis.texts[0].get_text() == f"Initial sampling · 2 / {warm_cells} evaluations"
-        def shaded_bounds():
-            marker = view.axis.patches[0]
-            return marker.get_path().get_extents(marker.get_transform() - view.axis.transAxes)
-        assert shaded_bounds().width == pytest.approx(.075)
-        assert view.axis.get_ylabel() == "Estimated mean score"
-        view._score_history = [(warm_cells, .7, False)]
+        assert view.progress_axis.get_visible() and not view.axis.get_visible()
+        assert view.progress_fill.get_width() == pytest.approx(2 / warm_cells)
+        assert view.empty_detail.get_text().startswith(f"2 / {warm_cells} evaluations")
+        first = SimpleNamespace(model_name="one", combo={"solver":"A"}, accuracy=.7,
+                                datapoint_results=[None] * 2)
+        second = SimpleNamespace(model_name="two", combo={"solver":"B"}, accuracy=.6,
+                                 datapoint_results=[None] * 2)
+        snapshot.get_best = lambda: first
+        snapshot.results = [first, second]
+        snapshot._runner_up = SimpleNamespace(model_name="two", accuracy=.62)
+        snapshot.stop_reason = "running"
         snapshot.total_evaluations = warm_cells
         view.update(snapshot)
-        start = 100 * warm_cells / 24
-        assert list(view.axis.get_xticks()) == [start]
-        assert shaded_bounds().width == pytest.approx(.075)
-        view._score_history.append((18, .9, False))
         snapshot.total_evaluations = 18
-        snapshot.stop_reason = "running"
+        snapshot._first_stop = 16
         view.update(snapshot)
-        assert view.axis.texts[0].get_text() == f"Initial sampling · 0–{start:g}%"
-        assert shaded_bounds().height == pytest.approx(1)
-        assert shaded_bounds().width == pytest.approx(.075)
-        assert view.axis.get_xticks()[[0, -1]].tolist() == [start, 75]
+        assert view.axis.get_visible() and not view.progress_axis.get_visible()
+        lines = {line.get_label(): line for line in view.axis.lines}
+        for rank, score in (("Rank 1", .7), ("Rank 2", .62)):
+            assert list(lines[rank].get_xdata()) == pytest.approx([100 * warm_cells / 24, 75])
+            assert list(lines[rank].get_ydata()) == [score, score]
+        stop, = [line for line in view.axis.lines if line.get_linestyle() == "--"]
+        assert list(stop.get_xdata()) == pytest.approx([100 * 16 / 24] * 2)
+        assert {"1", "2", "Solver: A", "Solver: B"} <= {t.get_text() for t in view.recommendation_axis.texts}
     finally:
         view.plt.close(view.figure)
 

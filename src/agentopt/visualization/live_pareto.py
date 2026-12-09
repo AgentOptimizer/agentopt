@@ -68,6 +68,24 @@ def recommended_score(snapshot, best):
     return best.accuracy, len(best.datapoint_results)
 
 
+def second_rank(snapshot, best):
+    """Return the eligible runner-up and its score on the same scale as rank one."""
+    rows = getattr(snapshot, "results", ())
+    if hasattr(snapshot, "recommendations"):
+        candidate = getattr(snapshot, "_runner_up", None)
+        if candidate is not None:
+            row = next(r for r in rows if r.model_name == candidate.model_name)
+            return row, candidate.accuracy
+    else:
+        from ..model_selection.base import BaseModelSelector
+        remaining = [r for r in rows if r.model_name != best.model_name]
+        ranked = BaseModelSelector._find_best(remaining)
+        if ranked is not None:
+            row = next(r for r in remaining if r.model_name == ranked[0])
+            return row, row.accuracy
+    return None, None
+
+
 def local_desktop_available(*, cli=False):
     """Check for a native GUI in a Python prompt or a terminal-launched CLI."""
     if current_thread() is not main_thread() or any(os.getenv(key) for key in ("SSH_CONNECTION", "SSH_TTY", "CI")):
@@ -119,6 +137,8 @@ class LiveParetoPlot:
         self._estimates_full_dataset_score = warm_total is not None
         self._best = None
         self._score_history = []
+        self._ranked = []
+        self._first_stop = None
         self.plt = plt
         available_fonts = {f.name for f in fontManager.ttflist}
         # Use the same glyph fallbacks for measuring, drawing and exporting user labels.
@@ -226,8 +246,6 @@ class LiveParetoPlot:
         self.scroll_axis = self.figure.add_axes((.946, .245, .012, .400), zorder=5)
         self.scroll_axis.set(xlim=(0, 1), ylim=(0, 1))
         self.scroll_axis.set_axis_off()
-        if self.scalar:
-            self.scroll_axis.set_position((.946, .202 + .515 * .44, .012, .515 * .32))
         self.scroll_axis.set_visible(not self.scalar)
         self.scroll_thumb, = self.scroll_axis.plot([.5, .5], [0, 1], color="#d4ddda",
                                                   linewidth=3, solid_capstyle="round")
@@ -628,70 +646,7 @@ class LiveParetoPlot:
         from matplotlib.ticker import FuncFormatter, MaxNLocator
 
         ax = self.axis
-        if self.scalar:
-            ax.clear()
-            ax.set_facecolor(BG)
-            ax.spines[["top", "right", "left"]].set_visible(False)
-            ax.spines["bottom"].set_color(EDGE)
-            ax.tick_params(length=0, colors=MUTED, labelsize=FONT_SMALL, pad=6)
-            ax.yaxis.grid(True, color=EDGE, linewidth=.8)
-            ax.set_axisbelow(True)
-            ylabel = "Estimated mean score" if self._estimates_full_dataset_score else "Mean score on tested questions"
-            ax.set_ylabel(ylabel, color=TEXT, fontfamily=self.font, labelpad=8)
-            ax.set_xlabel("Entries evaluated (%)", color=TEXT, fontfamily=self.font, labelpad=9)
-            coverage = 100 * self._last_evaluations / self.total_cells if self.total_cells else 0
-            start = (100 * self._score_history[0][0] / self.total_cells
-                     if self.warm_total and self._score_history and self.total_cells else 0)
-            span = coverage - start
-            sampling = bool(self.warm_total and self.total_cells)
-            # The shaded phase marker has a fixed visual width; data ticks start to its right.
-            phase_width = .075
-            if sampling:
-                width = span if self._score_history and span > 0 else 1
-                ax.set_xlim(start - width * phase_width / (1 - phase_width), start + width)
-            else:
-                ax.set_xlim(0, coverage or 1)
-            ticks = [start] if self._score_history or not sampling else []
-            if ticks and span > 0:
-                ticks.extend(x for x in MaxNLocator(nbins=4).tick_values(start, coverage)
-                             if start + span * .15 < x < coverage - span * .15)
-                ticks.append(coverage)
-            ax.set_xticks(ticks)
-            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.4g}%"))
-            if sampling:
-                sampled = min(self._last_evaluations, self.warm_total)
-                end = 100 * sampled / self.total_cells
-                label = (f"Initial sampling · {sampled:,} / {self.warm_total:,} evaluations"
-                         if sampled < self.warm_total else f"Initial sampling · 0–{end:.4g}%")
-                ax.add_patch(Rectangle((0, 0), phase_width, 1, transform=ax.transAxes,
-                                       facecolor="#d0e2df", linewidth=0, zorder=0))
-                ax.text(0, 1.02, label, transform=ax.transAxes, va="bottom",
-                        color=TEXT, fontfamily=self.font, fontsize=FONT_SMALL)
-            if self._score_history and self.total_cells:
-                counts, ys, fully_tested = zip(*self._score_history)
-                xs = [100 * count / self.total_cells for count in counts]
-                ax.plot(xs, ys, color=MINT, linewidth=2, marker=".", markersize=5)
-                ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7,
-                        clip_on=False)
-                ax.margins(y=.15)
-                measured = [(x, y) for x, y, full in zip(xs, ys, fully_tested) if full]
-                if self._estimates_full_dataset_score and measured:
-                    mx, my = zip(*measured)
-                    ax.plot(mx, my, linestyle="none", marker="D", markersize=5, color=MINT,
-                            markerfacecolor=PANEL, clip_on=False)
-                    last = measured[-1]
-                    near_left = last[0] < sum(ax.get_xlim()) / 2
-                    ax.annotate(f"{self.total_questions:,}/{self.total_questions:,} tested", last,
-                                xytext=(6 if near_left else -6, 8),
-                                textcoords="offset points", ha="left" if near_left else "right",
-                                color=TEXT, fontfamily=self.font, fontsize=FONT_SMALL)
-            else:
-                ax.set_yticks([])
-                if self._score_history:
-                    ax.text(.5, .5, "Total configuration count needed to show coverage", transform=ax.transAxes,
-                            ha="center", color=MUTED, fontfamily=self.font, fontsize=FONT_SMALL)
-            return
-        has_points = bool(self._recommendations)
+        has_points = bool(self._score_history) if self.scalar else bool(self._recommendations)
         ax.set_visible(has_points)
         self.empty_title.set_visible(not has_points)
         self.empty_detail.set_visible(not has_points)
@@ -711,6 +666,69 @@ class LiveParetoPlot:
                 self.progress_fill.set_width(fraction)
                 progress = f"{self._last_evaluations:,} / {self.warm_total:,} evaluations   ·   {fraction:.0%}"
             self.empty_detail.set_text(progress)
+            return
+        if self.scalar:
+            ax.clear()
+            ax.set_facecolor(BG)
+            ax.spines[["top", "right", "left"]].set_visible(False)
+            ax.spines["bottom"].set_color(EDGE)
+            ax.tick_params(length=0, colors=MUTED, labelsize=FONT_SMALL, pad=6)
+            ax.yaxis.grid(True, color=EDGE, linewidth=.8)
+            ax.set_axisbelow(True)
+            ylabel = "Estimated mean score" if self._estimates_full_dataset_score else "Mean score on tested questions"
+            ax.set_ylabel(ylabel, color=TEXT, fontfamily=self.font, labelpad=8)
+            ax.set_xlabel("Entries evaluated (%)", color=TEXT, fontfamily=self.font, labelpad=9)
+            coverage = 100 * self._last_evaluations / self.total_cells if self.total_cells else 0
+            start = (100 * self._score_history[0][0] / self.total_cells
+                     if self.warm_total and self._score_history and self.total_cells else 0)
+            stop_x = (100 * self._first_stop / self.total_cells
+                      if self._first_stop is not None and self.total_cells else None)
+            if stop_x is not None:
+                start = min(start, stop_x)
+            span = coverage - start
+            ax.set_xlim(start, coverage if coverage > start else start + 1)
+            ticks = [start]
+            if span > 0:
+                ticks.extend(x for x in MaxNLocator(nbins=4).tick_values(start, coverage)
+                             if start + span * .15 < x < coverage - span * .15)
+                ticks.append(coverage)
+            ax.set_xticks(ticks)
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.4g}%"))
+            if self._score_history and self.total_cells:
+                counts, ys, fully_tested, seconds = zip(*self._score_history)
+                xs = [100 * count / self.total_cells for count in counts]
+                ax.plot(xs, ys, color=MINT, linewidth=2, marker=".", markersize=5, label="Rank 1", zorder=3)
+                if any(value is not None for value in seconds):
+                    ax.plot(xs, seconds, color="#9ba9ab", linewidth=1.6, marker=".", markersize=4,
+                            label="Rank 2", zorder=2)
+                    ax.legend(loc="best", fontsize=FONT_SMALL, frameon=False)
+                if stop_x is not None:
+                    near_right = stop_x > (start + coverage) / 2
+                    ax.axvline(stop_x, color=MUTED, linestyle="--", linewidth=1)
+                    ax.annotate("Gittins stop", (stop_x, .96), xycoords=ax.get_xaxis_transform(),
+                                xytext=(-4 if near_right else 4, 0),
+                                textcoords="offset points", va="top",
+                                ha="right" if near_right else "left",
+                                fontsize=FONT_SMALL, color=TEXT)
+                ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7,
+                        clip_on=False)
+                ax.margins(y=.15)
+                measured = [(x, y) for x, y, full in zip(xs, ys, fully_tested) if full]
+                if self._estimates_full_dataset_score and measured:
+                    mx, my = zip(*measured)
+                    ax.plot(mx, my, linestyle="none", marker="D", markersize=5, color=MINT,
+                            markerfacecolor=PANEL, clip_on=False)
+                    last = measured[-1]
+                    near_left = last[0] < sum(ax.get_xlim()) / 2
+                    ax.annotate(f"{self.total_questions:,}/{self.total_questions:,} tested", last,
+                                xytext=(6 if near_left else -6, 8),
+                                textcoords="offset points", ha="left" if near_left else "right",
+                                color=TEXT, fontfamily=self.font, fontsize=FONT_SMALL)
+            else:
+                ax.set_yticks([])
+                if self._score_history:
+                    ax.text(.5, .5, "Total configuration count needed to show coverage", transform=ax.transAxes,
+                            ha="center", color=MUTED, fontfamily=self.font, fontsize=FONT_SMALL)
             return
         ax.clear()
         costs, scores = zip(*(self._frontier_point(rec) for rec in self._recommendations))
@@ -791,16 +809,15 @@ class LiveParetoPlot:
         ax.set_axis_off()
         ax.add_patch(FancyBboxPatch((.002, .035), .996, .963, transform=ax.transAxes,
             boxstyle="round,pad=0,rounding_size=0.025", facecolor=PANEL, edgecolor=EDGE))
-        if self.scalar:
-            self._render_best_configuration(ax)
-            return
         heading = f"{len(self._active_group)} combinations" if self._active_group else "Recommended combinations"
         ax.text(.055, .913, heading, color=TEXT, fontsize=15,
                 va="center", weight="bold", fontfamily=self.font, transform=ax.transAxes)
         if self._active_group:
             self._back_label = ax.text(.948, .913, "Show all", ha="right", va="center",
                 fontsize=FONT_MEDIUM, color=MINT, fontfamily=self.font, transform=ax.transAxes)
-        if not self._recommendations:
+        items = [row for row, score in self._ranked] if self.scalar else self._recommendations
+        self.scroll_axis.set_visible(bool(items))
+        if not items:
             self._legend_scroll_limit = self._legend_offset = 0.0
             self.scroll_thumb.set_ydata([0, 1])
             if self.finished:
@@ -818,13 +835,17 @@ class LiveParetoPlot:
         available_width = (.95 - text_left) * ax.bbox.width
 
         cards = []
-        for rank, recommendation in enumerate(self._recommendations, 1):
+        for rank, recommendation in enumerate(items, 1):
             if self._active_group and recommendation.model_name not in self._active_group:
                 continue
             role_lines = []
-            for role, model in recommendation.combo.items():
+            for role, model in (recommendation.combo or {"model": recommendation.model_name}).items():
                 role_lines.extend(_wrap_label(f"{role.replace('_', ' ').title()}: {model}",
                                               self.figure, self.font, role_font_size, available_width))
+            if self.scalar:
+                observed = len(recommendation.datapoint_results)
+                label = "Estimated mean" if self._estimates_full_dataset_score and observed < self.total_questions else "Mean score"
+                role_lines.append(f"{label} {self._ranked[rank-1][1]:.4f}")
             cards.append((rank, recommendation, role_lines, .098 + .048 * len(role_lines)))
 
         viewport_top, viewport_bottom = .86, .084
@@ -858,7 +879,8 @@ class LiveParetoPlot:
                     facecolor="#e4f3ed" if selected else "#f3f7f5",
                     edgecolor=MINT if selected else EDGE, linewidth=1.3 if selected else .7)
                 ax.add_patch(card)
-                self._card_regions.append((card, viewport, recommendation.model_name))
+                if not self.scalar:
+                    self._card_regions.append((card, viewport, recommendation.model_name))
                 first_text = len(ax.texts)
                 rank_y = (bottom + top - .012) / 2
                 ax.text(.087, rank_y, str(index), ha="center", va="center",
@@ -866,12 +888,16 @@ class LiveParetoPlot:
                 for line_index, line in enumerate(role_lines):
                     ax.text(text_left, top-.039-.048*line_index, line, va="top", color=TEXT,
                             fontsize=role_font_size, fontfamily=self.font)
-                cost, score = self._frontier_point(recommendation)
-                price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"
-                estimated = getattr(recommendation, "accuracy_std", 0) or getattr(recommendation, "cost_std_usd", 0)
-                label = "Est. score" if estimated else "Score"
-                ax.text(.135, bottom+.026,
-                        f"{label} {score:.3f}  ·  {price} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested",
+                if self.scalar:
+                    observed = len(recommendation.datapoint_results)
+                    detail = f"Observed mean {recommendation.accuracy:.4f}  ·  {observed}/{self.total_questions} tested"
+                else:
+                    cost, score = self._frontier_point(recommendation)
+                    price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"
+                    estimated = getattr(recommendation, "accuracy_std", 0) or getattr(recommendation, "cost_std_usd", 0)
+                    label = "Est. score" if estimated else "Score"
+                    detail = f"{label} {score:.3f}  ·  {price} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested"
+                ax.text(.135, bottom+.026, detail,
                         color=MINT, fontsize=10, fontfamily=self.font)
                 for artist in (card, *ax.texts[first_text:]):
                     artist.set_clip_on(True)
@@ -887,50 +913,6 @@ class LiveParetoPlot:
             self.scroll_thumb.set_ydata([thumb_top-thumb_height, thumb_top])
         else:
             self.scroll_thumb.set_ydata([0, 1])
-
-    def _render_best_configuration(self, ax):
-        from matplotlib.patches import Rectangle
-
-        left, right = .065, .925
-        ax.text(left, .89, "Recommended configuration", fontsize=15, weight="bold",
-                fontfamily=self.font, color=TEXT, va="center")
-        if self._best is None:
-            message = "No recommendation available" if self.finished else "Waiting for the first scored configuration"
-            ax.text(left, .72, message, fontsize=FONT_MEDIUM, fontfamily=self.font, color=MUTED)
-            self._legend_offset = self._legend_scroll_limit = 0
-            self.scroll_axis.set_visible(False)
-            return
-
-        bottom, top = .44, .76
-        viewport = Rectangle((left, bottom), right - left, top - bottom, transform=ax.transAxes)
-        roles = self._best.combo or {"Model": self._best.model_name}
-        lines = []
-        for role, model in roles.items():
-            for label, size, color, height in ((role, 10, MUTED, .062), (model, 14, TEXT, .084)):
-                for line in _wrap_label(label, self.figure, self.font, size, (right - left) * ax.bbox.width):
-                    lines.append((line, size, color, height))
-            lines.append(("", 0, MUTED, .03))
-        content_height = sum(height for _, _, _, height in lines)
-        self._legend_scroll_limit = max(0, content_height - (top - bottom))
-        self._legend_offset = min(self._legend_offset, self._legend_scroll_limit)
-        y = top + self._legend_offset
-        for line, size, color, height in lines:
-            if line and y >= bottom and y - height <= top:
-                artist = ax.text(left, y, line, va="top", color=color, fontsize=size,
-                                 fontfamily=self.font, clip_on=True)
-                artist.set_clip_path(viewport)
-            y -= height
-        self.scroll_axis.set_visible(self._legend_scroll_limit > 0)
-        self._set_scroll_thumb(top - bottom, content_height)
-
-        ax.plot([left, right], [.39, .39], color=EDGE, linewidth=1)
-        observed = len(self._best.datapoint_results)
-        for x, label, value in (
-            (left, f"Average on {observed:,} tested question{'s' if observed != 1 else ''}", f"{self._best.accuracy:.4f}"),
-            (.56, "Questions tested", f"{observed:,} / {self.total_questions:,}"),
-        ):
-            ax.text(x, .30, label, va="center", color=MUTED, fontsize=FONT_SMALL, fontfamily=self.font)
-            ax.text(x, .20, value, va="center", color=TEXT, fontsize=15, weight="bold", fontfamily=self.font)
 
     def toggle_pause(self, _event):
         if self.finished or self.finish_requested:
@@ -1010,6 +992,8 @@ class LiveParetoPlot:
                 self._score_history = list(prefix)
             previous = self._best
             self._best = snapshot.get_best()
+            self._ranked = []
+            self._first_stop = getattr(snapshot, "_first_stop", None)
             if self._best is None or previous is None or self._best.model_name != previous.model_name:
                 self._legend_offset = 0
             if self._best is not None:
@@ -1025,7 +1009,11 @@ class LiveParetoPlot:
                 self.score_scope.set_text(scope)
                 kind = "estimated average over" if estimated else "average on"
                 self._chart_note.set_text(f"Latest recommendation: {kind} {scope.lower()}")
-                point = (snapshot.total_evaluations, score, fully_tested)
+                second, second_score = second_rank(snapshot, self._best)
+                self._ranked = [(self._best, score)]
+                if second is not None:
+                    self._ranked.append((second, second_score))
+                point = (snapshot.total_evaluations, score, fully_tested, second_score)
                 if self._score_history and self._score_history[-1][0] == point[0]:
                     self._score_history[-1] = point
                 else:

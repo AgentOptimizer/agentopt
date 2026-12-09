@@ -171,8 +171,11 @@ class RandomSearchModelSelector(GittinsModelSelector):
                 conservative_accuracy=score, conservative_cost_usd=cost,
                 objective=objective, conservative_objective=objective,
             ))
+        runner_up = None
         if self.objective_mode == "single" and candidates:
-            recommendations = [max(candidates, key=lambda r: (r.objective, -r.cost_usd))]
+            ranked = sorted(candidates, key=lambda r: (r.objective, -r.cost_usd), reverse=True)
+            recommendations = ranked[:1]
+            runner_up = ranked[1] if len(ranked) > 1 else None
             for record in records:
                 record.is_best = record.model_name == recommendations[0].model_name
         elif candidates:
@@ -180,10 +183,12 @@ class RandomSearchModelSelector(GittinsModelSelector):
             recommendations = [candidates[i] for i in front]
         else:
             recommendations = []
-        return RandomSelectionResults(
+        result = RandomSelectionResults(
             results=records, recommendations=recommendations, objective_mode=self.objective_mode,
             stop_reason=reason, sampling=self.sampling, completed_units=completed_units,
             total_evaluations=self._evaluations,
             unmeasured_failed_attempts=self._unmeasured_attempts,
             search_cost_overshoot_usd=0.0,
         )
+        result._runner_up = runner_up
+        return result

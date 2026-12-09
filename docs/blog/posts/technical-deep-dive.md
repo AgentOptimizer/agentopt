@@ -29,7 +29,7 @@ AgentOpt helps you explore those choices using your own benchmark. Its multi-obj
 [Explore the Pareto frontiers](../../benchmark-results/frontiers.md){ .md-button .md-button--primary }
 [Watch the demo](../../demo.md){ .md-button }
 
-The CC-Gittins algorithm and experimental comparisons against baselines are described in our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676).
+Cost-Coupled Gittins (CC-Gittins) is the core algorithm behind AgentOpt’s multi-objective model recommendations. Our paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), describes the algorithm and evaluates it against baselines.
 
 <!-- more -->
 

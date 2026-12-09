@@ -659,7 +659,7 @@ class LiveParetoPlot:
             ax.set_xlabel("Entries evaluated (%)", color=TEXT, fontfamily=self.font, labelpad=9)
             coverage = 100 * self._last_evaluations / self.total_cells if self.total_cells else 0
             start = (100 * self._score_history[0].evaluations / self.total_cells
-                     if self.warm_total and self._score_history and self.total_cells else 0)
+                     if self._score_history and self.total_cells else 0)
             stop_x = (100 * self._first_stop / self.total_cells
                       if self._first_stop is not None and self.total_cells else None)
             if stop_x is not None:

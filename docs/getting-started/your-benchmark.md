@@ -159,6 +159,16 @@ within the scorer's configured range. The selector uses the original estimates
 for ranking. Once every question for a configuration has been tested, its point
 shows its measured means.
 
+These two windows replay the same 100 planner–solver assignments on 200 HotpotQA questions. Each search reveals recorded token-level F1 and cost only for the assignment and question it selects. The spend shown is the historical cost of those evaluations.
+
+![Gittins rank history with two recommendation cards and the first suggested stop](../assets/hotpotqa-single-ui.png)
+
+In single-objective mode the two curves track ranks. At each checkpoint a different assignment can take either rank. The line estimates mean F1 over all 200 questions, and the band spans one posterior standard deviation on either side. **Suggested stop** marks the first time Gittins advised stopping. Here the first suggestion came at 8,236 evaluations. The run continued to its limit of 10,000/20,000 cells.
+
+![CC-Gittins estimated quality versus deployment cost per 1,000 queries, with numbered recommendations](../assets/hotpotqa-multi-ui.png)
+
+In multi-objective mode the cards run from lowest to highest estimated deployment cost. The chart discounts quality and adds a cost allowance for configurations with untested questions. The header counts evaluated cells across the entire matrix; each card counts questions for just that assignment. Here the search used 50% of the matrix, but the first card already shows 200/200 questions.
+
 A single cost/score location sits near the left edge at its score level. Only its actual price is labeled.
 The spend card shows `$0` for zero and `<$0.0001` for positive spend below that threshold.
 Reopening a single-objective Gittins checkpoint rebuilds the recommended-score history
@@ -207,11 +217,8 @@ results = selector.select_best(
 ```
 
 On a local desktop, the benchmark command and Python selectors open a live window.
-Single-objective runs plot the recommended configuration's mean score against the
-percentage of all configuration–question pairs evaluated. Gittins uses its
-full-dataset score estimate once available. The panel shows the recommended
-role assignments, their observed mean score and how many questions that
-configuration has completed.
+The single-objective chart tracks the two highest-ranked assignments at each
+checkpoint. The cards identify the current assignments and their question counts.
 Multi-objective runs show the quality–cost frontier. Headless jobs and worker
 threads run without a window. Use `selector.select_best(show_ui=False)`
 to disable it, or `show_ui=True` to request it explicitly. Both UI modes honor

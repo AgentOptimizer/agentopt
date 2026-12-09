@@ -16,6 +16,7 @@ import time
 from uuid import uuid4
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -39,6 +40,8 @@ from ..base_models import (
 from ..model_price import compute_price
 
 logger = logging.getLogger(__name__)
+# A window can show completed cells before a full recommendation batch is ready.
+_initial_sample_observer = ContextVar("_initial_sample_observer", default=None)
 
 
 def save_json(path, payload):
@@ -1089,6 +1092,9 @@ class BaseModelSelector(ABC):
         score = float(self.eval_fn(expected, actual))
         write({"event": "evaluation_scored", "score": score if math.isfinite(score) else str(score),
                "latency_seconds": latency})
+        observer = _initial_sample_observer.get()
+        if observer is not None and math.isfinite(score):
+            observer()
         return score
 
     def _tracking_datapoint(self, label: str, number: int) -> str:

@@ -15,6 +15,58 @@ from agentopt.visualization.live_pareto import LiveParetoPlot, local_desktop_ava
 from tests.test_gittins import RecordingTracker, make_selector
 
 
+@pytest.mark.parametrize(("method", "mode", "target"), [
+    ("gittins", "single", 4), ("gittins", "multi", 4),
+    ("random_configurations", "single", 4), ("random_configurations", "multi", 4),
+    ("random_questions", "single", 2), ("random_questions", "multi", 2),
+    ("ucb", "single", 2), ("bayesian", "single", 4),
+])
+def test_first_recommendation_progress(method, mode, target, tmp_path):
+    if method == "bayesian":
+        pytest.importorskip("botorch")
+    release = threading.Event()
+    tracker = RecordingTracker()
+    scored = []
+
+    class Agent:
+        def __init__(self, models):
+            self.model = models["solver"]
+
+        def run(self, question):
+            tracker.record(self.model, 100)
+            return .8
+
+    def evaluate(expected, actual):
+        if len(scored) == 1:
+            assert release.wait(8), "first cell was not displayed before the second score"
+        scored.append(actual)
+        return actual
+
+    options = dict(batch_size=2, grid_size=33, checkpoint_path=None) if method == "gittins" else {}
+    selector = ModelSelector(agent=Agent, models={"solver": ["a", "b"]}, dataset=[(q, None) for q in range(4)],
+                             eval_fn=evaluate, tracker=tracker, method=method, objective_mode=mode, upload=False,
+                             model_prices={m: {"input_price": 1, "output_price": 0} for m in ("a", "b")}, **options)
+    plot = LiveParetoPlot(total_questions=4, objective_mode=mode, show_window=False, output=tmp_path / "run.png")
+    progress = []
+
+    def inspect():
+        if plot.progress_axis.get_visible():
+            assert not plot.axis.get_visible()
+            assert plot.empty_title.get_text() == "Collecting initial samples…"
+            progress.append(plot.progress_fill.get_width())
+            if plot.empty_detail.get_text().startswith(f"1 / {target} evaluations"):
+                release.set()
+
+    plot.pump_events = inspect
+    try:
+        final = plot.run(selector, parallel=False, max_concurrent=2)
+        assert final.is_final and release.is_set() and 1 / target in progress
+        assert plot.axis.get_visible() and not plot.progress_axis.get_visible()
+    finally:
+        release.set()
+        plot.plt.close(plot.figure)
+
+
 def test_interactive_shell_with_non_gui_backend_stays_headless(monkeypatch):
     monkeypatch.setattr(sys, "ps1", ">>> ", raising=False)
     for key in ("CI", "SSH_TTY", "SSH_CONNECTION"):

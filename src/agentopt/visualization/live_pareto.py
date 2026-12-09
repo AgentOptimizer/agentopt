@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from collections import deque
 import importlib
 import math
 import os
@@ -128,6 +129,7 @@ class LiveParetoPlot:
         self.total_cells = total_combinations * total_questions if total_combinations is not None else None
         self.total_questions = total_questions
         self.warm_total = warm_total
+        self._initial_target = warm_total
         self.output = Path(output) if output else None
         if self.output is not None and not self.output.suffix:
             self.output = self.output.with_suffix(".png")
@@ -598,8 +600,7 @@ class LiveParetoPlot:
         elif self._warming_up:
             detail = ("Warm-up concurrency adjusts to the remaining budget."
                       if self._budget_limited_warmup else
-                      "Sampling each model combination." if self.scalar else
-                      "Sampling each model combination before estimating the first frontier.")
+                      "Waiting for the first recommendation.")
         if self._pending_batch_evaluations:
             detail += f" Interrupted batch: {self._pending_batch_evaluations} evaluations pending."
         lines = wrap(detail, width=54)
@@ -628,7 +629,7 @@ class LiveParetoPlot:
         ax.set_visible(has_points)
         self.empty_title.set_visible(not has_points)
         self.empty_detail.set_visible(not has_points)
-        self.progress_axis.set_visible(not has_points and self._warming_up and not self.finished and self.warm_total is not None)
+        self.progress_axis.set_visible(not has_points and self._warming_up and not self.finished and self._initial_target is not None)
         self._chart_labels.clear()
         self._chart_leaders.clear()
         self._group_labels.clear()
@@ -636,13 +637,13 @@ class LiveParetoPlot:
         if not has_points:
             self._active_group = None
             heading = "No recommendation available" if self.finished else (
-                "Collecting initial samples" if self._warming_up else "Evaluating combinations")
+                "Collecting initial samples…" if self._warming_up else "Evaluating combinations")
             self.empty_title.set_text(heading)
             progress = f"{self._last_evaluations:,} completed"
-            if self._warming_up and not self.finished and self.warm_total:
-                fraction = min(1, self._last_evaluations / self.warm_total)
+            if self._warming_up and not self.finished and self._initial_target:
+                fraction = min(1, self._last_evaluations / self._initial_target)
                 self.progress_fill.set_width(fraction)
-                progress = f"{self._last_evaluations:,} / {self.warm_total:,} evaluations   ·   {fraction:.0%}"
+                progress = f"{self._last_evaluations:,} / {self._initial_target:,} evaluations   ·   {fraction:.0%}"
             self.empty_detail.set_text(progress)
             return
         if self.scalar:
@@ -1020,6 +1021,9 @@ class LiveParetoPlot:
                 self._chart_note.set_text("Waiting for the first recommendation")
         recommendations = sorted([] if self.scalar else snapshot.get_recommendations(),
             key=lambda r: (r.conservative_cost_usd, -r.conservative_accuracy, r.model_name))
+        if (not snapshot.is_final and self._initial_target and not self.warm_total
+                and not (self._score_history if self.scalar else recommendations)):
+            self._warming_up = self._last_evaluations < self._initial_target
         redraw_legend = (self.scalar or recommendations != self._recommendations or self.finished != snapshot.is_final
                          or was_warming_up != self._warming_up)
         self._recommendations = recommendations
@@ -1120,13 +1124,32 @@ class LiveParetoPlot:
         self.total_questions = len(selector.dataset)
         combinations = len(selector._all_combos())
         self.total_cells = combinations * self.total_questions
+        from ..model_selection.bayesian_optimization import BayesianOptimizationModelSelector
+        from ..model_selection.matrix_ucb import MatrixUCBModelSelector, _target_observation_count
+        from ..model_selection.random_search import RandomSearchModelSelector
+        self.warm_total = combinations * selector.warm_size if rolling else None
+        self._initial_target = self.warm_total
+        if isinstance(selector, RandomSearchModelSelector):
+            self._initial_target = selector.unit_size
+        elif isinstance(selector, BayesianOptimizationModelSelector):
+            self._initial_target = self.total_questions
+        elif isinstance(selector, MatrixUCBModelSelector):
+            allowance = _target_observation_count(combinations, self.total_questions, selector.observation_budget_fraction)
+            self._initial_target = min(max(1, max_concurrent), self.total_questions, allowance)
         if self.scalar:
-            self.warm_total = combinations * selector.warm_size if rolling else None
             self._estimates_full_dataset_score = rolling
-            self._render_chart()
+        self._render_chart()
+        self._render_legend()
         self._render_status()
+        self._request_draw()
         updates = Queue()
         outcome = {}
+        initial_progress = deque(maxlen=1)
+        ticks = iter(range(1, (self._initial_target or 0) + 1))
+
+        def sample_scored():
+            if (count := next(ticks, None)) is not None:
+                initial_progress.append(count)
 
         def receive(snapshot):
             rendered = Event()
@@ -1142,6 +1165,8 @@ class LiveParetoPlot:
                 self._pause_active = False
 
         def search():
+            from ..model_selection.base import _initial_sample_observer
+            token = _initial_sample_observer.set(sample_scored if self._initial_target and not rolling else None)
             try:
                 run = _search or selector.select_best
                 options = {}
@@ -1157,6 +1182,8 @@ class LiveParetoPlot:
                                              on_update=receive, stop_event=self.stop_event, **options)
             except BaseException as exc:
                 outcome["error"] = exc
+            finally:
+                _initial_sample_observer.reset(token)
 
         worker = Thread(target=search, name="agentopt-live-selection")
         worker.start()
@@ -1165,6 +1192,11 @@ class LiveParetoPlot:
                 try:
                     snapshot, rendered = updates.get(timeout=0.05)
                 except Empty:
+                    if self._warming_up and initial_progress and initial_progress[-1] > self._last_evaluations:
+                        self._last_evaluations = initial_progress[-1]
+                        self._render_chart()
+                        self._render_status()
+                        self._request_draw()
                     self.pump_events()
                     continue
                 if on_update is not None and on_update(snapshot) is False and not snapshot.is_final:

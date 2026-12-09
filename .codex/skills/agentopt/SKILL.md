@@ -19,57 +19,44 @@ Do not trigger for: online A/B testing, pure prompt optimization, single-model e
 
 ## Prerequisites
 
-- Python `>=3.10` (declared in `pyproject.toml`).
-- Install: `uv pip install agentopt-py` (or `pip install agentopt-py`).
+- Use Python 3.12 or later. From the repository root, run `python -m pip install -e . openai` for the selector and OpenAI benchmark runner. Run `agentopt-benchmark --help` to see the CLI options.
+- For Bayesian optimization, also run `python -m pip install -e ".[bayesian]"`.
+
 - API keys in env for each provider the candidate models use (e.g. `OPENAI_API_KEY`).
 - Preferred: labeled offline dataset as `(input_data, expected_answer)` pairs.
 - If no dataset exists: generate a draft eval dataset with the workflow in "Create an eval dataset from scratch" before running model selection.
 
 ## Minimal end-to-end example
 
-This is a complete, runnable script. Start here; customize below.
+Compare two models for one answering step using the benchmark runner’s OpenAI agent and exact-match scorer. Set `OPENAI_API_KEY` and choose models available to your account. The example makes model calls and keeps the evaluation results local.
 
 ```python
+from pathlib import Path
+
 from agentopt import ModelSelector
+from agentopt.benchmark_runner import AnswerAgent, eval_fn
 
-class MyAgent:
-    def __init__(self, models):
-        self.planner_model = models["planner"]
-        self.solver_model = models["solver"]
-
-    def run(self, input_data):
-        # Call your LLM(s) here using self.planner_model / self.solver_model.
-        # Return whatever eval_fn expects as `actual`.
-        return {"answer": "..."}
-
-dataset = [
-    ({"question": "What is 2+2?"}, "4"),
-    ({"question": "Capital of France?"}, "Paris"),
-]
-
-def eval_fn(expected, actual):
-    text = actual.get("answer", str(actual)) if isinstance(actual, dict) else str(actual)
-    return 1.0 if str(expected).lower() in text.lower() else 0.0
-
+dataset = [("What is 2+2?", "4"), ("Capital of France?", "Paris")]
 selector = ModelSelector(
-    agent=MyAgent,
-    models={
-        "planner": ["gpt-4o-mini", "gpt-4.1"],
-        "solver": ["gpt-4o-mini", "gpt-4.1"],
-    },
+    agent=AnswerAgent,
+    models={"answer": ["gpt-4o-mini", "gpt-4.1-nano"]},
     eval_fn=eval_fn,
     dataset=dataset,
     method="auto",
+    objective_mode="single",
+    upload=False,
 )
 
-results = selector.select_best(parallel=True, max_concurrent=40)
+results = selector.select_best(parallel=True, max_concurrent=4, show_ui=False)
 results.print_summary()
+Path("artifacts").mkdir(exist_ok=True)
 results.to_csv("artifacts/results.csv")
-results.export_config("artifacts/best_config.yaml")
-print("best:", results.get_best_combo(), "cost:", results.selection_cost)
+if results.get_best_combo() is not None:
+    results.export_config("artifacts/best_config.yaml")
+print("Best combination:", results.get_best_combo(), "Search cost (USD):", results.selection_cost)
 ```
 
-A working fuller version lives at `examples/selection/local/custom_agent.py`.
+For a multi-step agent, see `examples/selection/local/custom_agent.py` in the repository.
 
 ---
 
@@ -209,46 +196,36 @@ models = {
 
 Candidates may be model-name strings or framework-specific LLM instances, as long as your agent wrapper consumes them.
 
-### 4. Selector method — decision table
+### 4. Select a method and a stopping rule
 
-`ModelSelector(...)` is a factory function; `method=` picks the algorithm. Pass method-specific knobs as kwargs to `ModelSelector(...)`.
+Pass `method`, `objective_mode`, and the budget parameters to `ModelSelector(...)`. Single mode optimizes one score. Multi mode recommends trade-offs between quality and deployment cost.
 
-| method | when to use | key kwargs |
+| Method | Objective modes | Evaluation allowance |
 |---|---|---|
-| `auto` | **Default.** Aliases `arm_elimination`. Start here. | — |
-| `arm_elimination` | Best-arm identification with statistical elimination. | `n_initial`, `growth_factor`, `confidence` |
-| `brute_force` | Small combo space; exhaustive baseline. | — |
-| `matrix_ucb` | UCB over a node × model matrix; structured spaces. | see `docs/api/selectors.md` |
-| `matrix_ucb_lrf` | Low-rank-factorization variant of matrix UCB. | see `docs/api/selectors.md` |
-| `bayesian` | Surrogate-model-guided search over medium/large spaces. | `batch_size`, `sample_fraction` |
+| `auto` (default), `gittins` | Single and multi | Uniform warm start followed by adaptive sampling. Accepts a cell budget and an optional soft dollar cap. |
+| `random_configurations` | Single and multi | Samples whole configurations and evaluates every question for each. Single mode also accepts `random`. |
+| `random_questions` | Single and multi | Samples questions and evaluates every configuration on each. Both random methods take a cell budget and require room for at least one complete unit. |
+| `ucb` (SDK alias `matrix_ucb`) | Single | Samples adaptive batches of cells. Accepts a cell fraction and an optional soft dollar cap. |
+| `bayesian` | Single | `sample_fraction` applies to configurations, each evaluated on the full dataset. Samples at least two configurations when available. Accepts an optional soft dollar cap. |
 
-Other `ModelSelector` kwargs: `model_prices` (custom token pricing), `tracker` (e.g. `LLMTracker(cache_dir=...)` for disk-cache reuse), `lambda_cost` / `lambda_latency` (optional; default `0.0` — scalar combined objective `score - λ_cost·norm(cost) - λ_latency·norm(latency)`; see `docs/api/selectors.md#combined-objective-optional-costlatency-weights`).
+For Gittins with 3 configurations and 100 questions, each configuration–question pair is one cell. Users can combine these controls:
+
+- **Percentage**. `observation_budget_fraction=0.2` allows up to 60 of the 300 cells, including warm start. Fractional counts round up. The cap must cover one batch per configuration, or all its questions when fewer are available. The CLI spelling is `--evaluation-fraction 0.2`.
+- **Money**. `max_search_cost_usd=2.0` sets a soft cap of $2 in new evaluation charges. Scheduled calls can finish above the cap. The CLI spelling is `--max-search-cost-usd 2.0`.
+- **Algorithmic stopping**. Single mode reports `stop_recommended` and continues by default. Pass `stop_on_recommendation=True` or `--stop-on-recommendation` to finish when the algorithm advises stopping. Multi mode uses its own direction/eta stopping rule automatically and accepts the same percentage and dollar controls.
+
+In either mode, call `selector.request_stop()` or press Ctrl+C in the benchmark CLI to finish after scheduled work. Inspect `results.stop_reason` for the actual reason. For custom prices use `model_prices`. Single mode also accepts `lambda_cost` and `lambda_latency` for a weighted deployment objective. See `docs/api/selectors.md` for the formulas and method-specific limits.
 
 ### 5. Concurrency
 
-`select_best(parallel=True, max_concurrent=N)` — `max_concurrent` is the **total in-flight API call budget across all combos × datapoints**, not per-combo.
+Pass `parallel=True, max_concurrent=4` to `select_best` to allow concurrent agent evaluations where supported. An evaluation can issue multiple model calls. Gittins accepts a separate `warm_start_max_concurrent` on `select_best`. Random questions runs sequential shared-question sweeps. See `docs/concepts/parallelism.md` for each method’s scheduling behavior.
 
-Internal split (see `src/agentopt/model_selection/base.py:1055-1090`):
+### 6. Results and export
 
-```
-dp_concurrent = min(max(max_concurrent, 1), batch_size)
-n_combo       = max(max_concurrent, 1) // dp_concurrent
-# guarantee: n_combo * dp_concurrent <= max_concurrent
-```
-
-Raise `max_concurrent` for more throughput; bound by provider rate limits and local runtime.
-
-### 6. Results & export
-
-`select_best` returns a `SelectionResults` with:
-
-- `print_summary()` — ranked table to stdout.
-- `to_csv(path)` — full ranking (accuracy, latency, tokens, cost per combo).
-- `export_config(path)` — best combo as YAML, ready for production.
-- `get_best_combo()` → `dict[str, str]`.
-- `plot_pareto(path=None)` — quality-vs-cost Pareto front.
-- `selection_cost` — total USD spent on the run.
-- `selection_wall_time_seconds` — wall clock.
+- Use `print_summary()` to inspect the run and `to_csv(path)` to export the recorded per-configuration results.
+- In single mode, `get_best_combo()` returns a mapping from node names to models once a recommendation is eligible. Check for `None` before calling `export_config(path)`.
+- In multi mode, use `get_recommendations()` for the quality–cost set or `choose(max_cost_usd=...)` for a deployment choice. The set can be empty, and a constraint can leave no eligible choice.
+- `selection_cost` records search spending and `selection_wall_time_seconds` records elapsed time.
 
 For run metadata:
 
@@ -261,7 +238,7 @@ with open("artifacts/run_metadata.json", "w", encoding="utf-8") as f:
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "method": "auto",
         "parallel": True,
-        "max_concurrent": 40,
+        "max_concurrent": 4,
         "dataset_size": len(dataset),
         "selection_wall_time_seconds": results.selection_wall_time_seconds,
         "selection_cost_usd": results.selection_cost,
@@ -269,25 +246,21 @@ with open("artifacts/run_metadata.json", "w", encoding="utf-8") as f:
     }, f, indent=2)
 ```
 
-For external benchmark submission packets (directory layout, manifest schema, README template), see `docs/benchmark-submission.md`.
+For benchmark sharing options, consent and submission fields, see `docs/submission-format.md`.
 
 ---
 
 ## Verification
 
-After a run, confirm:
-
-1. The script exits 0 and `results.print_summary()` prints a ranked table with one row per evaluated combo.
-2. `artifacts/results.csv` exists and has `> 1` data row (header + combos).
-3. `artifacts/best_config.yaml` exists and parses as YAML with the expected node keys.
-4. `results.get_best_combo()` returns a dict whose keys match the `models` dict.
-5. `results.selection_cost` is a non-negative float; if zero on a non-cached run, token tracking is not wired up — see Troubleshooting.
+1. Inspect the final snapshot’s `stop_reason`, recorded observations and cost. A budget or manual stop can leave some combinations partially evaluated.
+2. For a run with observations, check that the CSV contains the evaluated configurations. For a single-objective winner, check that its mapping uses the expected node keys and its exported YAML lists the selected models.
+3. For a multi-objective run, inspect the recommended quality–cost trade-offs. A run stopped during warm start can have observations and an empty recommendation set.
 
 ## Troubleshooting
 
 - **`TypeError` on dataset**: elements must unpack as `(input, expected)`; sequence must be non-empty.
 - **No token/cost tracking**: LLM calls must go through a supported HTTP stack — `LLMTracker` uses transport interception.
-- **Too slow**: raise `max_concurrent`, shrink the combo space, or switch `brute_force` → `auto`.
+- **Too slow**: check the method’s concurrency behavior, shrink the combo space, or set a smaller evaluation budget that still covers warm start.
 - **Unstable rankings**: grow the dataset; enforce deterministic prompts (temperature=0) where feasible.
 - **Expensive reruns**: pass `tracker=LLMTracker(cache_dir=".agentopt_cache")` to `ModelSelector` for on-disk call cache.
 

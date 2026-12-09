@@ -66,9 +66,9 @@ As evaluations finish, AgentOpt updates its estimates of each configuration's me
 
 These estimates help account for incomplete evaluation; they are not statistical guarantees about future performance. You can inspect the set as the search runs and stop when you have enough evidence for a decision. Evaluation budgets and completion of the finite dataset also limit the search. See [Selection Algorithms](../../concepts/algorithms.md) for the sampling and stopping rules.
 
-## What the paper measures
+## How much does it cost to find good trade-offs?
 
-The paper evaluates **Pareto recommendation**, comparing CC-Gittins with baseline methods on eight quality–cost benchmarks, across 20 matched seeds. Offline replay charges each selected evaluation's recorded API cost; complete measurements supply the reference frontier. The benchmarks span two to five roles and up to 1,681 configurations.
+We compared CC-Gittins with baseline methods on eight quality–cost benchmarks across 20 matched seeds. In each replay, we charged the recorded API cost for every evaluation the search selected and used the complete benchmark measurements as the reference frontier. The benchmarks span two to five roles and up to 1,681 configurations.
 
 At 10% of exhaustive evaluation cost, mean precision and recall on Stack Overflow are 97% and 98%. Coverage varies: HotpotQA reaches 99% precision but 74% recall at 30% cost. Precision measures how many recommendations are truly Pareto-optimal; recall measures how much of the frontier is recovered. High precision can coexist with incomplete coverage. See [Sections 5.1–5.2](https://arxiv.org/pdf/2610.26676#page=7) for the protocol and comparisons.
 

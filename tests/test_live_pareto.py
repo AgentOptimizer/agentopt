@@ -66,8 +66,9 @@ def test_first_recommendation_progress(method, mode, target, tmp_path):
             assert plot._subtitle.get_text().endswith("Algorithm: " + method.replace("_", " ").capitalize())
         if mode == "multi":
             assert any(t.get_text() == "Ordered by deployment cost" for t in plot.recommendation_axis.texts)
+            assert plot.axis.get_ylabel() == "Estimated quality"
             if method.startswith("random_"):
-                assert plot.axis.get_ylabel() == "Mean score"
+                assert any(t.get_text().startswith("Mean quality ") for t in plot.recommendation_axis.texts)
                 assert "Based on tested questions" in plot._chart_note.get_text()
     finally:
         release.set()
@@ -653,11 +654,11 @@ def test_partial_frontier_displays_feasible_score_and_small_positive_cost(bounds
         assert (tmp_path / "frontier.png").is_file()
         assert view.metric_values[0].get_text() == "63.33%"
         assert view.evaluation_count.get_text() == "19 / 30"
-        assert view.axis.get_ylabel() == "Estimated score"
-        assert any(f"Estimated score {shown:.3f}  ·  $0.000203 / 1k" in t.get_text()
+        assert view.axis.get_ylabel() == "Estimated quality"
+        assert any(f"Estimated quality {shown:.3f}  ·  $0.000203 / 1k" in t.get_text()
                    for t in view.recommendation_axis.texts)
         assert view.metric_values[1].get_text() == "$0"
-        assert ("limited to" in view._chart_note.get_text()) == (shown == 0)
+        assert ("Quality limited to" in view._chart_note.get_text()) == (shown == 0)
         assert rec.conservative_accuracy == -.096
     finally:
         view.plt.close(view.figure)

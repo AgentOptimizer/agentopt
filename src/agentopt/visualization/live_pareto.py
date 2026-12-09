@@ -736,7 +736,7 @@ class LiveParetoPlot:
         note = f"{basis} · Click a point or number to inspect"
         if any(score != rec.conservative_accuracy for score, rec in zip(scores, self._recommendations)):
             low, high = self._score_bounds
-            note = f"{basis} · Score limited to [{low:g}, {high:g}]"
+            note = f"{basis} · Quality limited to [{low:g}, {high:g}]"
         self._chart_note.set_text(note)
         ax.margins(x=.14)
         left, right = ax.get_xlim()
@@ -776,7 +776,7 @@ class LiveParetoPlot:
         ax.tick_params(colors=MUTED, labelsize=FONT_MEDIUM, length=0, pad=8)
         ax.xaxis.set_major_formatter(FuncFormatter(_cost_tick))
         ax.set_xlabel("Estimated deployment cost · USD / 1,000 queries", color=MUTED, fontsize=FONT_MEDIUM, labelpad=13, fontfamily=self.font)
-        ax.set_ylabel("Estimated score" if conservative else "Mean score",
+        ax.set_ylabel("Estimated quality",
                       color=MUTED, fontsize=FONT_MEDIUM, labelpad=12, fontfamily=self.font)
         for label in ax.get_xticklabels() + ax.get_yticklabels():
             label.set_fontfamily(self.font)
@@ -904,7 +904,7 @@ class LiveParetoPlot:
                     cost, score = self._frontier_point(recommendation)
                     price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"
                     conservative = self._estimates_full_dataset_score and recommendation.observed_samples < self.total_questions
-                    label = "Estimated score" if conservative else "Mean score"
+                    label = "Estimated quality" if conservative else "Mean quality"
                     detail = f"{label} {score:.3f}  ·  {price} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested"
                 ax.text(.135, bottom+.026, detail,
                         color=detail_color, fontsize=10, fontfamily=self.font)

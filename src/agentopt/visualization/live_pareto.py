@@ -23,6 +23,7 @@ EDGE = "#dce5e2"
 TEXT = "#192e35"
 MUTED = "#657779"
 MINT = "#147d70"
+RANK_TWO = "#9ba9ab"
 BLUE = "#3985a0"
 FONT_SMALL = 9
 FONT_MEDIUM = 11
@@ -674,7 +675,7 @@ class LiveParetoPlot:
             if self._score_history and self.total_cells:
                 xs = [100 * point.evaluations / self.total_cells for point in self._score_history]
                 ys = [point.first.mean for point in self._score_history]
-                for rank, color, width, marker_size in (("first", MINT, 2, 5), ("second", "#9ba9ab", 1.6, 4)):
+                for rank, color, width, marker_size in (("first", MINT, 2, 5), ("second", RANK_TWO, 1.6, 4)):
                     scores = [getattr(point, rank) for point in self._score_history]
                     if not any(scores):
                         continue
@@ -865,17 +866,21 @@ class LiveParetoPlot:
                 break
             if bottom < viewport_top:
                 selected = recommendation.model_name == self._selected_combination
+                face, edge = ("#e4f3ed", MINT) if selected else ("#f3f7f5", EDGE)
+                number, detail_color = BLUE, MINT
+                if self.scalar and index == 2:
+                    face, edge = "#f3f4f4", RANK_TWO
+                    number = detail_color = "#566365"
                 card = FancyBboxPatch((.035, bottom), .93, height-.012,
                     boxstyle="round,pad=0,rounding_size=.018",
-                    facecolor="#e4f3ed" if selected else "#f3f7f5",
-                    edgecolor=MINT if selected else EDGE, linewidth=1.3 if selected else .7)
+                    facecolor=face, edgecolor=edge, linewidth=1.3 if selected else .7)
                 ax.add_patch(card)
                 if not self.scalar:
                     self._card_regions.append((card, viewport, recommendation.model_name))
                 first_text = len(ax.texts)
                 rank_y = (bottom + top - .012) / 2
                 ax.text(.087, rank_y, str(index), ha="center", va="center",
-                        color=BLUE, weight="bold", fontsize=12, fontfamily=self.font)
+                        color=number, weight="bold", fontsize=12, fontfamily=self.font)
                 for line_index, line in enumerate(role_lines):
                     ax.text(text_left, top-.039-.048*line_index, line, va="top", color=TEXT,
                             fontsize=role_font_size, fontfamily=self.font)
@@ -891,7 +896,7 @@ class LiveParetoPlot:
                     label = "Est. score" if estimated else "Score"
                     detail = f"{label} {score:.3f}  ·  {price} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested"
                 ax.text(.135, bottom+.026, detail,
-                        color=MINT, fontsize=10, fontfamily=self.font)
+                        color=detail_color, fontsize=10, fontfamily=self.font)
                 for artist in (card, *ax.texts[first_text:]):
                     artist.set_clip_on(True)
                     artist.set_clip_path(outline_viewport if selected and artist is card else viewport)

@@ -79,6 +79,8 @@ class GittinsSelectionResults(SelectionResults):
     express a deployment preference, or inspect ``recommendations`` directly.
     """
 
+    _runner_up: GittinsRecommendation | None = PrivateAttr(default=None)
+    _first_stop: int | None = PrivateAttr(default=None)
     _history_prefix: tuple = PrivateAttr(default=())
     estimates_full_dataset_score: ClassVar[bool] = True
     objective_mode: str
@@ -448,9 +450,8 @@ class GittinsModelSelector(BaseModelSelector):
         # reconstruction. The first update contains all restored observations.
         if self._journal is not None and self._journal.batch_index < self._journal.saved_batches and not final:
             if self.objective_mode == "single" and result.recommendations:
-                winner = result.recommendations[0]
-                self._replay_scores[result.total_evaluations] = (
-                    result.total_evaluations, winner.accuracy, winner.observed_samples == len(self._run_dataset))
+                from .score_history import ScoreCheckpoint
+                self._replay_scores[result.total_evaluations] = ScoreCheckpoint.from_snapshot(result, result.get_best())
             return result
         if getattr(self, "_replay_scores", None):
             result._history_prefix = tuple(self._replay_scores.values())
@@ -885,6 +886,7 @@ class GittinsModelSelector(BaseModelSelector):
         self._failed_spend = self._journal.failed_spend if self._journal else 0
         self._unmeasured_attempts = self._journal.unmeasured_attempts if self._journal else 0
         self._stop_recommended = False
+        self._first_stop = None
         dimensions = 1 if self.objective_mode == "single" else 2
         # Completed posteriors and observed tie-break statistics never change.
         self._completed_states = [{} for _ in range(dimensions)]
@@ -970,6 +972,8 @@ class GittinsModelSelector(BaseModelSelector):
             arm, best_index, completed_arm, best_completed = self._direction_status(indices, completed, direction)
             direction_stop = bool(completed and best_completed >= best_index - self.stop_tolerance)
             if single:
+                if direction_stop and self._first_stop is None:
+                    self._first_stop = self._evaluations
                 self._stop_recommended = direction_stop
                 self._publish_update(self._results("running", eta))
                 reason = self._budget_stop(1)
@@ -1064,8 +1068,11 @@ class GittinsModelSelector(BaseModelSelector):
                     conservative_cost_usd=float(mean[1] + self.beta * std[1]),
                     objective=objective, conservative_objective=conservative_objective,
                 ))
+        runner_up = None
         if self.objective_mode == "single" and candidates:
-            winner = max(candidates, key=lambda r: (r.conservative_objective, -r.conservative_cost_usd))
+            ranked = sorted(candidates, key=lambda r: (r.conservative_objective, -r.conservative_cost_usd), reverse=True)
+            winner = ranked[0]
+            runner_up = ranked[1] if len(ranked) > 1 else None
             recommendations = [winner]
             for record in records:
                 record.is_best = record.model_name == winner.model_name
@@ -1074,10 +1081,13 @@ class GittinsModelSelector(BaseModelSelector):
             recommendations = [candidates[i] for i in positions]
         else:
             recommendations = []
-        return GittinsSelectionResults(results=records, recommendations=recommendations,
+        result = GittinsSelectionResults(results=records, recommendations=recommendations,
                                        objective_mode=self.objective_mode, stop_reason=reason,
                                        stop_recommended=self._stop_recommended,
                                        total_evaluations=self._evaluations,
                                        unmeasured_failed_attempts=self._unmeasured_attempts,
                                        search_cost_overshoot_usd=max(0.0, self._selection_cost_so_far() - self.max_spend) if self.max_spend is not None else 0.0,
                                        direction_eta=list(eta))
+        result._runner_up = runner_up
+        result._first_stop = self._first_stop
+        return result

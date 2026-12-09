@@ -15,6 +15,66 @@ from agentopt.visualization.live_pareto import LiveParetoPlot, local_desktop_ava
 from tests.test_gittins import RecordingTracker, make_selector
 
 
+@pytest.mark.parametrize(("method", "mode", "target"), [
+    ("gittins", "single", 4), ("gittins", "multi", 4),
+    ("random_configurations", "single", 4), ("random_configurations", "multi", 4),
+    ("random_questions", "single", 2), ("random_questions", "multi", 2),
+    ("ucb", "single", 2), ("bayesian", "single", 4),
+])
+def test_first_recommendation_progress(method, mode, target, tmp_path):
+    if method == "bayesian":
+        pytest.importorskip("botorch")
+    release = threading.Event()
+    tracker = RecordingTracker()
+    scored = []
+
+    class Agent:
+        def __init__(self, models):
+            self.model = models["solver"]
+
+        def run(self, question):
+            tracker.record(self.model, 100)
+            return .8
+
+    def evaluate(expected, actual):
+        if len(scored) == 1:
+            assert release.wait(8), "first cell was not displayed before the second score"
+        scored.append(actual)
+        return actual
+
+    options = dict(batch_size=2, grid_size=33, checkpoint_path=None) if method == "gittins" else {}
+    selector = ModelSelector(agent=Agent, models={"solver": ["a", "b"]}, dataset=[(q, None) for q in range(4)],
+                             eval_fn=evaluate, tracker=tracker, method=method, objective_mode=mode, upload=False,
+                             model_prices={m: {"input_price": 1, "output_price": 0} for m in ("a", "b")}, **options)
+    plot = LiveParetoPlot(total_questions=4, objective_mode=mode, show_window=False, output=tmp_path / "run.png")
+    progress = []
+
+    def inspect():
+        if plot.progress_axis.get_visible():
+            assert not plot.axis.get_visible()
+            assert plot.empty_title.get_text() == "Collecting initial samples…"
+            progress.append(plot.progress_fill.get_width())
+            if plot.empty_detail.get_text().startswith(f"1 / {target} evaluations"):
+                release.set()
+
+    plot.pump_events = inspect
+    try:
+        final = plot.run(selector, parallel=False, max_concurrent=2)
+        assert final.is_final and release.is_set() and 1 / target in progress
+        assert plot.axis.get_visible() and not plot.progress_axis.get_visible()
+        if method.startswith("random_"):
+            assert plot._subtitle.get_text().endswith("Algorithm: " + method.replace("_", " ").capitalize())
+        if mode == "multi":
+            assert any(t.get_text() == "Ordered by deployment cost" for t in plot.recommendation_axis.texts)
+            assert plot.axis.get_ylabel() == "Estimated quality"
+            if method.startswith("random_"):
+                assert any(t.get_text().startswith("Mean quality ") for t in plot.recommendation_axis.texts)
+                assert "Based on tested questions" in plot._chart_note.get_text()
+    finally:
+        release.set()
+        plot.plt.close(plot.figure)
+
+
 def test_interactive_shell_with_non_gui_backend_stays_headless(monkeypatch):
     monkeypatch.setattr(sys, "ps1", ">>> ", raising=False)
     for key in ("CI", "SSH_TTY", "SSH_CONNECTION"):
@@ -145,7 +205,7 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert list(view.axis.get_xticks()) == [0]
         snapshot.matrix = SimpleNamespace(configurations=["A", "B"], question_ids=list(range(10)))
         view.update(snapshot)
-        assert view.axis.get_xlim() == (0, 25)
+        assert view.axis.get_xlim()[0] == 25
         assert view.axis.get_xticklabels()[-1].get_text() == "25%"
         assert list(view.axis.lines[0].get_xdata()) == [25]
         assert list(view.axis.lines[0].get_ydata()) == [.76]
@@ -153,24 +213,27 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert view.score_heading.get_text() == "ESTIMATED MEAN SCORE"
         assert view.axis.get_ylabel() == "Estimated mean score"
         assert "10/10 tested" not in {t.get_text() for t in view.axis.texts}
-        assert view._chart_note.get_text() == "Latest recommendation: estimated average over all 10 questions"
+        assert view._chart_note.get_text() == "Latest recommendation: estimated mean score over all 10 questions"
         assert not view.axis.patches
         assert view.score_scope.get_text() == "All 10 questions"
-        assert {"planner", "large", "solver", "small", "3 / 10", "Average on 3 tested questions", "0.7000"} <= {
+        assert {"Planner: large", "Solver: small", "Estimated mean 0.7600", "Observed mean 0.7000  ·  3/10 tested"} <= {
             item.get_text() for item in view.recommendation_axis.texts}
         snapshot.estimates_full_dataset_score = False
         candidate.observed_samples = 2
         view.update(snapshot)
-        assert view.score_heading.get_text() == "AVERAGE SCORE"
+        assert view.score_heading.get_text() == "MEAN SCORE"
         assert view.score_scope.get_text() == "2 tested questions"
+        card_text = [item.get_text() for item in view.recommendation_axis.texts]
+        assert [line for line in card_text if line.startswith("Mean score ")] == ["Mean score 0.7600 · 2/10 tested"]
+        assert not any(line.startswith(("Average score ", "Observed mean ")) for line in card_text)
         assert view.axis.get_ylabel() == "Mean score on tested questions"
-        assert view._chart_note.get_text() == "Latest recommendation: average on 2 tested questions"
+        assert view._chart_note.get_text() == "Latest recommendation: mean score on 2 tested questions"
         snapshot.total_evaluations = 10
         snapshot.recommendations = []
         snapshot.is_final = True
         view.update(snapshot)
         assert list(view.axis.lines[0].get_xdata()) == [25, 50]
-        assert view.axis.get_xlim() == (0, 50)
+        assert view.axis.get_xlim() == (25, 50)
         assert list(view.axis.lines[0].get_ydata()) == [.76, .7]
         assert view.score_scope.get_text() == "3 tested questions"
         best.datapoint_results = [None] * 10
@@ -183,13 +246,89 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert next(t for t in view.axis.texts if t.get_text() == "10/10 tested").xy == (80, .7)
         snapshot.total_evaluations = 20
         view.update(snapshot)
-        assert view.score_heading.get_text() == "AVERAGE SCORE"
+        assert view.score_heading.get_text() == "MEAN SCORE"
         assert view.score_scope.get_text() == "All 10 questions"
-        assert view.axis.get_xlim() == (0, 100)
+        assert view.axis.get_xlim() == (25, 100)
         assert view.axis.get_ylabel() == "Estimated mean score"
         assert next(t for t in view.axis.texts if t.get_text() == "10/10 tested").xy == (100, .7)
     finally:
         view.plt.close(view.figure)
+
+
+def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    view = LiveParetoPlot(total_questions=10, total_combinations=2, objective_mode="single",
+                          show_window=False, output=tmp_path / "selection.png")
+
+    def update(count, ranked, final=False):
+        rows = [SimpleNamespace(model_name=name, combo={"solver": name}, accuracy=mean,
+                                datapoint_results=[None] * n) for name, mean, sd, n in ranked]
+        candidates = [SimpleNamespace(model_name=name, accuracy=mean, accuracy_std=sd, observed_samples=n)
+                      for name, mean, sd, n in ranked]
+        view.update(SimpleNamespace(total_evaluations=count, stop_reason="user_stopped" if final else "running",
+                                    get_best=lambda: rows[0], recommendations=candidates[:1], results=rows,
+                                    _runner_up=candidates[1] if len(rows) > 1 else None,
+                                    estimates_full_dataset_score=True, is_final=final, selection_cost=0))
+
+    saved_bands = []
+    save = view._save_plot
+
+    def capture_export():
+        saved_bands.extend(band.get_paths()[0].vertices.copy() for band in view.axis.collections)
+        save()
+
+    monkeypatch.setattr(view, "_save_plot", capture_export)
+    try:
+        update(2, [("A", .65, .1, 2)])
+        assert len(view.axis.collections) == 1 and view._score_history[-1].second is None
+        update(6, [("A", .68, .12, 3), ("B", .63, .1, 3)])
+        band_label = "Uncertainty bands: benchmark mean ± 1 posterior std"
+        assert view._chart_note.get_text() == band_label
+        update(14, [("B", .82, .02, 8), ("A", .65, .04, 6)], final=True)
+        assert view._chart_note.get_text() == band_label
+        assert [row.combo["solver"] for row, _ in view._ranked] == ["B", "A"]
+        assert [point.first.model_name for point in view._score_history] == ["A", "A", "B"]
+        card_text = [t.get_text() for t in view.recommendation_axis.texts]
+        assert "Posterior mean 0.8200  ·  Posterior std 0.0200" in card_text
+        assert all("LCB" not in line and "UCB" not in line for line in card_text)
+        for vertices, expected in zip(saved_bands, [(.56, .80, .80, .84), (.53, .73, .61, .69)], strict=True):
+            for x, bounds in [(30, expected[:2]), (70, expected[2:])]:
+                ys = [y for xx, y in vertices if xx == x]
+                assert (min(ys), max(ys)) == pytest.approx(bounds)
+        assert view.output.read_bytes().startswith(b"\x89PNG")
+    finally:
+        view.plt.close(view.figure)
+
+
+def test_single_arm_predictive_band_uses_only_evaluated_questions():
+    import math
+    from agentopt.model_selection.score_history import ScoreCheckpoint
+
+    selector, _ = make_selector(mode="single", outcomes={"cheap": lambda q: .2 * q}, count=6,
+                                batch_size=2, recommendation_min_samples=3)
+    history = []
+
+    def check(snapshot):
+        best = snapshot.get_best()
+        if best is None:
+            assert not snapshot.recommendations
+            return
+        point = ScoreCheckpoint.from_snapshot(snapshot, best)
+        assert point.second is None
+        n = len(best.datapoint_results)
+        observed = sum(dp.score for dp in best.datapoint_results)
+        latent_var = 1 / (1 / .04 + n / .25)
+        latent_mean = latent_var * (.5 / .04 + observed / .25)
+        mean = (observed + (6-n) * latent_mean) / 6
+        sd = math.sqrt((6-n)**2 * latent_var + (6-n) * .25) / 6
+        assert (point.first.mean, point.first.sd, point.first.lower, point.first.upper) == pytest.approx(
+            (mean, sd, mean-sd, mean+sd))
+        history.append(point)
+
+    selector.select_best(parallel=False, show_ui=False, on_update=check)
+    assert history[0].first.samples == 4 and history[0].first.sd > 0
+    assert history[-1].first.samples == 6 and history[-1].first.sd == 0
 
 
 @pytest.mark.parametrize("warm_cells", [3, 6, 12])
@@ -202,42 +341,50 @@ def test_single_chart_marks_observed_warmup_coverage(warm_cells):
                                total_evaluations=2, get_best=lambda: None, recommendations=[])
     try:
         view.update(snapshot)
-        assert view.axis.texts[0].get_text() == f"Initial sampling · 2 / {warm_cells} evaluations"
-        def shaded_bounds():
-            marker = view.axis.patches[0]
-            return marker.get_path().get_extents(marker.get_transform() - view.axis.transAxes)
-        assert shaded_bounds().width == pytest.approx(.075)
-        assert view.axis.get_ylabel() == "Estimated mean score"
-        view._score_history = [(warm_cells, .7, False)]
+        assert view.progress_axis.get_visible() and not view.axis.get_visible()
+        assert view.progress_fill.get_width() == pytest.approx(2 / warm_cells)
+        assert view.empty_detail.get_text().startswith(f"2 / {warm_cells} evaluations")
+        first = SimpleNamespace(model_name="one", combo={"solver":"A"}, accuracy=.7,
+                                datapoint_results=[None] * 2)
+        second = SimpleNamespace(model_name="two", combo={"solver":"B"}, accuracy=.6,
+                                 datapoint_results=[None] * 2)
+        snapshot.get_best = lambda: first
+        snapshot.results = [first, second]
+        snapshot._runner_up = SimpleNamespace(model_name="two", accuracy=.62, observed_samples=2)
+        snapshot.stop_reason = "running"
         snapshot.total_evaluations = warm_cells
         view.update(snapshot)
-        start = 100 * warm_cells / 24
-        assert list(view.axis.get_xticks()) == [start]
-        assert shaded_bounds().width == pytest.approx(.075)
-        view._score_history.append((18, .9, False))
         snapshot.total_evaluations = 18
-        snapshot.stop_reason = "running"
+        snapshot._first_stop = 16
         view.update(snapshot)
-        assert view.axis.texts[0].get_text() == f"Initial sampling · 0–{start:g}%"
-        assert shaded_bounds().height == pytest.approx(1)
-        assert shaded_bounds().width == pytest.approx(.075)
-        assert view.axis.get_xticks()[[0, -1]].tolist() == [start, 75]
+        assert view.axis.get_visible() and not view.progress_axis.get_visible()
+        lines = {line.get_label(): line for line in view.axis.lines}
+        for rank, score in (("Rank 1", .7), ("Rank 2", .62)):
+            assert list(lines[rank].get_xdata()) == pytest.approx([100 * warm_cells / 24, 75])
+            assert list(lines[rank].get_ydata()) == [score, score]
+        stop, = [line for line in view.axis.lines if line.get_linestyle() == "--"]
+        assert list(stop.get_xdata()) == pytest.approx([100 * 16 / 24] * 2)
+        label = next(t for t in view.axis.texts if t.get_text() == "Suggested stop")
+        assert label.xy == pytest.approx((stop.get_xdata()[0], 1))
+        assert label.get_ha() == "center" and label.get_va() == "bottom"
+        assert {"1", "2", "Solver: A", "Solver: B"} <= {t.get_text() for t in view.recommendation_axis.texts}
     finally:
         view.plt.close(view.figure)
 
 
-def test_pause_continue_and_finish_control_real_selection(tmp_path):
+@pytest.mark.parametrize("mode", ["single", "multi"])
+def test_pause_continue_and_finish_control_real_selection(tmp_path, mode):
     def measured(score):
         def run(_question):
             time.sleep(0.04)
             return score
         return run
 
-    selector, tracker = make_selector(count=12, outcomes={
+    selector, tracker = make_selector(count=12, mode=mode, outcomes={
         "cheap": measured(0.6), "middle": measured(0.8),
         "expensive": measured(0.9), "dominated": measured(0.5),
     })
-    plot = LiveParetoPlot(total_questions=12, warm_total=8,
+    plot = LiveParetoPlot(total_questions=12, warm_total=8, objective_mode=mode,
                           show_window=False, output=tmp_path / "stopped.png")
     plot.toggle_pause(None)
     updates = []
@@ -259,9 +406,31 @@ def test_pause_continue_and_finish_control_real_selection(tmp_path):
     assert (tmp_path / "stopped.png").read_bytes().startswith(b"\x89PNG")
 
 
+@pytest.mark.parametrize("mode", ["single", "multi"])
+def test_evaluation_limit_explained_in_window_and_terminal(mode, capsys):
+    from types import SimpleNamespace
+    from agentopt.benchmark_runner import show_progress
+
+    snapshot = SimpleNamespace(
+        is_final=True, stop_reason="question_budget", total_evaluations=36, selection_cost=0.,
+        matrix=SimpleNamespace(configurations=range(6), question_ids=range(12)),
+        objective_mode=mode, get_best=lambda: None, get_recommendations=lambda: [],
+        stop_recommended=False, search_cost_overshoot_usd=0.,
+    )
+    view = LiveParetoPlot(total_questions=12, objective_mode=mode, show_window=False)
+    try:
+        view.update(snapshot)
+        message = "The next batch would exceed the evaluation limit. Completed 36 of 72 evaluations (50%)."
+        assert " ".join(view.detail_text.get_text().split()) == message
+        show_progress(snapshot, total_questions=12)
+        assert f"Reason: {message}" in capsys.readouterr().out
+    finally:
+        view.plt.close(view.figure)
+
+
 @pytest.mark.parametrize(("reason", "message"), [
-    ("user_stopped", "Stopped by user"),
-    ("direction_eta_numerical_floor", "CC-Gittins reached its stopping criterion.\nRecommendations are ready."),
+    ("user_stopped", "You requested a stop."),
+    ("direction_eta_numerical_floor", "The search reached its numerical stopping limit."),
 ])
 def test_final_export_survives_closed_window_dimensions(tmp_path, reason, message):
     from types import SimpleNamespace
@@ -486,14 +655,15 @@ def test_single_zero_cost_zero_score_point_is_selectable():
 
 
 @pytest.mark.parametrize("bounds,shown", [((0, 1), 0.0), ((-1, 1), -0.096), (None, -0.096)])
-def test_partial_frontier_displays_feasible_score_and_small_positive_cost(bounds, shown):
+def test_partial_frontier_displays_feasible_score_and_small_positive_cost(bounds, shown, tmp_path):
     from types import SimpleNamespace
 
     rec = SimpleNamespace(model_name="solver", combo={"solver": "small"}, observed_samples=7,
                           accuracy_std=.096, conservative_accuracy=-.096, conservative_cost_usd=.000000203)
-    snapshot = SimpleNamespace(stop_reason="running", total_evaluations=19, selection_cost=0.0,
-                               is_final=False, get_recommendations=lambda: [rec])
-    view = LiveParetoPlot(total_questions=10, total_combinations=3, score_bounds=bounds, show_window=False)
+    snapshot = SimpleNamespace(stop_reason="question_budget", total_evaluations=19, selection_cost=0.0,
+                               is_final=True, get_recommendations=lambda: [rec],
+                               matrix=SimpleNamespace(configurations=range(3), question_ids=range(10)))
+    view = LiveParetoPlot(total_questions=10, score_bounds=bounds, show_window=False, output=tmp_path / "frontier.png")
     try:
         view.update(snapshot)
         assert tuple(view.axis.collections[0].get_offsets()[0]) == pytest.approx((.000203, shown))
@@ -503,10 +673,17 @@ def test_partial_frontier_displays_feasible_score_and_small_positive_cost(bounds
         bottom, top = view.axis.get_ylim()
         assert bottom <= shown < top
         assert [tick.get_text() for tick in view.axis.get_xticklabels()] == ["$0.000203"]
-        assert any(f"Est. score {shown:.3f}  ·  $0.000203 / 1k" in t.get_text()
+        assert (tmp_path / "frontier.png").is_file()
+        assert view.metric_values[0].get_text() == "63.33%"
+        assert view.evaluation_count.get_text() == "19 / 30"
+        assert " ".join(view.detail_text.get_text().split()) == (
+            "The next batch would exceed the evaluation limit. Completed 19 of 30 evaluations (63.33%)."
+        )
+        assert view.axis.get_ylabel() == "Estimated quality"
+        assert any(f"Estimated quality {shown:.3f}  ·  $0.000203 / 1k" in t.get_text()
                    for t in view.recommendation_axis.texts)
         assert view.metric_values[1].get_text() == "$0"
-        assert ("limited to" in view._chart_note.get_text()) == (shown == 0)
+        assert ("Quality limited to" in view._chart_note.get_text()) == (shown == 0)
         assert rec.conservative_accuracy == -.096
     finally:
         view.plt.close(view.figure)

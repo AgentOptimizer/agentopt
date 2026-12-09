@@ -11,6 +11,7 @@ load_dotenv()
 from openai import OpenAI
 
 from agentopt import ModelSelector
+from agentopt.model_selection.stop_reasons import final_stop_message
 
 
 # ---------------------------------------------------------------------------
@@ -73,23 +74,6 @@ models = {
     "planner": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
     "solver": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
 }
-
-
-STOP_REASON_MESSAGES = {
-    "user_stopped": "You requested a stop.",
-    "question_budget": "The remaining evaluation allowance cannot cover the next batch.",
-    "search_cost_budget": "The search cost limit was reached, or the next batch would exceed it.",
-    "warm_start_budget": "The budget was reached during initial sampling; recommendations may not be available.",
-    "gittins_stop": "The search ended on Gittins stopping advice.",
-    "all_arms_completed": "All configurations have been evaluated on every test question.",
-    "direction_eta_numerical_floor": "The multi-objective search reached its numerical stopping limit.",
-    "evaluation_failed": "The evaluation batch produced no usable results.",
-    "completed": "The search completed.",
-}
-
-
-def stop_reason_message(reason):
-    return STOP_REASON_MESSAGES.get(reason, (reason or "The search ended.").replace("_", " "))
 
 
 def run_selection(method="auto", objective_mode="single", max_search_cost_usd=None,
@@ -162,7 +146,7 @@ def run_selection(method="auto", objective_mode="single", max_search_cost_usd=No
             print("Stopping advice: Gittins suggests that further evaluation may not be worth its cost.")
             print("The search can continue unless automatic stopping is enabled or a stop is requested.")
         if snapshot.is_final:
-            print(f"Reason: {stop_reason_message(snapshot.stop_reason)}")
+            print(f"Reason: {final_stop_message(snapshot)}")
             if snapshot.search_cost_overshoot_usd > 0:
                 print(f"Search cost limit exceeded by: ${snapshot.search_cost_overshoot_usd:.6f}")
         # A UI may call selector.request_stop(), or this callback may return False.

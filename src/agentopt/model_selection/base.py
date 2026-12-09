@@ -16,6 +16,7 @@ import time
 from uuid import uuid4
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -39,6 +40,8 @@ from ..base_models import (
 from ..model_price import compute_price
 
 logger = logging.getLogger(__name__)
+# A window can show completed cells before a full recommendation batch is ready.
+_initial_sample_observer = ContextVar("_initial_sample_observer", default=None)
 
 
 def save_json(path, payload):
@@ -958,6 +961,10 @@ class BaseModelSelector(ABC):
     # Combo generation
     # ------------------------------------------------------------------
 
+    @property
+    def algorithm_label(self) -> str:
+        return type(self).__name__.removesuffix("ModelSelector")
+
     def _generate_combos(self,) -> Generator[Dict[str, ModelCandidate], None, None]:
         """Yield all combinations as ``{node_name: model_candidate}`` dicts."""
         for combo_tuple in itertools.product(*self._models.values()):
@@ -1089,6 +1096,9 @@ class BaseModelSelector(ABC):
         score = float(self.eval_fn(expected, actual))
         write({"event": "evaluation_scored", "score": score if math.isfinite(score) else str(score),
                "latency_seconds": latency})
+        observer = _initial_sample_observer.get()
+        if observer is not None and math.isfinite(score):
+            observer()
         return score
 
     def _tracking_datapoint(self, label: str, number: int) -> str:
@@ -1728,12 +1738,10 @@ class BaseModelSelector(ABC):
             snapshot.search_cost_overshoot_usd = max(0.0, snapshot.selection_cost - self._search_cost_limit)
         self._latest_results = snapshot
         if self._headless_scores is not None and (best := snapshot.get_best()) is not None:
-            from ..visualization.live_pareto import recommended_score
+            from .score_history import ScoreCheckpoint
             for point in getattr(snapshot, "_history_prefix", ()):
-                self._headless_scores[point[0]] = point
-            score, count = recommended_score(snapshot, best)
-            self._headless_scores[snapshot.total_evaluations] = (
-                snapshot.total_evaluations, score, count == len(self.dataset))
+                self._headless_scores[point.evaluations] = point
+            self._headless_scores[snapshot.total_evaluations] = ScoreCheckpoint.from_snapshot(snapshot, best)
         if self._on_update is not None:
             # User code cannot mutate the stored snapshot or algorithm state.
             decision = self._on_update(snapshot.model_copy(deep=True))
@@ -1786,7 +1794,7 @@ class BaseModelSelector(ABC):
             mode = getattr(self, "objective_mode", "single")
             plot = LiveParetoPlot(output=export_dir / ("frontier.png" if mode == "multi" else "selection.png"),
                                   total_questions=len(self.dataset), objective_mode=mode,
-                                  algorithm=type(self).__name__.removesuffix("ModelSelector"),
+                                  algorithm=self.algorithm_label,
                                   warm_total=len(self._all_combos()) * self.warm_size if hasattr(self, "warm_size") else None,
                                   stop_event=stop_event)
         elif isinstance(show_ui, LiveParetoPlot):
@@ -1863,7 +1871,7 @@ class BaseModelSelector(ABC):
                 if not window:
                     from ..visualization import LiveParetoPlot
                     chart = LiveParetoPlot(total_questions=len(self.dataset), objective_mode=mode,
-                                           algorithm=type(self).__name__.removesuffix("ModelSelector"),
+                                           algorithm=self.algorithm_label,
                                            output=run_dir / ("frontier.png" if mode == "multi" else "selection.png"),
                                            show_window=False)
                     try:

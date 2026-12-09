@@ -213,13 +213,13 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         snapshot.estimates_full_dataset_score = False
         candidate.observed_samples = 2
         view.update(snapshot)
-        assert view.score_heading.get_text() == "AVERAGE SCORE"
+        assert view.score_heading.get_text() == "MEAN SCORE"
         assert view.score_scope.get_text() == "2 tested questions"
         card_text = [item.get_text() for item in view.recommendation_axis.texts]
         assert [line for line in card_text if line.startswith("Mean score ")] == ["Mean score 0.7600 · 2/10 tested"]
         assert not any(line.startswith(("Average score ", "Observed mean ")) for line in card_text)
         assert view.axis.get_ylabel() == "Mean score on tested questions"
-        assert view._chart_note.get_text() == "Latest recommendation: average on 2 tested questions"
+        assert view._chart_note.get_text() == "Latest recommendation: mean score on 2 tested questions"
         snapshot.total_evaluations = 10
         snapshot.recommendations = []
         snapshot.is_final = True

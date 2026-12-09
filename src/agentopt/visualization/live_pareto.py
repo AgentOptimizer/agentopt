@@ -692,7 +692,7 @@ class LiveParetoPlot:
                 if stop_x is not None:
                     near_right = stop_x > (start + coverage) / 2
                     ax.axvline(stop_x, color=MUTED, linestyle="--", linewidth=1)
-                    ax.annotate("Gittins stop", (stop_x, .96), xycoords=ax.get_xaxis_transform(),
+                    ax.annotate("Suggested stop", (stop_x, .96), xycoords=ax.get_xaxis_transform(),
                                 xytext=(-4 if near_right else 4, 0),
                                 textcoords="offset points", va="top",
                                 ha="right" if near_right else "left",

@@ -833,8 +833,7 @@ class LiveParetoPlot:
             if self.scalar:
                 score = self._ranked[rank-1][1]
                 if score.sd is not None:
-                    role_lines.extend([f"Posterior mean {score.mean:.4f}  ·  SD {score.sd:.4f}",
-                                       f"LCB {score.lower:.4f}  ·  UCB {score.upper:.4f}"])
+                    role_lines.append(f"Posterior mean {score.mean:.4f}  ·  SD {score.sd:.4f}")
                 else:
                     label = "Estimated mean" if self._estimates_full_dataset_score and score.samples < self.total_questions else "Mean score"
                     role_lines.append(f"{label} {score.mean:.4f}")

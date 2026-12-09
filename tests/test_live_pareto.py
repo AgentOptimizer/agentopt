@@ -225,7 +225,9 @@ def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_
         assert "Rank 1 LCB > rank 2 UCB" in view._chart_note.get_text()
         assert [row.combo["solver"] for row, _ in view._ranked] == ["B", "A"]
         assert [point.first.model_name for point in view._score_history] == ["A", "A", "B"]
-        assert [t.get_text() for t in view.recommendation_axis.texts].count("LCB 0.8000  ·  UCB 0.8400") == 1
+        card_text = [t.get_text() for t in view.recommendation_axis.texts]
+        assert "Posterior mean 0.8200  ·  SD 0.0200" in card_text
+        assert all("LCB" not in line and "UCB" not in line for line in card_text)
         for vertices, expected in zip(saved_bands, [(.56, .80, .80, .84), (.53, .73, .61, .69)], strict=True):
             for x, bounds in [(30, expected[:2]), (70, expected[2:])]:
                 ys = [y for xx, y in vertices if xx == x]

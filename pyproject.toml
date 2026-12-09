@@ -68,9 +68,6 @@ Repository = "https://github.com/AgentOptimizer/agentopt"
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentopt"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"examples/selection/benchmark_runner.py" = "agentopt/benchmark_runner.py"
-
 [tool.uv]
 override-dependencies = [
     "onnxruntime<1.20",

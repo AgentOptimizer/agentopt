@@ -885,7 +885,7 @@ class LiveParetoPlot:
                     score = self._ranked[index-1][1]
                     tested = f"{score.samples}/{self.total_questions} tested"
                     if not self._estimates_full_dataset_score:
-                        detail = f"Average score {score.mean:.4f}  ·  {tested}"
+                        detail = f"Mean score {score.mean:.4f} · {tested}"
                     elif score.sd is None:
                         observed = len(recommendation.datapoint_results)
                         detail = f"Observed mean {recommendation.accuracy:.4f}  ·  {observed}/{self.total_questions} tested"

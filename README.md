@@ -38,14 +38,14 @@
 
 The HotpotQA segment visualizes a recorded AgentOpt run using real evaluation records. It shows how Cost-Coupled Gittins (CC-Gittins), AgentOpt's core algorithm for multi-objective model recommendation, explores quality–cost trade-offs.
 
-The video uses a custom layout. To follow your own evaluation, open the [live score chart or Pareto view](#watch-and-resume-your-search).
+Explore the [recorded benchmark results](https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/) in your browser. To watch the quality–cost frontier update during your own evaluation, run the [Quick Start](#quick-start) on a local desktop.
 
 ## Why AgentOpt
 
 Choosing models for an agent means balancing quality, deployment cost, and latency across its workflow. For example, with 10 candidate models for each of three roles, there are already **1,000 configurations** to compare. Each configuration assigns a model to each role in the workflow. AgentOpt helps you explore those choices using your own benchmark.
 
 - **Usage, cost, and latency tracking** — record per-call token usage and API latency, and estimate costs from token counts and model pricing. Use the [tracker](docs/api/tracker.md) independently or alongside model selection.
-- **Cost-efficient model recommendation** — use single-objective mode to select one configuration for your scoring objective, or multi-objective mode to explore estimated quality–cost trade-offs. Allocate evaluations using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
+- **Cost-efficient model recommendation** — use single-objective mode to recommend one model configuration based on your scoring objective, or multi-objective mode to recommend a set of Pareto-efficient model configurations representing different estimated quality–cost trade-offs. Allocate evaluations using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
 - **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
 
 Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), introduces **Cost-Coupled Gittins (CC-Gittins)** for cost-efficient multi-objective model recommendation. The [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) provides the algorithm and experiment code.
@@ -58,23 +58,25 @@ The default selector is single-objective Gittins. Both objective modes also offe
 
 ## Installation
 
-Requires **Python 3.12+**. To install the published PyPI release:
+To install the published PyPI release (0.1.0):
 
 ```bash
 python -m pip install agentopt-py
 ```
 
-For the Quick Start and benchmark commands below, install this checkout and the OpenAI SDK from the repository root:
+The Quick Start and benchmark CLI below require the development version and **Python 3.12+**. Install the source and the OpenAI SDK together:
 
 ```bash
+git clone https://github.com/AgentOptimizer/agentopt.git
+cd agentopt
 python -m pip install . openai
 ```
 
-See [installation options](docs/getting-started/installation.md) for requirements and development setup.
+If following a feature branch, add `--branch <branch-name>` to the clone command. See [installation options](docs/getting-started/installation.md) for development setup.
 
 ## Quick Start
 
-This example compares nine planner–solver configurations, returns quality–cost Pareto recommendations, and selects one under a deployment budget. Set `OPENAI_API_KEY` first and use models available to your account. The example calls the model provider and keeps evaluation results local.
+This example compares nine planner–solver configurations, returns quality–cost Pareto recommendations, and selects one under a deployment budget. Set `OPENAI_API_KEY` and use models available to your account. Model calls may incur API charges. Evaluation results stay local.
 
 ```python
 from openai import OpenAI
@@ -124,7 +126,7 @@ selector = ModelSelector(
     upload=False,  # keep results and traces on this machine
     max_search_cost_usd=1.0,  # soft limit on evaluation spending
 )
-results = selector.select_best(show_ui=False)
+results = selector.select_best()
 
 for candidate in results.get_recommendations():
     print(candidate.combo, candidate.conservative_accuracy,
@@ -137,7 +139,16 @@ else:
     print("No recommendation fits this deployment budget.")
 ```
 
-`get_recommendations()` returns alternatives with conservative quality and cost estimates. `choose(...)` applies your deployment preference to that set. Multi-objective mode has no unique best configuration.
+### Expected Output
+
+Example from a mock run. Each recommendation shows the model configuration, conservative quality estimate and estimated deployment cost in USD per question. The last line shows the choice under the $0.01 per-question budget.
+
+```text
+{'planner': 'gpt-4.1-nano', 'solver': 'gpt-4.1-nano'} 1.0 2.2e-06
+Selected models: {'planner': 'gpt-4.1-nano', 'solver': 'gpt-4.1-nano'}
+```
+
+`choose(...)` applies your deployment preference to the recommendation set. Multi-objective mode has no unique best configuration.
 
 - **Evaluation budget:** `max_search_cost_usd` limits new search spending. It is a soft cap: work already scheduled can exceed it, and a small budget can leave no recommendation.
 - **Deployment budget:** `choose(max_cost_usd=...)` sets the estimated cost limit **per question** for your chosen configuration. This is separate from the evaluation budget.
@@ -167,7 +178,9 @@ In Python, pass the same controls to `ModelSelector`.
 
 ### Watch and resume your search
 
-In a desktop script, call `selector.select_best(show_ui=True)` to open the live chart. Single-objective Gittins plots the recommended configuration’s estimated mean score against the percentage of configuration–question pairs evaluated and marks the initial sampling phase. The two-objective view plots quality against estimated deployment cost per 1,000 queries. Use **Pause**, **Continue**, or **Finish** in either window. In the benchmark CLI, Ctrl+C also requests a finish after scheduled work completes.
+On a local desktop with an interactive Matplotlib backend, `select_best()` opens the live chart automatically. The benchmark CLI does the same in an interactive terminal. The Quick Start shows quality against estimated deployment cost per 1,000 queries. In single-objective Gittins, the chart shows the recommended configuration’s estimated mean score against the percentage of configuration–question pairs evaluated and marks the initial sampling phase.
+
+Use **Pause**, **Continue**, or **Finish** in either window. Once the run finishes, close the chart to let the Quick Start print its recommendation. Headless runs continue without a window. To run without opening a chart window, pass `show_ui=False` in Python or `--no-live-plot` on the CLI. Ctrl+C in the CLI requests a finish after scheduled work completes.
 
 Gittins saves completed evaluations in a SQLite checkpoint. The CLI defaults to `<output>.checkpoint.sqlite3`. Run the same command to resume, or raise a budget to extend the run. Saved evaluations count toward the total and the single-objective chart restores its score history. With sharing enabled, reopening an unchanged snapshot for the same receiver and sharing settings skips a new upload. See [checkpoint settings and limits](docs/getting-started/your-benchmark.md#continue-after-closing-the-window).
 

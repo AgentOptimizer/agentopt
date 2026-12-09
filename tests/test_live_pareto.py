@@ -39,12 +39,43 @@ def test_script_inheriting_terminal_uses_desktop_backend(monkeypatch):
 ])
 def test_selection_without_auto_window(monkeypatch, mode, desktop, options):
     monkeypatch.setattr("agentopt.visualization.live_pareto.local_desktop_available", lambda: desktop)
-    def unexpected_window(*args, **kwargs):
-        pytest.fail("selection opened a window")
-    monkeypatch.setattr(LiveParetoPlot, "__init__", unexpected_window)
+    import matplotlib.pyplot as plt
+    monkeypatch.setattr(plt, "figure", lambda **kwargs: pytest.fail("selection opened a window"))
     selector, tracker = make_selector(mode=mode, count=1)
     result = selector.select_best(**options)
     assert result.total_evaluations == len(tracker.records) == 4
+
+
+@pytest.mark.parametrize("mode,chart", [("single", "selection.png"), ("multi", "frontier.png")])
+@pytest.mark.parametrize("fail", [False, True])
+def test_run_folder_contains_live_trace_and_reports_path(tmp_path, monkeypatch, capsys, mode, chart, fail):
+    import json
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    def evaluate(question):
+        trace, = tmp_path.rglob("*.jsonl")
+        assert json.loads(trace.read_text(encoding="utf8"))["event"] == "evaluation_started"
+        if fail:
+            raise RuntimeError("mock provider failed")
+        return 1
+
+    selector, _ = make_selector(count=1, mode=mode, outcomes={"cheap": evaluate})
+    if fail:
+        with pytest.raises(RuntimeError, match="Evaluation failed"):
+            selector.select_best(show_ui=False)
+    else:
+        selector.select_best(show_ui=False)
+    trace, = tmp_path.rglob("*.jsonl")
+    folder = trace.parent.parent
+    assert trace.parent.name == "traces"
+    terminal = capsys.readouterr()
+    assert f"Run folder: {folder}" in (terminal.err if fail else terminal.out)
+    if fail:
+        assert "evaluation_failed" in trace.read_text(encoding="utf8")
+        assert not (folder / "results.json").exists()
+    else:
+        assert json.loads((folder / "results.json").read_text(encoding="utf8"))["is_final"]
+        assert (folder / chart).read_bytes().startswith(b"\x89PNG")
 
 
 def test_live_plot_runs_user_supplied_two_role_workflow(tmp_path):

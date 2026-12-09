@@ -277,13 +277,15 @@ def test_public_default_checkpoint(monkeypatch, tmp_path, mode):
     assert fresh.checkpoint_path is None and len(calls.records) == 8
 
 
-def test_default_window_exports_and_resumes(monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode, chart", [("single", "selection.png"), ("multi", "frontier.png")])
+def test_default_window_exports_and_resumes(monkeypatch, tmp_path, mode, chart):
     import json
     from PIL import Image
     from agentopt import ModelSelector
     from agentopt.visualization import LiveParetoPlot
     from tests.test_gittins import RecordingTracker
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     initialize = LiveParetoPlot.__init__
     def offscreen(plot, **options):
         initialize(plot, show_window=False, **options)
@@ -292,17 +294,18 @@ def test_default_window_exports_and_resumes(monkeypatch, tmp_path):
     for expected_new in (4, 0):
         tracker = RecordingTracker()
         monkeypatch.setattr(sys.modules[__name__], "default_tracker", tracker, raising=False)
-        selector = ModelSelector(agent=DefaultAgent, eval_fn=default_score, objective_mode="multi",
+        selector = ModelSelector(agent=DefaultAgent, eval_fn=default_score, objective_mode=mode,
                                  models={"answer": ["test"]}, dataset=[(i, 1) for i in range(4)],
                                  tracker=tracker, model_prices={"test": {"input_price": 1, "output_price": 0}})
         result = selector.select_best() if expected_new else selector.select_best(show_ui=True)
         assert len(tracker.records) == expected_new
         assert selector.restored_cells + expected_new == result.total_evaluations == 4
-    exports = list((tmp_path / ".agentopt_cache" / "exports").glob("*/results.json"))
+    exports = list((tmp_path / ".agentopt" / "runs").glob("*/results.json"))
     assert len(exports) == 2
+    assert sorted(len(list((path.parent / "traces").glob("*.jsonl"))) for path in exports) == [0, 4]
     for path in exports:
         assert json.loads(path.read_text("utf-8"))["total_evaluations"] == 4
-        with Image.open(path.with_name("frontier.png")) as image:
+        with Image.open(path.with_name(chart)) as image:
             assert image.format == "PNG"
 
 

@@ -122,8 +122,8 @@ Each response can include a private `transcript` array, one entry per tracked mo
 
 Pass `agentopt.record_trace_event` as the workflow's event callback, or call it with
 a JSON object such as `{"event": "sql_executed", "sql": sql, "rows": rows}` inside
-`agent.run`. AgentOpt always writes a local JSONL file per evaluation attempt under
-`~/.agentopt/traces/<run-id>/`, including when both uploads are off. It contains
+`agent.run`. AgentOpt writes one local JSONL file per evaluation attempt in the run folder’s
+`traces/` directory, including when both uploads are off. It contains
 the question and configuration, emitted workflow events in order, the final answer
 and score when available, and a summary of tracked model calls. Application log
 files and logging handlers remain under the application's control. With question

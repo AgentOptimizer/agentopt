@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import importlib
 import math
 import os
@@ -58,6 +59,13 @@ def _wrap_label(label, figure, font, size, available_width):
         lines.append(label[:end])
         label = label[end:].lstrip()
     return lines
+
+
+def recommended_score(snapshot, best):
+    for candidate in getattr(snapshot, "recommendations", ()):
+        if candidate.model_name == best.model_name:
+            return candidate.accuracy, candidate.observed_samples
+    return best.accuracy, len(best.datapoint_results)
 
 
 def local_desktop_available(*, cli=False):
@@ -163,8 +171,14 @@ class LiveParetoPlot:
         self._last_status = None
         # Keep this setting scoped to this window, including its toolbar.
         with plt.rc_context({"toolbar": "None", "font.family": self.font, "font.size": FONT_SMALL}):
-            self.figure = plt.figure(figsize=(11.8, 7.2), dpi=100, facecolor=BG)
-        self.figure.canvas.manager.set_window_title("AgentOpt · Model selection")
+            if show_window:
+                self.figure = plt.figure(figsize=(11.8, 7.2), dpi=100, facecolor=BG)
+                self.figure.canvas.manager.set_window_title("AgentOpt · Model selection")
+            else:
+                from matplotlib.backends.backend_agg import FigureCanvasAgg
+                from matplotlib.figure import Figure
+                self.figure = Figure(figsize=(11.8, 7.2), dpi=100, facecolor=BG)
+                FigureCanvasAgg(self.figure)
         self.figure.text(.04, .945, "AgentOpt", color=MINT, fontsize=FONT_LARGE, weight="bold", fontfamily=self.font)
         self.figure.text(.04, .899, f"{title} · Algorithm: {algorithm}",
                          color=MUTED, fontsize=FONT_MEDIUM, fontfamily=self.font)
@@ -999,15 +1013,8 @@ class LiveParetoPlot:
             if self._best is None or previous is None or self._best.model_name != previous.model_name:
                 self._legend_offset = 0
             if self._best is not None:
-                score = self._best.accuracy
-                count = len(self._best.datapoint_results)
-                estimated = False
-                for candidate in getattr(snapshot, "recommendations", []):
-                    if candidate.model_name == self._best.model_name:
-                        score = candidate.accuracy
-                        count = candidate.observed_samples
-                        estimated = getattr(snapshot, "estimates_full_dataset_score", False) and count < self.total_questions
-                        break
+                score, count = recommended_score(snapshot, self._best)
+                estimated = self._estimates_full_dataset_score and count < self.total_questions
                 self.score_heading.set_text("ESTIMATED MEAN SCORE" if estimated else "AVERAGE SCORE")
                 fully_tested = count == self.total_questions
                 if estimated or count == self.total_questions:
@@ -1159,8 +1166,11 @@ class LiveParetoPlot:
                 if rolling:
                     options["warm_start_max_concurrent"] = warm_start_max_concurrent
                     options["warm_resume" if _search else "_warm_resume"] = self._resume
-                outcome["results"] = run(parallel=parallel, max_concurrent=max_concurrent,
-                                         on_update=receive, stop_event=self.stop_event, **options)
+                from ..workflow_trace import existing_output_directory
+                directory = existing_output_directory(self.output.parent) if _search is None and self.output else nullcontext()
+                with directory:
+                    outcome["results"] = run(parallel=parallel, max_concurrent=max_concurrent,
+                                             on_update=receive, stop_event=self.stop_event, **options)
             except BaseException as exc:
                 outcome["error"] = exc
 

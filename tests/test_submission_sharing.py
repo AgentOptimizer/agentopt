@@ -112,7 +112,7 @@ def test_live_sharing_choices(tmp_path, monkeypatch, numbers, text, asynchronous
     check_submission(result.build_submission(name="Local QA"), numbers, text)
     with sqlite3.connect(path) as db:
         cells = [json.loads(payload) for (payload,) in db.execute("SELECT data FROM cells")]
-    logs = list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    logs = list((tmp_path / ".agentopt/runs").rglob("*.jsonl"))
     assert len(logs) == result.total_evaluations == 6
     for log in logs:
         events = [json.loads(line) for line in log.read_bytes().splitlines()]
@@ -152,7 +152,7 @@ def test_private_uninstrumented_agent_keeps_its_log_and_failed_calls(tmp_path, m
     with pytest.raises(RuntimeError, match="Evaluation failed"):
         selector.select_best(parallel=False, show_ui=False)
     logs = [[json.loads(line) for line in p.read_bytes().splitlines()]
-            for p in (tmp_path / ".agentopt/traces").rglob("*.jsonl")]
+            for p in (tmp_path / ".agentopt/runs").rglob("*.jsonl")]
     assert logs and user_log.read_text().splitlines() == ["my own format"] * len(logs)
     assert all(events[-1]["calls"][0]["output"] == "intermediate reply" for events in logs)
     assert any(any(e["event"] == "evaluation_failed" for e in events) for events in logs)
@@ -264,5 +264,5 @@ def test_sdk_requires_consent_before_model_checkpoint_or_outbox(tmp_path, monkey
     selector, tracker = local_selector(None, checkpoint=checkpoint, upload=False)
     result = selector.select_best(show_ui=False)
     assert result.is_final and tracker.records and checkpoint.is_file()
-    assert list((tmp_path / ".agentopt/traces").rglob("*.jsonl"))
+    assert list((tmp_path / ".agentopt/runs").rglob("*.jsonl"))
     assert result.build_submission(name="local") is None and not submission_outbox._database().exists()

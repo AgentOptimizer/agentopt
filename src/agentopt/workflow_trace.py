@@ -12,6 +12,19 @@ from uuid import uuid4
 _sink = ContextVar("agentopt_trace_sink", default=None)
 
 
+# Runners that already save their own results supply their chosen directory.
+_external_output = ContextVar("agentopt_external_output", default=None)
+
+
+@contextmanager
+def existing_output_directory(path):
+    token = _external_output.set(Path(path).resolve())
+    try:
+        yield
+    finally:
+        _external_output.reset(token)
+
+
 def shared_failure_event(event, has_answer):
     """Include a short diagnostic without copying provider headers or credentials."""
     from .submission_format import SECRET_PATTERNS
@@ -34,9 +47,7 @@ def record_trace_event(event: dict) -> None:
 
 
 @contextmanager
-def capture_workflow_trace(run_id, shared_events):
-    directory = Path.home() / ".agentopt" / "traces" / str(run_id)
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+def capture_workflow_trace(directory, shared_events):
     path = directory / f"{uuid4().hex}.jsonl"
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     lock = Lock()

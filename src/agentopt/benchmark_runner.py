@@ -24,6 +24,7 @@ from agentopt.model_selection.base import save_json
 from agentopt.sharing_preferences import add_sharing_arguments, cli_sharing
 from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, https_endpoint, team_endpoint
 from agentopt.submission_outbox import enqueue_submission, resume_pending
+from agentopt.workflow_trace import existing_output_directory
 
 
 METHODS = {
@@ -229,7 +230,7 @@ def make_parser():
     parser.add_argument("--live-plot", action=argparse.BooleanOptionalAction, default=None,
                         help="show the Pareto window (default: local interactive desktop)")
     parser.add_argument("--plot-output", type=Path,
-                        help="save the final estimated Pareto plot as an image")
+                        help="final chart path (default: beside the result JSON)")
     return parser
 
 
@@ -371,11 +372,12 @@ def run_selection(selector, *, max_concurrent, output, failures=None, plot=None,
     try:
         print("Each evaluation runs one model configuration on one test question and scores its output.", flush=True)
         print("Press Ctrl+C to stop after the scheduled batch; its completed results will be saved.", flush=True)
-        results = selector.select_best(
-            parallel=True, max_concurrent=max_concurrent, on_update=update, stop_event=stop_event,
-            **({"show_ui": plot or False} if plot is not None or hasattr(selector, "_run_window") or hasattr(selector, "warm_size") else {}),
-            **({"warm_start_max_concurrent": warm_start_max_concurrent} if warm_start_max_concurrent is not None else {}),
-        )
+        with existing_output_directory(Path(output).parent):
+            results = selector.select_best(
+                parallel=True, max_concurrent=max_concurrent, on_update=update, stop_event=stop_event,
+                **({"show_ui": plot or False} if plot is not None or hasattr(selector, "_run_window") or hasattr(selector, "warm_size") else {}),
+                **({"warm_start_max_concurrent": warm_start_max_concurrent} if warm_start_max_concurrent is not None else {}),
+            )
         if failures.message is not None:
             raise BenchmarkRunError(failures.message)
         save_json(output, results.model_dump(mode="json"))
@@ -466,6 +468,8 @@ def main(argv=None):
         args.submission_output = None
         print("Both sharing options are off. This run will skip the sharing file and upload.", flush=True)
     try:
+        if args.plot_output is None:
+            args.plot_output = args.output.with_name("frontier.png" if args.objective_mode == "multi" else "selection.png")
         validate_output_paths(args)
         if args.plot_output is not None and (
             not args.plot_output.parent.is_dir() or args.plot_output.is_dir()

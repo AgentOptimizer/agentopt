@@ -833,7 +833,7 @@ class LiveParetoPlot:
             if self.scalar:
                 score = self._ranked[rank-1][1]
                 if score.sd is not None:
-                    role_lines.append(f"Posterior mean {score.mean:.4f}  ·  SD {score.sd:.4f}")
+                    role_lines.append(f"Posterior mean {score.mean:.4f}  ·  Posterior std {score.sd:.4f}")
                 else:
                     label = "Estimated mean" if self._estimates_full_dataset_score and score.samples < self.total_questions else "Mean score"
                     role_lines.append(f"{label} {score.mean:.4f}")
@@ -1012,7 +1012,7 @@ class LiveParetoPlot:
                     row = next(r for r in snapshot.results if r.model_name == point.second.model_name)
                     self._ranked.append((row, point.second))
                 if point.first.sd is not None:
-                    note = "Quality bands: posterior mean ± 1 predictive SD"
+                    note = "Uncertainty bands: benchmark mean ± 1 posterior std"
                     if (point.second and point.second.upper is not None
                             and point.first.lower > point.second.upper):
                         note += "  ·  Rank 1 LCB > rank 2 UCB"

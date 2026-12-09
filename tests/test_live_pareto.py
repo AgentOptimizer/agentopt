@@ -222,11 +222,12 @@ def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_
         update(6, [("A", .68, .12, 3), ("B", .63, .1, 3)])
         assert "LCB >" not in view._chart_note.get_text()
         update(14, [("B", .82, .02, 8), ("A", .65, .04, 6)], final=True)
-        assert "Rank 1 LCB > rank 2 UCB" in view._chart_note.get_text()
+        assert view._chart_note.get_text() == (
+            "Uncertainty bands: benchmark mean ± 1 posterior std  ·  Rank 1 LCB > rank 2 UCB")
         assert [row.combo["solver"] for row, _ in view._ranked] == ["B", "A"]
         assert [point.first.model_name for point in view._score_history] == ["A", "A", "B"]
         card_text = [t.get_text() for t in view.recommendation_axis.texts]
-        assert "Posterior mean 0.8200  ·  SD 0.0200" in card_text
+        assert "Posterior mean 0.8200  ·  Posterior std 0.0200" in card_text
         assert all("LCB" not in line and "UCB" not in line for line in card_text)
         for vertices, expected in zip(saved_bands, [(.56, .80, .80, .84), (.53, .73, .61, .69)], strict=True):
             for x, bounds in [(30, expected[:2]), (70, expected[2:])]:

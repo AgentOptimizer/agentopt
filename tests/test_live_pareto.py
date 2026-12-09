@@ -205,7 +205,7 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert view.score_heading.get_text() == "ESTIMATED MEAN SCORE"
         assert view.axis.get_ylabel() == "Estimated mean score"
         assert "10/10 tested" not in {t.get_text() for t in view.axis.texts}
-        assert view._chart_note.get_text() == "Latest recommendation: estimated average over all 10 questions"
+        assert view._chart_note.get_text() == "Latest recommendation: estimated mean score over all 10 questions"
         assert not view.axis.patches
         assert view.score_scope.get_text() == "All 10 questions"
         assert {"Planner: large", "Solver: small", "Estimated mean 0.7600", "Observed mean 0.7000  ·  3/10 tested"} <= {
@@ -238,7 +238,7 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         assert next(t for t in view.axis.texts if t.get_text() == "10/10 tested").xy == (80, .7)
         snapshot.total_evaluations = 20
         view.update(snapshot)
-        assert view.score_heading.get_text() == "AVERAGE SCORE"
+        assert view.score_heading.get_text() == "MEAN SCORE"
         assert view.score_scope.get_text() == "All 10 questions"
         assert view.axis.get_xlim() == (25, 100)
         assert view.axis.get_ylabel() == "Estimated mean score"

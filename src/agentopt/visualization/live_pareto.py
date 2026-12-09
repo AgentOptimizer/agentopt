@@ -1000,12 +1000,8 @@ class LiveParetoPlot:
                 point = ScoreCheckpoint.from_snapshot(snapshot, self._best)
                 count = point.first.samples
                 estimated = self._estimates_full_dataset_score and count < self.total_questions
-                if self._estimates_full_dataset_score:
-                    heading = "ESTIMATED MEAN SCORE" if estimated else "AVERAGE SCORE"
-                    kind = "estimated average over" if estimated else "average on"
-                else:
-                    heading = "MEAN SCORE"
-                    kind = "mean score on"
+                heading = "ESTIMATED MEAN SCORE" if estimated else "MEAN SCORE"
+                kind = "estimated mean score over" if estimated else "mean score on"
                 self.score_heading.set_text(heading)
                 fully_tested = count == self.total_questions
                 if estimated or count == self.total_questions:

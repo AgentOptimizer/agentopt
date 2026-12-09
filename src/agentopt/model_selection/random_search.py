@@ -81,6 +81,10 @@ class RandomSearchModelSelector(GittinsModelSelector):
                                    dataset=dataset, model_prices=model_prices, tracker=tracker, sharing=sharing,
                                    lambda_cost=lambda_cost, lambda_latency=lambda_latency)
 
+    @property
+    def algorithm_label(self) -> str:
+        return f"Random {self.sampling}"
+
     async def _select(self, parallel, max_concurrent):
         self._combos = self._all_combos()
         self._names = [self._combo_name(combo) for combo in self._combos]

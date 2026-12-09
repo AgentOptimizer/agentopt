@@ -93,7 +93,7 @@ class LiveParetoPlot:
     def __init__(self, *, total_questions: int, warm_total: int | None = None,
                  title: str = "Model selection", output: Path | None = None,
                  total_combinations: int | None = None,
-                 algorithm: str = "CC-Gittins", objective_mode: str = "multi",
+                 algorithm: str | None = None, objective_mode: str = "multi",
                  show_window: bool = True, stop_event: Event | None = None,
                  score_bounds: tuple[float, float] | None = None):
         try:
@@ -113,7 +113,7 @@ class LiveParetoPlot:
                 raise ValueError("score_bounds must be finite with upper > lower")
         self._configured_score_bounds = self._score_bounds = score_bounds
         self.scalar = objective_mode == "single"
-        self._estimates_full_dataset_score = warm_total is not None
+        self._estimates_full_dataset_score = not self.scalar or warm_total is not None
         self._best = None
         self._score_history = []
         self._ranked = []
@@ -180,8 +180,10 @@ class LiveParetoPlot:
                 self.figure = Figure(figsize=(11.8, 7.2), dpi=100, facecolor=BG)
                 FigureCanvasAgg(self.figure)
         self.figure.text(.04, .945, "AgentOpt", color=MINT, fontsize=FONT_LARGE, weight="bold", fontfamily=self.font)
-        self.figure.text(.04, .899, f"{title} · Algorithm: {algorithm}",
-                         color=MUTED, fontsize=FONT_MEDIUM, fontfamily=self.font)
+        self._title = title
+        self._auto_algorithm = algorithm is None
+        self._subtitle = self.figure.text(.04, .899, f"{title} · Algorithm: {algorithm or 'CC-Gittins'}",
+                                          color=MUTED, fontsize=FONT_MEDIUM, fontfamily=self.font)
         self.status_text = self.figure.text(.96, .942, "", ha="right", color=MINT, fontsize=FONT_MEDIUM,
                                             fontfamily=self.font, weight="bold")
         self.metric_values = []
@@ -201,7 +203,7 @@ class LiveParetoPlot:
                          fontfamily=self.font, weight="bold")
         self._chart_note = self.figure.text(
             .067, .666, "Mean score of the recommended configuration at each update" if self.scalar
-            else "Conservative estimates · Click a point or number to inspect",
+            else "Waiting for the first recommendation",
             color=MUTED, fontsize=FONT_SMALL, fontfamily=self.font)
         self.axis = self.figure.add_axes((.085, .258, .45, .355), facecolor=BG)
         self.recommendation_axis = self.figure.add_axes((.59, .202, .37, .515), facecolor=PANEL)
@@ -728,10 +730,13 @@ class LiveParetoPlot:
             ax.set_ylim(low-pad, high+pad)
             ticks = MaxNLocator(5).tick_values(low, high)
             ax.set_yticks([tick for tick in ticks if low <= tick <= high])
-        note = "Conservative estimates · Click a point or number to inspect"
+        conservative = self._estimates_full_dataset_score and any(
+            rec.observed_samples < self.total_questions for rec in self._recommendations)
+        basis = "Conservative estimates" if conservative else "Based on tested questions"
+        note = f"{basis} · Click a point or number to inspect"
         if any(score != rec.conservative_accuracy for score, rec in zip(scores, self._recommendations)):
             low, high = self._score_bounds
-            note = f"Conservative estimates · Score limited to [{low:g}, {high:g}]"
+            note = f"{basis} · Score limited to [{low:g}, {high:g}]"
         self._chart_note.set_text(note)
         ax.margins(x=.14)
         left, right = ax.get_xlim()
@@ -771,7 +776,8 @@ class LiveParetoPlot:
         ax.tick_params(colors=MUTED, labelsize=FONT_MEDIUM, length=0, pad=8)
         ax.xaxis.set_major_formatter(FuncFormatter(_cost_tick))
         ax.set_xlabel("Estimated deployment cost · USD / 1,000 queries", color=MUTED, fontsize=FONT_MEDIUM, labelpad=13, fontfamily=self.font)
-        ax.set_ylabel("Estimated quality", color=MUTED, fontsize=FONT_MEDIUM, labelpad=12, fontfamily=self.font)
+        ax.set_ylabel("Estimated score" if conservative else "Mean score",
+                      color=MUTED, fontsize=FONT_MEDIUM, labelpad=12, fontfamily=self.font)
         for label in ax.get_xticklabels() + ax.get_yticklabels():
             label.set_fontfamily(self.font)
         for axis in (ax.xaxis, ax.yaxis):
@@ -837,7 +843,10 @@ class LiveParetoPlot:
                     role_lines.append(f"{label} {score.mean:.4f}")
             cards.append((rank, recommendation, role_lines, .098 + .048 * len(role_lines)))
 
-        viewport_top, viewport_bottom = .86, .084
+        if not self.scalar:
+            ax.text(.055, .843, "Ordered by deployment cost", va="center", fontsize=FONT_SMALL,
+                    color=MUTED, fontfamily=self.font, transform=ax.transAxes)
+        viewport_top, viewport_bottom = (.86, .084) if self.scalar else (.80, .024)
         viewport_height = viewport_top - viewport_bottom
         content_height = sum(height for _, _, _, height in cards)
         self._legend_scroll_limit = max(0.0, content_height - viewport_height)
@@ -894,8 +903,8 @@ class LiveParetoPlot:
                 else:
                     cost, score = self._frontier_point(recommendation)
                     price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"
-                    estimated = getattr(recommendation, "accuracy_std", 0) or getattr(recommendation, "cost_std_usd", 0)
-                    label = "Est. score" if estimated else "Score"
+                    conservative = self._estimates_full_dataset_score and recommendation.observed_samples < self.total_questions
+                    label = "Estimated score" if conservative else "Mean score"
                     detail = f"{label} {score:.3f}  ·  {price} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested"
                 ax.text(.135, bottom+.026, detail,
                         color=detail_color, fontsize=10, fontfamily=self.font)
@@ -982,12 +991,12 @@ class LiveParetoPlot:
             self._last_spent = "<$0.0001"
         else:
             self._last_spent = f"${spend:.4f}"
+        self._estimates_full_dataset_score = getattr(snapshot, "estimates_full_dataset_score",
+                                                     self._estimates_full_dataset_score)
+        matrix = getattr(snapshot, "matrix", None)
+        if self.total_cells is None and matrix is not None:
+            self.total_cells = len(matrix.configurations) * len(matrix.question_ids)
         if self.scalar:
-            self._estimates_full_dataset_score = getattr(snapshot, "estimates_full_dataset_score",
-                                                         self._estimates_full_dataset_score)
-            matrix = getattr(snapshot, "matrix", None)
-            if self.total_cells is None and matrix is not None:
-                self.total_cells = len(matrix.configurations) * len(matrix.question_ids)
             if prefix := getattr(snapshot, "_history_prefix", ()):
                 self._score_history = list(prefix)
             previous = self._best
@@ -1142,8 +1151,9 @@ class LiveParetoPlot:
         elif isinstance(selector, MatrixUCBModelSelector):
             allowance = _target_observation_count(combinations, self.total_questions, selector.observation_budget_fraction)
             self._initial_target = min(max(1, max_concurrent), self.total_questions, allowance)
-        if self.scalar:
-            self._estimates_full_dataset_score = rolling
+        self._estimates_full_dataset_score = rolling
+        if self._auto_algorithm:
+            self._subtitle.set_text(f"{self._title} · Algorithm: {selector.algorithm_label}")
         self._render_chart()
         self._render_legend()
         self._render_status()

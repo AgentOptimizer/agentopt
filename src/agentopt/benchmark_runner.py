@@ -511,7 +511,7 @@ def main(argv=None):
             plot = LiveParetoPlot(
                 total_questions=len(dataset),
                 warm_total=len(args.models) * min(selector.warm_start_batch_size, len(dataset)) if hasattr(selector, "warm_start_batch_size") else None,
-                objective_mode=args.objective_mode, algorithm=type(selector).__name__.removesuffix("ModelSelector"),
+                objective_mode=args.objective_mode, algorithm=selector.algorithm_label,
                 output=args.plot_output,
                 show_window=args.live_plot,
                 stop_event=failures.stop_event,

@@ -961,6 +961,10 @@ class BaseModelSelector(ABC):
     # Combo generation
     # ------------------------------------------------------------------
 
+    @property
+    def algorithm_label(self) -> str:
+        return type(self).__name__.removesuffix("ModelSelector")
+
     def _generate_combos(self,) -> Generator[Dict[str, ModelCandidate], None, None]:
         """Yield all combinations as ``{node_name: model_candidate}`` dicts."""
         for combo_tuple in itertools.product(*self._models.values()):
@@ -1790,7 +1794,7 @@ class BaseModelSelector(ABC):
             mode = getattr(self, "objective_mode", "single")
             plot = LiveParetoPlot(output=export_dir / ("frontier.png" if mode == "multi" else "selection.png"),
                                   total_questions=len(self.dataset), objective_mode=mode,
-                                  algorithm=type(self).__name__.removesuffix("ModelSelector"),
+                                  algorithm=self.algorithm_label,
                                   warm_total=len(self._all_combos()) * self.warm_size if hasattr(self, "warm_size") else None,
                                   stop_event=stop_event)
         elif isinstance(show_ui, LiveParetoPlot):
@@ -1867,7 +1871,7 @@ class BaseModelSelector(ABC):
                 if not window:
                     from ..visualization import LiveParetoPlot
                     chart = LiveParetoPlot(total_questions=len(self.dataset), objective_mode=mode,
-                                           algorithm=type(self).__name__.removesuffix("ModelSelector"),
+                                           algorithm=self.algorithm_label,
                                            output=run_dir / ("frontier.png" if mode == "multi" else "selection.png"),
                                            show_window=False)
                     try:

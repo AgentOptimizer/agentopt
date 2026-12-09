@@ -301,6 +301,9 @@ def test_single_chart_marks_observed_warmup_coverage(warm_cells):
             assert list(lines[rank].get_ydata()) == [score, score]
         stop, = [line for line in view.axis.lines if line.get_linestyle() == "--"]
         assert list(stop.get_xdata()) == pytest.approx([100 * 16 / 24] * 2)
+        label = next(t for t in view.axis.texts if t.get_text() == "Suggested stop")
+        assert label.xy == pytest.approx((stop.get_xdata()[0], 1))
+        assert label.get_ha() == "center" and label.get_va() == "bottom"
         assert {"1", "2", "Solver: A", "Solver: B"} <= {t.get_text() for t in view.recommendation_axis.texts}
     finally:
         view.plt.close(view.figure)

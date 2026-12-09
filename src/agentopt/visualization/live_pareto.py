@@ -690,12 +690,9 @@ class LiveParetoPlot:
                 if any(p.second for p in self._score_history):
                     ax.legend(loc="best", fontsize=FONT_SMALL, frameon=False)
                 if stop_x is not None:
-                    near_right = stop_x > (start + coverage) / 2
                     ax.axvline(stop_x, color=MUTED, linestyle="--", linewidth=1)
-                    ax.annotate("Suggested stop", (stop_x, .96), xycoords=ax.get_xaxis_transform(),
-                                xytext=(-4 if near_right else 4, 0),
-                                textcoords="offset points", va="top",
-                                ha="right" if near_right else "left",
+                    ax.annotate("Suggested stop", (stop_x, 1), xycoords=ax.get_xaxis_transform(),
+                                xytext=(0, 4), textcoords="offset points", va="bottom", ha="center",
                                 fontsize=FONT_SMALL, color=TEXT)
                 ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7,
                         clip_on=False)

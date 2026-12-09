@@ -215,6 +215,9 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         view.update(snapshot)
         assert view.score_heading.get_text() == "AVERAGE SCORE"
         assert view.score_scope.get_text() == "2 tested questions"
+        card_text = [item.get_text() for item in view.recommendation_axis.texts]
+        assert "Average score 0.7600  ·  2/10 tested" in card_text
+        assert not any(line.startswith(("Mean score ", "Observed mean ")) for line in card_text)
         assert view.axis.get_ylabel() == "Mean score on tested questions"
         assert view._chart_note.get_text() == "Latest recommendation: average on 2 tested questions"
         snapshot.total_evaluations = 10

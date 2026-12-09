@@ -828,12 +828,12 @@ class LiveParetoPlot:
             for role, model in (recommendation.combo or {"model": recommendation.model_name}).items():
                 role_lines.extend(_wrap_label(f"{role.replace('_', ' ').title()}: {model}",
                                               self.figure, self.font, role_font_size, available_width))
-            if self.scalar:
+            if self.scalar and self._estimates_full_dataset_score:
                 score = self._ranked[rank-1][1]
                 if score.sd is not None:
                     role_lines.append(f"Posterior mean {score.mean:.4f}  ·  Posterior std {score.sd:.4f}")
                 else:
-                    label = "Estimated mean" if self._estimates_full_dataset_score and score.samples < self.total_questions else "Mean score"
+                    label = "Estimated mean" if score.samples < self.total_questions else "Mean score"
                     role_lines.append(f"{label} {score.mean:.4f}")
             cards.append((rank, recommendation, role_lines, .098 + .048 * len(role_lines)))
 
@@ -882,10 +882,15 @@ class LiveParetoPlot:
                     ax.text(text_left, top-.039-.048*line_index, line, va="top", color=TEXT,
                             fontsize=role_font_size, fontfamily=self.font)
                 if self.scalar:
-                    observed = len(recommendation.datapoint_results)
                     score = self._ranked[index-1][1]
-                    detail = (f"{score.samples}/{self.total_questions} tested" if score.sd is not None
-                              else f"Observed mean {recommendation.accuracy:.4f}  ·  {observed}/{self.total_questions} tested")
+                    tested = f"{score.samples}/{self.total_questions} tested"
+                    if not self._estimates_full_dataset_score:
+                        detail = f"Average score {score.mean:.4f}  ·  {tested}"
+                    elif score.sd is None:
+                        observed = len(recommendation.datapoint_results)
+                        detail = f"Observed mean {recommendation.accuracy:.4f}  ·  {observed}/{self.total_questions} tested"
+                    else:
+                        detail = tested
                 else:
                     cost, score = self._frontier_point(recommendation)
                     price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"

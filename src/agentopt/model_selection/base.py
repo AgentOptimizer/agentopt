@@ -1870,7 +1870,7 @@ class BaseModelSelector(ABC):
                 save_json(run_dir / "results.json", final.model_dump(mode="json"))
                 if not window:
                     from ..visualization import LiveParetoPlot
-                    chart = LiveParetoPlot(total_questions=len(self.dataset), objective_mode=mode,
+                    chart = LiveParetoPlot(total_questions=len(final.matrix.question_ids), objective_mode=mode,
                                            algorithm=self.algorithm_label,
                                            output=run_dir / ("frontier.png" if mode == "multi" else "selection.png"),
                                            show_window=False)

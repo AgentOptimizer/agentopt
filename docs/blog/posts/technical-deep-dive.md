@@ -143,3 +143,5 @@ The [Pareto Explorer](../../benchmark-results/frontiers.md) provides frontiers c
 To explore your own workflow, use [Run Your Benchmark](../../getting-started/your-benchmark.md) for data preparation, live Pareto charts, budgets, stopping, and continuation. The [demo](../../demo.md) illustrates a recorded AgentOpt run with a presentation layout made for the video.
 
 Recommendation compares configurations before deployment. Per-call **routing is under development**; its [development reference](../../api/router.md) describes the current interfaces and limitations.
+
+*AgentOpt v0.1.0 introduction: [March 22, 2026 article](../2026/03/22/why-your-agent-needs-a-model-optimizer-not-just-a-model/index.md).*

@@ -144,4 +144,4 @@ To explore your own workflow, use [Run Your Benchmark](../../getting-started/you
 
 Recommendation compares configurations before deployment. Per-call **routing is under development**; its [development reference](../../api/router.md) describes the current interfaces and limitations.
 
-*AgentOpt v0.1.0 introduction: [March 22, 2026 article](../2026/03/22/why-your-agent-needs-a-model-optimizer-not-just-a-model/index.md).*
+*Read the [original blog post (March 22, 2026)](../2026/03/22/why-your-agent-needs-a-model-optimizer-not-just-a-model/index.md).*

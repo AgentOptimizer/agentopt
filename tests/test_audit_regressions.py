@@ -92,12 +92,18 @@ def test_changed_public_dataset_rejected(tmp_path):
     assert not tracker.records and not path.exists()
 
 
-def test_dataset_changes_in_callback_do_not_change_active_run(tmp_path):
+def test_dataset_changes_in_callback_do_not_change_active_run(tmp_path, monkeypatch):
+    for key in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(key, str(tmp_path))
     selector, tracker = make_selector(checkpoint_path=tmp_path / "run.db", checkpoint_id="dataset")
     def update(snapshot):
         selector.dataset[:] = []
-    result = selector.select_best(on_update=update)
+    result = selector.select_best(on_update=update, show_ui=False)
     assert result.total_evaluations == len(tracker.records) == 32
+    run_dir, = (tmp_path / ".agentopt" / "runs").iterdir()
+    saved = json.loads((run_dir / "results.json").read_bytes())
+    assert len(saved["matrix"]["question_ids"]) == 8
+    assert (run_dir / "frontier.png").read_bytes().startswith(b"\x89PNG")
 
 
 @pytest.mark.parametrize("field,value", [("charge", -17), ("cost", float("inf")),

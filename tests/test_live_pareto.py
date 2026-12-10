@@ -296,6 +296,17 @@ def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_
             for x, bounds in [(30, expected[:2]), (70, expected[2:])]:
                 ys = [y for xx, y in vertices if xx == x]
                 assert (min(ys), max(ys)) == pytest.approx(bounds)
+        update(18, [("B", .80, 0., 10), ("A", .78, .01, 8)])
+        endpoint = view.axis.lines[-1]
+        assert endpoint.get_marker() == "D" and list(endpoint.get_xdata()) == [90]
+        assert endpoint.get_markerfacecolor() != endpoint.get_markeredgecolor()
+        update(19, [("A", .81, .01, 9), ("B", .80, 0., 10)])
+        endpoint = view.axis.lines[-1]
+        assert endpoint.get_marker() == "o" and endpoint.get_markerfacecolor() == endpoint.get_color()
+        assert all(line.get_marker() != "D" for line in view.axis.lines)
+        assert all(t.get_text() != "10/10 tested" for t in view.axis.texts)
+        assert list(view.axis.lines[0].get_xdata()) == [10, 30, 70, 90, 95]
+        assert not view.axis.lines[0].get_marker() and not view.axis.lines[1].get_marker()
         assert view.output.read_bytes().startswith(b"\x89PNG")
     finally:
         view.plt.close(view.figure)

@@ -54,6 +54,13 @@ Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recomme
 
 The default selector is single-objective Gittins. Both objective modes also offer random baselines that sample whole configurations or shared questions. Single-objective runs additionally support UCB and optional Bayesian optimization. [Selection algorithms](docs/concepts/algorithms.md)
 
+The two local dashboards below replay the same HotpotQA planner–solver matrix. Open either image at full size, or see the [benchmark guide](docs/getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier) for help reading the recommendations.
+
+<p>
+  <a href="docs/assets/hotpotqa-single-ui.png"><img width="49%" alt="Single-objective Gittins: the two highest-ranked configurations at each checkpoint" src="docs/assets/hotpotqa-single-ui.png"></a>
+  <a href="docs/assets/hotpotqa-multi-ui.png"><img width="49%" alt="CC-Gittins: the estimated quality–cost frontier and deployment options" src="docs/assets/hotpotqa-multi-ui.png"></a>
+</p>
+
 **Routing (under development)** aims to choose a model for each LLM call during execution. See the [routing development reference](docs/api/router.md) for the current interfaces and limitations.
 
 ## Installation

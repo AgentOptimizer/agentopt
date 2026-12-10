@@ -676,14 +676,24 @@ class LiveParetoPlot:
             if self._score_history and self.total_cells:
                 xs = [100 * point.evaluations / self.total_cells for point in self._score_history]
                 ys = [point.first.mean for point in self._score_history]
-                for rank, color, width, marker_size in (("first", MINT, 2, 5), ("second", RANK_TWO, 1.6, 4)):
+                estimated = self._estimates_full_dataset_score
+                for rank, color, width, marker_size in (("first", MINT, 1.45 if estimated else 2, 5),
+                                                        ("second", RANK_TWO, 1.15 if estimated else 1.6, 4)):
                     scores = [getattr(point, rank) for point in self._score_history]
                     if not any(scores):
                         continue
                     first = rank == "first"
-                    ax.plot(xs, [s.mean if s else float("nan") for s in scores], color=color, linewidth=width,
-                            marker=".", markersize=marker_size, label="Rank 1" if first else "Rank 2",
-                            zorder=3 if first else 2)
+                    line, = ax.plot(xs, [s.mean if s else float("nan") for s in scores],
+                                    color=color, linewidth=width, marker="" if estimated else ".",
+                                    markersize=marker_size, label="Rank 1" if first else "Rank 2",
+                                    zorder=3 if first else 2)
+                    if estimated and not first:
+                        # A score with no adjacent runner-up cannot form a line segment.
+                        isolated = [i for i, score in enumerate(scores) if score is not None
+                                    and (i == 0 or scores[i - 1] is None)
+                                    and (i + 1 == len(scores) or scores[i + 1] is None)]
+                        if isolated:
+                            line.set(marker="_", markevery=isolated, clip_on=False)
                     if any(s and s.sd is not None for s in scores):
                         lows = [s.lower if s and s.sd is not None else float("nan") for s in scores]
                         highs = [s.upper if s and s.sd is not None else float("nan") for s in scores]
@@ -695,20 +705,16 @@ class LiveParetoPlot:
                     ax.annotate("Suggested stop", (stop_x, 1), xycoords=ax.get_xaxis_transform(),
                                 xytext=(0, 4), textcoords="offset points", va="bottom", ha="center",
                                 fontsize=FONT_SMALL, color=TEXT)
-                ax.plot(xs[-1], ys[-1], "o", color=MINT, markeredgecolor=PANEL, markersize=7,
-                        clip_on=False)
+                last = (xs[-1], ys[-1])
+                fully_tested = estimated and self._score_history[-1].first.samples == self.total_questions
+                ax.plot(*last, marker="D" if fully_tested else "o", color=MINT,
+                        markerfacecolor=PANEL if fully_tested else MINT,
+                        markeredgecolor=MINT if estimated else PANEL, markersize=5 if estimated else 7,
+                        clip_on=False, zorder=4)
                 ax.margins(y=.15)
-                measured = [(x, p.first.mean) for x, p in zip(xs, self._score_history)
-                            if p.first.samples == self.total_questions]
-                if self._estimates_full_dataset_score and measured:
-                    mx, my = zip(*measured)
-                    ax.plot(mx, my, linestyle="none", marker="D", markersize=5, color=MINT,
-                            markerfacecolor=PANEL, clip_on=False)
-                    last = measured[-1]
-                    near_left = last[0] < sum(ax.get_xlim()) / 2
+                if fully_tested:
                     ax.annotate(f"{self.total_questions:,}/{self.total_questions:,} tested", last,
-                                xytext=(6 if near_left else -6, 8),
-                                textcoords="offset points", ha="left" if near_left else "right",
+                                xytext=(-6, 8), textcoords="offset points", ha="right",
                                 color=TEXT, fontfamily=self.font, fontsize=FONT_SMALL)
             else:
                 ax.set_yticks([])

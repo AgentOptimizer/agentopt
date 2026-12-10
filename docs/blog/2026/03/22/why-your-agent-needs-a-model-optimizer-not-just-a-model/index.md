@@ -9,9 +9,9 @@ hide:
 
 *\* Equal contribution*
 
-!!! info "AgentOpt v0.1.0"
+!!! info "Original blog post"
 
-    This article accompanies [AgentOpt v0.1.0](https://github.com/AgentOptimizer/agentopt/tree/v0.1.0). Its API examples and benchmark results describe that release. Install it with `python -m pip install "agentopt-py==0.1.0"`. For current usage, see the [Quick Start](../../../../../getting-started/quickstart.md) and the [November 30 article](../../../../posts/technical-deep-dive.md).
+    This is the original blog post, published on March 22, 2026. Its API examples and benchmark results reflect the project at that time. To use the historical examples, install `agentopt-py==0.1.0`. For current guidance, see the [current blog post](../../../../posts/technical-deep-dive.md) and the [Quick Start](../../../../../getting-started/quickstart.md).
 
 Most teams pick a model, usually the latest frontier release, and run every step of their agent on it. Planner? GPT-4o. Solver? GPT-4o. Critic? GPT-4o. It works, so nobody questions it.
 

@@ -58,21 +58,13 @@ The default selector is single-objective Gittins. Both objective modes also offe
 
 ## Installation
 
-To install the published PyPI release (0.1.0):
+Use **Python 3.12 or later**. To run the Quick Start, install AgentOpt 0.2.0 and the OpenAI SDK together.
 
 ```bash
-python -m pip install agentopt-py
+python -m pip install "agentopt-py==0.2.0" openai
 ```
 
-The Quick Start and benchmark CLI below require the development version and **Python 3.12+**. Install the source and the OpenAI SDK together:
-
-```bash
-git clone https://github.com/AgentOptimizer/agentopt.git
-cd agentopt
-python -m pip install . openai
-```
-
-If following a feature branch, add `--branch <branch-name>` to the clone command. See [installation options](docs/getting-started/installation.md) for development setup.
+For source installs and optional dependencies, see the [installation guide](docs/getting-started/installation.md).
 
 ## Quick Start
 

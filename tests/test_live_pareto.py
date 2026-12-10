@@ -255,6 +255,21 @@ def test_single_score_history_uses_full_coverage_and_unpenalized_scores():
         view.plt.close(view.figure)
 
 
+def test_one_question_gittins_chart_shows_both_ranks(tmp_path):
+    selector, _ = make_selector(mode="single", count=1, outcomes={"cheap": .6, "middle": .8})
+    view = LiveParetoPlot(total_questions=1, total_combinations=2, objective_mode="single",
+                          show_window=False, output=tmp_path / "selection.png")
+    try:
+        view.run(selector)
+        runner_up = next(line for line in view.axis.lines if line.get_label() == "Rank 2")
+        assert list(runner_up.get_xdata()) == [100]
+        assert list(runner_up.get_ydata()) == pytest.approx([.6])
+        assert runner_up.get_marker() == "_" and runner_up.get_markevery() == [0]
+        assert view.output.read_bytes().startswith(b"\x89PNG")
+    finally:
+        view.plt.close(view.figure)
+
+
 def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
@@ -283,6 +298,7 @@ def test_rank_bands_follow_current_configuration_in_live_and_exported_chart(tmp_
         update(2, [("A", .65, .1, 2)])
         assert len(view.axis.collections) == 1 and view._score_history[-1].second is None
         update(6, [("A", .68, .12, 3), ("B", .63, .1, 3)])
+        assert view.axis.lines[1].get_markevery() == [1]
         band_label = "Uncertainty bands: benchmark mean ± 1 posterior std"
         assert view._chart_note.get_text() == band_label
         update(14, [("B", .82, .02, 8), ("A", .65, .04, 6)], final=True)

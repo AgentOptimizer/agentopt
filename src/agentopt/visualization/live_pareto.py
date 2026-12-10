@@ -683,9 +683,17 @@ class LiveParetoPlot:
                     if not any(scores):
                         continue
                     first = rank == "first"
-                    ax.plot(xs, [s.mean if s else float("nan") for s in scores], color=color, linewidth=width,
-                            marker="" if estimated else ".", markersize=marker_size, label="Rank 1" if first else "Rank 2",
-                            zorder=3 if first else 2)
+                    line, = ax.plot(xs, [s.mean if s else float("nan") for s in scores],
+                                    color=color, linewidth=width, marker="" if estimated else ".",
+                                    markersize=marker_size, label="Rank 1" if first else "Rank 2",
+                                    zorder=3 if first else 2)
+                    if estimated and not first:
+                        # A score with no adjacent runner-up cannot form a line segment.
+                        isolated = [i for i, score in enumerate(scores) if score is not None
+                                    and (i == 0 or scores[i - 1] is None)
+                                    and (i + 1 == len(scores) or scores[i + 1] is None)]
+                        if isolated:
+                            line.set(marker="_", markevery=isolated, clip_on=False)
                     if any(s and s.sd is not None for s in scores):
                         lows = [s.lower if s and s.sd is not None else float("nan") for s in scores]
                         highs = [s.upper if s and s.sd is not None else float("nan") for s in scores]

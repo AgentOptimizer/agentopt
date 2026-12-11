@@ -48,6 +48,8 @@ Choosing models for an agent means balancing quality, deployment cost, and laten
 - **Cost-efficient model recommendation** — use single-objective mode to recommend one model configuration based on your scoring objective, or multi-objective mode to recommend a set of Pareto-efficient model configurations representing different estimated quality–cost trade-offs. Allocate evaluations using estimated quality, uncertainty, and evaluation cost, and reuse cached responses across matching requests.
 - **Framework flexibility** — use your existing Python agent or a supported command-line agent, with examples for common frameworks.
 
+Read the [*AgentOpt v0.2 Technical Report: Cost-Efficient Multi-Objective Client-Side Optimization for LLM Agent Systems*](https://arxiv.org/abs/2612.17228) for the system description.
+
 Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), introduces **Cost-Coupled Gittins (CC-Gittins)** for cost-efficient multi-objective model recommendation. The [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) provides the algorithm and experiment code.
 
 **Latency can also be an objective.** In the package, [single-objective selection](docs/api/selectors.md#combined-objective-optional-costlatency-weights) supports `lambda_latency` alongside the quality score and an optional cost penalty; `objective_mode="multi"` currently recommends quality–cost trade-offs. The companion codebase supports **quality–cost–latency Pareto recommendation**.
@@ -235,6 +237,7 @@ The [documentation website](https://agentoptimizer.github.io/agentopt/) provides
 
 ## News
 
+- December 2026 — [*AgentOpt v0.2 Technical Report: Cost-Efficient Multi-Objective Client-Side Optimization for LLM Agent Systems*](https://arxiv.org/abs/2612.17228).
 - April 2026 — [*AgentOpt v0.1 Technical Report: Client-Side Optimization for LLM-Based Agent*](https://arxiv.org/abs/2604.06296).
 - March 2026 — [AgentOpt 0.1.0 released on PyPI](https://pypi.org/project/agentopt-py/0.1.0/).
 

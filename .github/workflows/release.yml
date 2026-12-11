@@ -1,0 +1,94 @@
+name: Publish Python package
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify release tag and package versions
+        run: |
+          python - <<'PY'
+          import ast
+          import os
+          import re
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              raise SystemExit("A stable three-part package version is required")
+          if os.environ["GITHUB_REF"] != f"refs/tags/v{version}":
+              raise SystemExit("Run this workflow from the tag matching the package version")
+          module = ast.parse(Path("src/agentopt/__init__.py").read_text())
+          versions = [ast.literal_eval(node.value) for node in module.body
+                      if isinstance(node, ast.Assign)
+                      and any(isinstance(target, ast.Name) and target.id == "__version__"
+                              for target in node.targets)]
+          if versions != [version]:
+              raise SystemExit("Package and import versions disagree")
+          epoch = subprocess.check_output(["git", "log", "-1", "--format=%ct"], text=True).strip()
+          with open(os.environ["GITHUB_ENV"], "a") as environment:
+              environment.write(f"SOURCE_DATE_EPOCH={epoch}\n")
+          PY
+
+      - name: Build and check distributions
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+          python -m twine check --strict dist/*
+
+      - name: Check the installed wheel
+        env:
+          AGENTOPT_SUBMISSION_URL: ""
+          MPLBACKEND: Agg
+        run: |
+          python -m venv /tmp/agentopt-smoke
+          /tmp/agentopt-smoke/bin/python -m pip install dist/*.whl openai
+          /tmp/agentopt-smoke/bin/python -m pip check
+          /tmp/agentopt-smoke/bin/python - <<'PY'
+          import os
+          from importlib.metadata import version
+          import agentopt
+          assert agentopt.__version__ == version("agentopt-py") == os.environ["GITHUB_REF_NAME"][1:]
+          PY
+          /tmp/agentopt-smoke/bin/agentopt --help
+          /tmp/agentopt-smoke/bin/agentopt-benchmark --help
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/agentopt-py/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

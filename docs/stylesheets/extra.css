@@ -296,6 +296,40 @@
   animation: aoFadeUp 0.9s 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Project resources */
+.md-typeset .ao-resources {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: -12px 0 28px;
+}
+
+.md-typeset .ao-resources a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--md-typeset-a-color) 40%, transparent);
+  border-radius: 7px;
+  color: var(--md-typeset-a-color);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.md-typeset .ao-resources a:hover {
+  border-color: currentColor;
+  background: color-mix(in srgb, var(--md-typeset-a-color) 8%, transparent);
+}
+
+.md-typeset .ao-resources a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
 /* CTA buttons */
 .md-typeset .ao-ctas {
   display: flex;
@@ -424,6 +458,10 @@
   .md-typeset .ao-hero h1 {
     font-size: 32px;
     letter-spacing: -1.5px;
+  }
+  .md-typeset .ao-resources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ao-stats {
     flex-wrap: wrap;

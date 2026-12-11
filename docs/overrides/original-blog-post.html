@@ -1,0 +1,42 @@
+{% extends "main.html" %}
+
+{% block container %}
+  <div class="md-content md-content--post" data-md-component="content">
+    <aside class="md-sidebar md-sidebar--post" data-md-component="sidebar" data-md-type="navigation">
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner md-post">
+          <nav class="md-nav md-nav--primary" aria-label="Authors">
+            <div class="md-post__back">
+              <div class="md-nav__title md-nav__container">
+                <a href="{{ 'blog/' | url }}" class="md-nav__link">
+                  {% include ".icons/material/arrow-left.svg" %}
+                  <span class="md-ellipsis">{{ lang.t("blog.index") }}</span>
+                </a>
+              </div>
+            </div>
+            <div class="md-post__authors md-typeset">
+              {% for author in page.meta.original_authors %}
+                <div class="md-profile md-post__profile">
+                  <span class="md-author md-author--long">
+                    <img src="{{ author.avatar | url }}" alt="{{ author.name }}">
+                  </span>
+                  <span class="md-profile__description">
+                    <strong>{{ author.name }}</strong>
+                    <br>
+                    {{ author.affiliation }}
+                  </span>
+                </div>
+              {% endfor %}
+            </div>
+          </nav>
+        </div>
+      </div>
+    </aside>
+    <article class="md-content__inner md-typeset">
+      {% block content %}
+        {% include "partials/content.html" %}
+      {% endblock %}
+    </article>
+  </div>
+{% endblock %}
+

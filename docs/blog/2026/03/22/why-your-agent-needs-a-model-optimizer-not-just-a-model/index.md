@@ -1,4 +1,27 @@
 ---
+template: original-blog-post.html
+original_authors:
+  - name: Wenyue Hua
+    affiliation: Microsoft Research, AI Frontiers
+    avatar: https://ui-avatars.com/api/?name=WH&background=6366f1&color=fff
+  - name: Qian Xie
+    affiliation: Cornell University
+    avatar: https://ui-avatars.com/api/?name=QX&background=6366f1&color=fff
+  - name: Sripad Karne
+    affiliation: Columbia University
+    avatar: https://ui-avatars.com/api/?name=SK&background=6366f1&color=fff
+  - name: Armaan Agrawal
+    affiliation: Columbia University
+    avatar: https://ui-avatars.com/api/?name=AA&background=6366f1&color=fff
+  - name: Nikos Pagonas
+    affiliation: Columbia University
+    avatar: https://ui-avatars.com/api/?name=NP&background=6366f1&color=fff
+  - name: Kostis Kaffes
+    affiliation: Columbia University
+    avatar: https://ui-avatars.com/api/?name=KK&background=6366f1&color=fff
+  - name: Tianyi Peng
+    affiliation: Columbia University
+    avatar: https://ui-avatars.com/api/?name=TP&background=6366f1&color=fff
 hide:
   - navigation
 ---

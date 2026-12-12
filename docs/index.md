@@ -22,6 +22,13 @@ Multi-objective model recommendation
 AgentOpt searches model assignments across your workflow and recommends a set of quality–cost trade-offs. Evaluate on your own benchmark, then choose a configuration that fits your deployment budget.
 </p>
 
+<nav class="ao-resources" aria-label="Project resources">
+  <a href="https://github.com/AgentOptimizer/agentopt">Code</a>
+  <a href="blog/">Blog</a>
+  <a href="https://arxiv.org/abs/2612.17228">Technical Report</a>
+  <a href="https://arxiv.org/abs/2610.26676">Algorithm Paper</a>
+</nav>
+
 <div class="ao-ctas" markdown>
 
 [Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }

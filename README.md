@@ -11,6 +11,15 @@
 </p>
 
 <p align="center">
+  <strong>
+    <a href="https://agentoptimizer.github.io/agentopt/">Project Page</a> &nbsp;·&nbsp;
+    <a href="https://agentoptimizer.github.io/agentopt/blog/">Blog</a> &nbsp;·&nbsp;
+    <a href="https://arxiv.org/abs/2612.17228">Technical Report</a> &nbsp;·&nbsp;
+    <a href="https://arxiv.org/abs/2610.26676">Algorithm Paper</a>
+  </strong>
+</p>
+
+<p align="center">
   <a href="https://pypi.org/project/agentopt-py/"><img src="https://img.shields.io/pypi/v/agentopt-py?logo=python&logoColor=white&color=3776ab" alt="PyPI"></a>
   <!-- <a href="https://pepy.tech/projects/agentopt-py"><img src="https://static.pepy.tech/badge/agentopt-py" alt="Downloads"></a> -->
   <!-- <a href="https://github.com/AgentOptimizer/agentopt"><img src="https://img.shields.io/github/stars/AgentOptimizer/agentopt?style=flat&logo=github&color=181717" alt="GitHub stars"></a> -->

@@ -15,7 +15,8 @@
     <a href="https://agentoptimizer.github.io/agentopt/">Project Page</a> &nbsp;·&nbsp;
     <a href="https://agentoptimizer.github.io/agentopt/blog/">Blog</a> &nbsp;·&nbsp;
     <a href="https://arxiv.org/abs/2612.17228">Technical Report</a> &nbsp;·&nbsp;
-    <a href="https://arxiv.org/abs/2610.26676">Algorithm Paper</a>
+    <a href="https://arxiv.org/abs/2610.26676">Algorithm Paper</a> &nbsp;·&nbsp;
+    <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack</a>
   </strong>
 </p>
 

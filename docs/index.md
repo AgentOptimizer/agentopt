@@ -27,6 +27,7 @@ AgentOpt searches model assignments across your workflow and recommends a set of
   <a href="blog/">Blog</a>
   <a href="https://arxiv.org/abs/2612.17228">Technical Report</a>
   <a href="https://arxiv.org/abs/2610.26676">Algorithm Paper</a>
+  <a class="ao-community" href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack</a>
 </nav>
 
 <div class="ao-ctas" markdown>

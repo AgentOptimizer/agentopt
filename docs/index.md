@@ -25,9 +25,10 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 <nav class="ao-resources" aria-label="Project resources">
   <a href="https://github.com/AgentOptimizer/agentopt">Code</a>
   <a href="blog/">Blog</a>
-  <a href="https://arxiv.org/abs/2612.17228">Technical Report</a>
+  <a href="https://arxiv.org/abs/2612.17228">Technical Report v0.2</a>
+  <a href="https://arxiv.org/abs/2604.06296">Technical Report v0.1</a>
   <a href="https://arxiv.org/abs/2610.26676">Algorithm Paper</a>
-  <a class="ao-community" href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack</a>
+  <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack</a>
 </nav>
 
 <div class="ao-ctas" markdown>

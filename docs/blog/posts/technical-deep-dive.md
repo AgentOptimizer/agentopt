@@ -1,19 +1,19 @@
 ---
 date: 2026-11-30
 authors:
-qianxie
-wenyuehua
-yuelihe
-sripadkarne
-armaanagrawal
-nikospagonas
-eugenewu
-kostiskaffes
-nairencao
-tianyipeng
+  - qianxie
+  - wenyuehua
+  - yuelihe
+  - sripadkarne
+  - armaanagrawal
+  - nikospagonas
+  - eugenewu
+  - kostiskaffes
+  - nairencao
+  - tianyipeng
 categories:
-Research
-Pareto Recommendation
+  - Research
+  - Pareto Recommendation
 ---
 
 # Why Your Agent Needs a Model Combo Optimizer, Not Just a Model
@@ -114,8 +114,8 @@ For a latency-aware scalar objective, combine your quality score with `lambda_la
 
 Searching for a configuration and running it in deployment incur different costs:
 
-**Evaluation budget:** `max_search_cost_usd` limits new spending during the search. It is a soft cap because work already scheduled can exceed the limit.
-**Deployment budget:** `results.choose(max_cost_usd=...)` selects from the returned recommendations using a cost limit in **USD per question**.
+- **Evaluation budget:** `max_search_cost_usd` limits new spending during the search. It is a soft cap because work already scheduled can exceed the limit.
+- **Deployment budget:** `results.choose(max_cost_usd=...)` selects from the returned recommendations using a cost limit in **USD per question**.
 
 Follow the [Quick Start](../../getting-started/quickstart.md) to define `MyAgent`, `dataset`, and `eval_fn`, and use candidate models available to your account. Then request quality–cost recommendations:
 

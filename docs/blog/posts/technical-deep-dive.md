@@ -54,6 +54,10 @@ Quality and deployment cost can favor different configurations. Consider two ass
 
 These are complete 200-question measurements, using the experiment's recorded token-accounting rates. Both assignments lie on the measured quality–cost frontier. One offers lower cost; the other offers higher quality. The [HotpotQA results](../../benchmark-results/index.md#hotpotqa) document the measurements, and the [Pareto Explorer](../../benchmark-results/frontiers.md) shows the other configurations.
 
+![The Pareto Explorer for the recorded HotpotQA benchmark, showing the quality–cost frontier and the planner and solver of the selected assignment](../../assets/blog-explorer-quality-cost.png)
+
+*Figure 1. The [Pareto Explorer](../../benchmark-results/frontiers.md) for the recorded HotpotQA benchmark. Each point is a complete planner–solver assignment, and blue points lie on the quality–cost frontier. The selected point, Qwen3 32B with DeepSeek R1, is the higher-quality assignment in the table above.*
+
 A configuration is **Pareto-optimal** within the evaluated set when no other configuration is at least as good on both quality and cost and strictly better on one. A frontier can therefore contain several useful choices, each suited to a different deployment preference.
 
 The complete-data frontier describes the available trade-offs. During a search, AgentOpt has only partial observations and returns an **estimated Pareto recommendation set**. More evaluations can change that set; recovering the full benchmark frontier and performing well on future inputs are separate questions.
@@ -68,6 +72,10 @@ As evaluations finish, AgentOpt updates its estimates of each configuration's me
 
 These estimates help account for incomplete evaluation; they are not statistical guarantees about future performance. You can inspect the set as the search runs and stop when you have enough evidence for a decision. Evaluation budgets and completion of the finite dataset also limit the search. See [Selection Algorithms](../../concepts/algorithms.md) for the sampling and stopping rules.
 
+![AgentOpt's live Pareto view during a HotpotQA search, with the estimated frontier and the list of recommended combinations](../../assets/hotpotqa-multi-ui.png)
+
+*Figure 2. The live Pareto view during a replayed HotpotQA search over 100 planner–solver assignments and 200 questions. The chart shows the estimated frontier, and the cards list the current recommendations with the number of questions tested for each. At this point the search had completed 50% of its assignment–question evaluations.*
+
 ## How much does it cost to find good trade-offs?
 
 We compared CC-Gittins with baseline methods on eight quality–cost benchmarks across 20 matched seeds. In each replay, we charged the recorded API cost for every evaluation the search selected and used the complete benchmark measurements as the reference frontier. The benchmarks span two to five roles and up to 1,681 configurations.
@@ -81,6 +89,10 @@ Latency can change which configuration you would deploy. Two assignments with si
 The paper evaluates **quality–cost–latency Pareto recommendation** on HotpotQA and MathQA. Its latency metric sums server-reported LLM durations per question, excluding tool execution time; it is not end-to-end user waiting time. See [Section 5.3 and Appendix D](https://arxiv.org/pdf/2610.26676#page=9).
 
 You can explore those recorded three-objective frontiers in the [Pareto Explorer](../../benchmark-results/frontiers.md), and run three-objective search with the paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start). In the AgentOpt package, latency is supported through `lambda_latency` in **single-objective mode**; the multi-objective API currently returns quality–cost recommendations.
+
+![The Pareto Explorer's three-objective view of HotpotQA: a rotatable 3D plot and three linked two-axis plots](../../assets/blog-explorer-three-objective.png)
+
+*Figure 3. The Explorer's quality–cost–latency view of the recorded HotpotQA measurements. Drag the 3D plot to rotate it. The three smaller plots show each pair of objectives, and the selected assignment is marked in all four.*
 
 ## Choose one objective or several trade-offs
 

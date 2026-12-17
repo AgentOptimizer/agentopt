@@ -11,7 +11,7 @@ from agentopt import ModelSelector
 from agentopt.model_selection.gittins import GittinsModelSelector
 from agentopt.model_selection.gittins_statistics import (
     GaussianPosterior, finite_dataset_moments, fit_warm_start, raw_pareto_front_indices,
-    raw_pareto_front_indices_3d,
+    fit_latency_prior, raw_pareto_front_indices_3d,
 )
 
 
@@ -576,3 +576,37 @@ def test_latency_limit_requires_report_latency_and_multi_mode():
         make_selector(mode="single", report_latency=True)
     with pytest.raises(ValueError, match="boolean"):
         make_selector(report_latency="yes")
+
+
+def test_latency_prior_mirrors_cost_prior_and_validates():
+    prior_mean, prior_var, noise = fit_latency_prior([[1.0, 3.0], [5.0, 7.0]])
+    assert prior_mean == pytest.approx(4.0)
+    assert prior_var == pytest.approx(np.var([2.0, 6.0], ddof=1))
+    assert noise == pytest.approx(2.0)  # average within-arm sample variance
+    assert fit_latency_prior([[0.0, 0.0]])[1] > 0  # floors keep variances positive
+    with pytest.raises(ValueError, match="nonnegative"):
+        fit_latency_prior([[1.0, -1.0]])
+
+
+def test_latency_uses_conservative_posterior_when_arms_are_partly_observed():
+    import time
+
+    def timed(delay, score):
+        def run(question):
+            time.sleep(delay * (1 + question % 3))
+            return score
+        return run
+
+    outcomes = {"cheap": timed(0.004, 0.6), "middle": timed(0.002, 0.8),
+                "expensive": timed(0.001, 0.9), "dominated": timed(0.004, 0.5)}
+    selector, _ = make_selector(count=8, outcomes=outcomes, report_latency=True,
+                                max_total_question_evaluations=18)
+    result = selector.select_best()
+    assert result.recommendations
+    partial = [r for r in result.recommendations if r.observed_samples < 8]
+    assert partial, "test needs at least one partially evaluated recommendation"
+    for r in partial:
+        assert r.latency_std_seconds > 0
+        assert r.conservative_latency_seconds == pytest.approx(r.latency_seconds + r.latency_std_seconds)
+    for r in result.recommendations:
+        assert r.conservative_latency_seconds >= r.latency_seconds

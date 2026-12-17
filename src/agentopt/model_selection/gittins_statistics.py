@@ -100,3 +100,25 @@ def raw_pareto_front_indices(points) -> tuple[int, ...]:
     previous_best = np.r_[-np.inf, np.maximum.accumulate(group_best)[:-1]]
     keep = (accuracy == group_best[groups]) & (group_best[groups] > previous_best[groups])
     return tuple(sorted(int(i) for i in order[keep]))
+
+
+def raw_pareto_front_indices_3d(points) -> tuple[int, ...]:
+    """Maximize score, minimize USD and latency; retain equal triples in arm order.
+
+    A point is dropped only if another point is at least as good on all three
+    objectives and strictly better on at least one.
+    """
+    points = np.asarray(points, dtype=float)
+    if points.size == 0:
+        return ()
+    if points.ndim != 2 or points.shape[1] != 3 or not np.all(np.isfinite(points)):
+        raise ValueError("points must be a finite (K, 3) array")
+    # Flip score so every column is minimized.
+    cost = np.column_stack([-points[:, 0], points[:, 1], points[:, 2]])
+    keep = []
+    for i in range(len(cost)):
+        no_worse = np.all(cost <= cost[i], axis=1)
+        better = np.any(cost < cost[i], axis=1)
+        if not np.any(no_worse & better):
+            keep.append(i)
+    return tuple(keep)

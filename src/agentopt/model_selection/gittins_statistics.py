@@ -122,3 +122,25 @@ def raw_pareto_front_indices_3d(points) -> tuple[int, ...]:
         if not np.any(no_worse & better):
             keep.append(i)
     return tuple(keep)
+
+
+def fit_latency_prior(latencies):
+    """Plug-in Gaussian prior for per-question latency, mirroring the raw-cost prior.
+
+    ``latencies`` is a nonempty (arms, warm questions) matrix in seconds. Prior
+    variance is the sample variance of warm arm means; per-question noise is the
+    average within-arm sample variance. Both are floored at ``1e-12 * R**2``,
+    where R is the largest warm arm mean (or 1 second if every latency is zero).
+    Returns ``(prior_mean, prior_variance, question_noise)``.
+    """
+    latencies = np.asarray(latencies, dtype=float)
+    if latencies.ndim != 2 or not all(latencies.shape):
+        raise ValueError("warm latencies must be a nonempty matrix")
+    if not np.all(np.isfinite(latencies)) or np.any(latencies < 0):
+        raise ValueError("latencies must be finite and nonnegative")
+    means = latencies.mean(axis=1)
+    reference = float(means.max()) or 1.0
+    floor = 1e-12 * reference ** 2
+    prior = float(np.var(means, ddof=1)) if len(means) > 1 else 0.0
+    noise = float(np.var(latencies, axis=1, ddof=1).mean()) if latencies.shape[1] > 1 else 0.0
+    return float(means.mean()), max(prior, floor), max(noise, floor)

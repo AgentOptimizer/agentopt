@@ -31,7 +31,7 @@ from .checkpoint import (AUTO_CHECKPOINT, CheckpointError, EvaluationCheckpoint,
                          default_checkpoint_path, fingerprint, workflow_identity)
 from .gittins_statistics import (
     GaussianPosterior, finite_dataset_moments, fit_warm_start, raw_pareto_front_indices,
-    raw_pareto_front_indices_3d,
+    fit_latency_prior, raw_pareto_front_indices_3d,
 )
 
 
@@ -71,10 +71,11 @@ class GittinsRecommendation(BaseModel):
     conservative_cost_usd: float
     objective: float | None = None
     conservative_objective: float | None = None
-    # Mean observed workflow latency in seconds. Set only when the selector
-    # was created with ``report_latency=True``; it is a plain observed mean,
-    # not a posterior prediction.
+    # Set only with ``report_latency=True``. Like cost, latency is a finite-dataset
+    # Gaussian prediction in seconds; the conservative value is mean + beta * std.
     latency_seconds: float | None = None
+    latency_std_seconds: float | None = None
+    conservative_latency_seconds: float | None = None
 
 
 class GittinsSelectionResults(SelectionResults):
@@ -133,7 +134,7 @@ class GittinsSelectionResults(SelectionResults):
         feasible = [r for r in self.recommendations
                     if (max_cost_usd is None or r.conservative_cost_usd <= max_cost_usd)
                     and (min_score is None or r.conservative_accuracy >= min_score)
-                    and (max_latency_seconds is None or r.latency_seconds <= max_latency_seconds)]
+                    and (max_latency_seconds is None or r.conservative_latency_seconds <= max_latency_seconds)]
         if not feasible:
             return None
         if cost_weight is not None:
@@ -174,8 +175,9 @@ class GittinsModelSelector(BaseModelSelector):
     fixed warm-start min/max scales. ``multi`` keeps score and mean USD as
     separate objectives; scalar lambda weights are invalid in that mode.
     With ``report_latency=True`` (multi mode only) each recommendation also
-    carries its mean observed latency and the recommended set is the
-    accuracy-cost-latency Pareto front. The search itself is unchanged.
+    carries a finite-dataset latency prediction (mean, std and conservative
+    mean + beta * std, like cost) and the recommended set is the
+    accuracy-cost-latency Pareto front on the conservative values. The search itself is unchanged.
 
     ``observation_budget_fraction`` counts cells including warm start.
     ``max_search_cost_usd`` counts actual non-cached token charges including
@@ -928,6 +930,8 @@ class GittinsModelSelector(BaseModelSelector):
                 posterior.mean[0] = variance * (self.prior_mean / self.prior_variance + self.warm_size * normalized / self.score_noise_variance)
                 posterior.variance[0] = variance
         self._initial_var = self._posteriors[0].variance.copy()
+        if self.report_latency:
+            self._latency_prior = fit_latency_prior([lat[:self.warm_size] for lat in self._latencies])
         self._fixed_cost_bounds = (float(np.min(self._costs)), float(np.max(self._costs)))
         self._fixed_latency_bounds = (float(np.min(self._latencies)), float(np.max(self._latencies)))
         warm_objectives = [self._scalar_observations(arm) for arm in range(n_arms)]
@@ -1035,6 +1039,22 @@ class GittinsModelSelector(BaseModelSelector):
                 self._publish_update(self._results("running", eta))
         return self._results(reason, eta)
 
+    def _latency_fields(self, arm):
+        """Finite-dataset latency prediction, using the same procedure as cost."""
+        if not self.report_latency:
+            return {}
+        prior_mean, prior_var, noise = self._latency_prior
+        values = np.asarray(self._latencies[arm], dtype=float)
+        posterior = GaussianPosterior(np.array([prior_mean]), np.array([prior_var]))
+        posterior.update(np.array([values.mean()]), np.array([noise]), len(values))
+        mean, variance = finite_dataset_moments(posterior, np.array([values.sum()]), len(values),
+                                                len(self._run_dataset), np.array([noise]))
+        mean_s, std_s = float(mean[0]), float(np.sqrt(variance[0]))
+        if len(values) == len(self._run_dataset):
+            mean_s = float(values.mean())
+        return {"latency_seconds": mean_s, "latency_std_seconds": std_s,
+                "conservative_latency_seconds": mean_s + self.beta * std_s}
+
     def _results(self, reason, eta, calibrated=True):
         records = []
         for arm, name in enumerate(self._names):
@@ -1083,7 +1103,7 @@ class GittinsModelSelector(BaseModelSelector):
                     conservative_accuracy=float(accuracy - self.beta * score_std),
                     conservative_cost_usd=float(mean[1] + self.beta * std[1]),
                     objective=objective, conservative_objective=conservative_objective,
-                    latency_seconds=float(np.mean(self._latencies[arm])) if self.report_latency else None,
+                    **self._latency_fields(arm),
                 ))
         runner_up = None
         if self.objective_mode == "single" and candidates:
@@ -1096,7 +1116,7 @@ class GittinsModelSelector(BaseModelSelector):
         elif candidates:
             if self.report_latency:
                 positions = raw_pareto_front_indices_3d([[r.conservative_accuracy, r.conservative_cost_usd,
-                                                        r.latency_seconds] for r in candidates])
+                                                        r.conservative_latency_seconds] for r in candidates])
             else:
                 positions = raw_pareto_front_indices([[r.conservative_accuracy, r.conservative_cost_usd] for r in candidates])
             recommendations = [candidates[i] for i in positions]

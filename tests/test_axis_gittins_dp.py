@@ -28,6 +28,16 @@ def expected_positive_part(mean, std):
 
 
 class AxisBoundaryTests(unittest.TestCase):
+    def test_finite_benchmark_last_question_has_exact_terminal_value_and_price(self):
+        cache = AxisGittinsBoundaryCache(benchmark_size=5, warm_size=4, batch_size=4)
+        table = cache.get(effective_pull_cost=.02, initial_var=.04, obs_noise_var=.25 / 4,
+                          horizon=1, grid_size=65)
+        # Only the fifth question is uncertain. Its contribution is 1/5 of the payoff.
+        std = math.sqrt(.04 + .25) / 5
+        expected = brentq(lambda x: expected_positive_part(x, std) - .02 / 4, -1, 1)
+        self.assertAlmostEqual(table.boundary(0), expected, places=11)
+        self.assertEqual(table.boundary(1), 0)
+
     def test_scalar_schedule_matches_gaussian_precision_update(self):
         expected = np.array([1.0 / (25.0 + n / 0.0625) for n in range(5)])
         np.testing.assert_allclose(scalar_posterior_variance_schedule(0.04, 0.0625, 4), expected)

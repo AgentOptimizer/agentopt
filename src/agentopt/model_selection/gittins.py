@@ -325,7 +325,9 @@ class GittinsModelSelector(BaseModelSelector):
             settings = {key: value for key, value in vars(self).items()
                         if key not in {"_journal", "restored_cells", "checkpoint_path"}}
             identity_inputs = {
-                "format": 1, "algorithm": "gittins-v1", "workflow": checkpoint_id,
+                "format": 1,
+                "algorithm": "gittins-multi-finite-v2" if objective_mode == "multi" else "gittins-v1",
+                "workflow": checkpoint_id,
                 "dataset": [dataset[i] for i in range(len(dataset))],
                 "models": list(models.items()), "settings": settings,
                 "lambda_cost": float(lambda_cost), "lambda_latency": float(lambda_latency),
@@ -742,11 +744,17 @@ class GittinsModelSelector(BaseModelSelector):
             # retaining the original monetary scale of evaluation costs.
             scale = 1.0 + self._scalar_noise / (len(self._run_dataset) * self.prior_variance)
             return float(mean[0]), self._initial_scalar_var * scale ** 2, self._scalar_noise * scale ** 2
+        mean, _ = self._benchmark_moments(arm)
         if direction == 0:
             scale = self._calibration.cost_reference_usd
-            return (1.0 - self._posteriors[arm].mean[1] / scale,
+            return (1.0 - mean[1] / scale,
                     self._initial_var[1] / scale ** 2, self._calibration.question_noise[1] / scale ** 2)
-        return self._posteriors[arm].mean[0], self._initial_var[0], self._calibration.question_noise[0]
+        return mean[0], self._initial_var[0], self._calibration.question_noise[0]
+
+    def _benchmark_moments(self, arm):
+        observations = self._calibration.observations(self._scores[arm], self._costs[arm])
+        return finite_dataset_moments(self._posteriors[arm], observations.sum(axis=0),
+                                    len(observations), len(self._run_dataset), self._calibration.question_noise)
 
     async def _warm_up(self, charges, eta):
         # One manifest per seeded cell, independent of worker count. A crash can
@@ -938,7 +946,8 @@ class GittinsModelSelector(BaseModelSelector):
         if single:
             eta = [1.0]
         stages = np.zeros(n_arms, dtype=int)
-        cache = AxisGittinsBoundaryCache()
+        cache = (AxisGittinsBoundaryCache() if single else AxisGittinsBoundaryCache(
+            benchmark_size=n_questions, warm_size=self.warm_size, batch_size=self.batch_size))
         # An arm's index changes only after observing that arm or changing
         # the current direction's eta. G0 uses the same invalidation rule.
         direction_indices = [{} for _ in range(dimensions)]
@@ -983,7 +992,8 @@ class GittinsModelSelector(BaseModelSelector):
                     reason = "gittins_stop"
                     break
             elif direction_stop and not eta_frozen:
-                remaining_penalty = max((horizon - stages[i]) * eta[direction] * base_penalties[i] for i in unfinished)
+                remaining_penalty = max((n_questions - self._positions[i]) / self.batch_size
+                                        * eta[direction] * base_penalties[i] for i in unfinished)
                 threshold = max(self.stop_tolerance, np.finfo(float).eps * max(1.0, abs(best_completed), abs(best_index)))
                 next_eta = eta[direction] * self.eta_decay
                 if remaining_penalty <= threshold or next_eta <= 0 or np.any(next_eta * base_penalties <= 0):
@@ -1045,12 +1055,11 @@ class GittinsModelSelector(BaseModelSelector):
             for arm, name in enumerate(self._names):
                 if len(self._scores[arm]) < self.min_samples:
                     continue
-                observations = self._calibration.observations(self._scores[arm], self._costs[arm])
-                mean, variance = finite_dataset_moments(self._posteriors[arm], observations.sum(axis=0),
-                                                        len(observations), len(self._run_dataset), self._calibration.question_noise)
+                observed_count = len(self._scores[arm])
+                mean, variance = self._benchmark_moments(arm)
                 std = np.sqrt(variance)
                 accuracy, score_std = low + (high - low) * mean[0], (high - low) * std[0]
-                if len(observations) == len(self._run_dataset):
+                if observed_count == len(self._run_dataset):
                     accuracy = float(np.mean(self._scores[arm]))
                     mean[1] = float(np.mean(self._costs[arm]))
                 objective = conservative_objective = None
@@ -1062,7 +1071,7 @@ class GittinsModelSelector(BaseModelSelector):
                     conservative_objective = objective - self.beta * (high - low) * math.sqrt(scalar_var[0])
                 candidates.append(GittinsRecommendation(
                     model_name=name, combo={node: self._candidate_label(model) for node, model in self._combos[arm].items()},
-                    observed_samples=len(observations), accuracy=float(accuracy), accuracy_std=float(score_std),
+                    observed_samples=observed_count, accuracy=float(accuracy), accuracy_std=float(score_std),
                     cost_usd=float(mean[1]), cost_std_usd=float(std[1]),
                     conservative_accuracy=float(accuracy - self.beta * score_std),
                     conservative_cost_usd=float(mean[1] + self.beta * std[1]),

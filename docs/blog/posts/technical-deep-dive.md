@@ -19,6 +19,10 @@ categories:
 
 # Why Your Agent Needs a Model Combo Optimizer, Not Just a Model
 
+**Project Leads (v0.2):** Qian Xie and Yueli He
+
+**Project Leads (v0.1):** Wenyue Hua and Tianyi Peng
+
 An agent's quality, cost, and latency depend on the models assigned throughout its workflow. A planner shapes what a solver sees; a critic changes which answers get revised. Choosing models for these roles means evaluating how they work together on your task.
 
 AgentOpt helps you explore those choices using your own benchmark. Its multi-objective mode recommends a set of quality–cost trade-offs, so you can choose a configuration that fits your deployment budget. Latency can also enter a weighted objective; the algorithm paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) supports Pareto recommendation across all three measures. Each configuration assigns a model to every role in the workflow.

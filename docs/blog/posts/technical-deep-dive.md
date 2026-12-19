@@ -1,5 +1,6 @@
 ---
 date: 2026-11-30
+template: project-blog-post.html
 authors:
   - qianxie
   - wenyuehua
@@ -17,12 +18,6 @@ categories:
 ---
 
 # Why Your Agent Needs a Model Combo Optimizer, Not Just a Model
-
-*Qian Xie, Wenyue Hua, Yueli He, Sripad Karne, Armaan Agrawal, Nikos Pagonas, Eugene Wu, Kostis Kaffes, Nairen Cao, Tianyi Peng*
-
-**Project Lead (v0.2):** Qian Xie
-
-**Project Leads (v0.1):** Wenyue Hua and Tianyi Peng
 
 An agent's quality, cost, and latency depend on the models assigned throughout its workflow. A planner shapes what a solver sees; a critic changes which answers get revised. Choosing models for these roles means evaluating how they work together on your task.
 

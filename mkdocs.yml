@@ -76,11 +76,9 @@ nav:
 extra:
   blog_project_leads:
     - author: qianxie
-      version: v0.2
+    - author: yuelihe
     - author: wenyuehua
-      version: v0.1
     - author: tianyipeng
-      version: v0.1
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/AgentOptimizer/agentopt

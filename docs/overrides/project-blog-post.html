@@ -1,0 +1,74 @@
+{% extends "main.html" %}
+
+{% block container %}
+  <div class="md-content md-content--post" data-md-component="content">
+    <aside class="md-sidebar md-sidebar--post" data-md-component="sidebar" data-md-type="navigation">
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner md-post">
+          <div class="md-post__back">
+            <div class="md-nav__title md-nav__container">
+              <a href="{{ page.parent.url | url }}" class="md-nav__link">
+                {% include ".icons/material/arrow-left.svg" %}
+                <span class="md-ellipsis">{{ lang.t("blog.index") }}</span>
+              </a>
+            </div>
+          </div>
+          {% include "partials/project-leads.html" %}
+          <nav class="md-nav" aria-label="Post details">
+            <ul class="md-post__meta md-nav__list">
+              <li class="md-nav__item">
+                <div class="md-nav__link">
+                  {% include ".icons/material/calendar.svg" %}
+                  <time datetime="{{ page.config.date.created }}" class="md-ellipsis">{{ page.config.date.created | date }}</time>
+                </div>
+              </li>
+              {% if page.config.date.updated %}
+                <li class="md-nav__item">
+                  <div class="md-nav__link">
+                    {% include ".icons/material/calendar-clock.svg" %}
+                    <time datetime="{{ page.config.date.updated }}" class="md-ellipsis">{{ page.config.date.updated | date }}</time>
+                  </div>
+                </li>
+              {% endif %}
+              {% if page.categories %}
+                <li class="md-nav__item">
+                  <div class="md-nav__link">
+                    {% include ".icons/material/bookshelf.svg" %}
+                    <span class="md-ellipsis">
+                      {{ lang.t("blog.categories.in") }}
+                      {% for category in page.categories %}
+                        <a href="{{ category.url | url }}">{{ category.title }}</a>{% if not loop.last %}, {% endif %}
+                      {% endfor %}
+                    </span>
+                  </div>
+                </li>
+              {% endif %}
+              {% if page.config.readtime %}
+                <li class="md-nav__item">
+                  <div class="md-nav__link">
+                    {% include ".icons/material/clock-outline.svg" %}
+                    <span class="md-ellipsis">
+                      {% if page.config.readtime == 1 %}
+                        {{ lang.t("readtime.one") }}
+                      {% else %}
+                        {{ lang.t("readtime.other") | replace("#", page.config.readtime) }}
+                      {% endif %}
+                    </span>
+                  </div>
+                </li>
+              {% endif %}
+            </ul>
+          </nav>
+          {% if "toc.integrate" in features %}
+            {% include "partials/toc.html" %}
+          {% endif %}
+        </div>
+      </div>
+    </aside>
+    <article class="md-content__inner md-typeset">
+      {% block content %}
+        {% include "partials/content.html" %}
+      {% endblock %}
+    </article>
+  </div>
+{% endblock %}

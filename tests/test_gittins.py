@@ -610,3 +610,43 @@ def test_latency_uses_conservative_posterior_when_arms_are_partly_observed():
         assert r.conservative_latency_seconds == pytest.approx(r.latency_seconds + r.latency_std_seconds)
     for r in result.recommendations:
         assert r.conservative_latency_seconds >= r.latency_seconds
+
+
+def _timed_outcomes(delays, scores):
+    import time
+
+    def make(model):
+        def run(question):
+            time.sleep(delays[model])
+            return scores[model]
+        return run
+    return {m: make(m) for m in scores}
+
+
+def test_latency_adds_a_third_search_direction_that_completes():
+    delays = {"cheap": 0.003, "middle": 0.0, "expensive": 0.001, "dominated": 0.004}
+    scores = {"cheap": 0.6, "middle": 0.8, "expensive": 0.9, "dominated": 0.5}
+    selector, _ = make_selector(count=6, outcomes=_timed_outcomes(delays, scores), report_latency=True)
+    result = selector.select_best()
+    assert len(result.direction_eta) == 3
+    assert result.stop_reason in {"all_arms_completed", "direction_eta_numerical_floor"}
+    assert result.recommendations
+    assert all(r.latency_seconds is not None for r in result.recommendations)
+    two, _ = make_selector(count=6, outcomes=_timed_outcomes(delays, scores))
+    assert len(two.select_best().direction_eta) == 2
+
+
+def test_latency_search_is_reproducible_for_the_same_seed():
+    delays = {"cheap": 0.002, "middle": 0.0, "expensive": 0.001, "dominated": 0.003}
+    scores = {"cheap": 0.6, "middle": 0.8, "expensive": 0.9, "dominated": 0.5}
+
+    def run():
+        selector, _ = make_selector(count=6, outcomes=_timed_outcomes(delays, scores), report_latency=True,
+                                    max_total_question_evaluations=16, seed=7)
+        result = selector.select_best()
+        return result.total_evaluations, [r.combo["solver"] for r in result.recommendations]
+
+    first, second = run(), run()
+    assert first[0] == second[0] == 16
+    assert first[1] == second[1]
+

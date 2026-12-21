@@ -1,0 +1,24 @@
+<nav class="md-nav md-post" aria-label="Project Leads">
+  <div class="md-nav__title">Project Leads</div>
+  <div class="md-post__authors md-typeset">
+    {% for lead in config.extra.blog_project_leads %}
+      {% set author = config.plugins["material/blog"].authors[lead.author] %}
+      <div class="md-profile md-post__profile">
+        <span class="md-author md-author--long">
+          <img src="{{ author.avatar | url }}" alt="{{ author.name }}">
+        </span>
+        <span class="md-profile__description">
+          <strong>
+            {% if author.url %}
+              <a href="{{ author.url | url }}">{{ author.name }}</a>
+            {% else %}
+              {{ author.name }}
+            {% endif %}
+          </strong>
+          <br>
+          {{ author.description }}
+        </span>
+      </div>
+    {% endfor %}
+  </div>
+</nav>

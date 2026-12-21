@@ -74,6 +74,11 @@ nav:
   - Blog: blog/index.md
 
 extra:
+  blog_project_leads:
+    - author: qianxie
+    - author: yuelihe
+    - author: wenyuehua
+    - author: tianyipeng
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/AgentOptimizer/agentopt

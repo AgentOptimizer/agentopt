@@ -80,6 +80,20 @@ def test_completed_single_index_is_exact_empirical_mean():
     assert result.get_best_combo()=={"solver":"expensive"}
 
 
+@pytest.mark.parametrize("count, cap", [(7, 8), (2, 8)])
+def test_multi_indices_target_the_supplied_benchmark(count, cap):
+    selector, _ = make_selector(count=count, max_total_question_evaluations=cap)
+    selector.select_best()
+    for arm, posterior in enumerate(selector._posteriors):
+        scores, costs = selector._scores[arm], selector._costs[arm]
+        unseen = count - len(scores)
+        quality = (sum(scores) + unseen * posterior.mean[0]) / count
+        cost = (sum(costs) + unseen * posterior.mean[1]) / count
+        assert selector._active_state(arm, 1)[0] == pytest.approx(quality)
+        assert selector._active_state(arm, 0)[0] == pytest.approx(
+            1 - cost / selector._calibration.cost_reference_usd)
+
+
 def test_single_natural_stopping_keeps_lambda_fixed():
     selector,_=make_selector(mode="single",count=8,cost_scaling_factor=1000.,stop_on_recommendation=True)
     result=selector.select_best()

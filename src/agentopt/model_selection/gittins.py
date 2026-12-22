@@ -180,10 +180,9 @@ class GittinsModelSelector(BaseModelSelector):
     separate objectives; scalar lambda weights are invalid in that mode.
     With ``report_latency=True`` (multi mode only) each recommendation also
     carries a finite-dataset latency prediction (mean, std and conservative
-    mean + beta * std, like cost), the search adds a third direction that
-    targets low latency (one eta per direction, taking turns), and the
-    recommended set is the accuracy-cost-latency Pareto front on the
-    conservative values.
+    mean + beta * std, like cost). The search cycles through quality, latency,
+    then cost, with one eta per direction. The recommended set is the
+    accuracy-cost-latency Pareto front on the conservative values.
 
     ``observation_budget_fraction`` counts cells including warm start.
     ``max_search_cost_usd`` counts actual non-cached token charges including
@@ -202,7 +201,7 @@ class GittinsModelSelector(BaseModelSelector):
     or full completion. Set ``stop_on_recommendation=True`` to stop automatically.
 
     In multi mode, a direction stops when a completed arm's value reaches the
-    maximum unfinished Gittins index. Its eta then decays. Once both directions
+    maximum unfinished Gittins index. Its eta then decays. Once all directions
     reach their numerical floors without an intervening observation, their etas
     stay fixed and selection continues until a budget, user stop, or full completion.
     Evaluation or pricing failures abort the run, with the base selector stopping tracking.
@@ -358,8 +357,8 @@ class GittinsModelSelector(BaseModelSelector):
                 "prices": _ordered_prices(model_prices), "price_table": MODEL_PRICES,
             }
             if report_latency:
-                # The post-warm DP variance changes adaptive replay order.
-                identity_inputs["latency_direction"] = "post-warm-variance-v2"
+                # Checkpoints must match both the post-warm DP and the visit order.
+                identity_inputs["latency_direction"] = "post-warm-variance-QLD-v3"
 
             def identity_for_limits(cell_cap, max_spend):
                 return fingerprint({**identity_inputs, "settings": {
@@ -992,7 +991,10 @@ class GittinsModelSelector(BaseModelSelector):
         # An arm's index changes only after observing that arm or changing
         # the current direction's eta. G0 uses the same invalidation rule.
         direction_indices = [{} for _ in range(dimensions)]
-        direction, floor_stops = 0, set()
+        # Axis IDs are cost=0, quality=1, latency=2. G4 starts at quality;
+        # the existing two-axis search starts at cost.
+        direction = 1 if self.report_latency else 0
+        floor_stops = set()
         eta_frozen = False
         self._active_eta, self._calibrated = eta, True
         if not single:

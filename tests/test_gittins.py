@@ -673,6 +673,25 @@ def test_latency_adds_a_third_search_direction_that_completes():
     assert len(two.select_best().direction_eta) == 2
 
 
+@pytest.mark.parametrize(("report_latency", "cycle"), [
+    (True, (1, 2, 0)),  # G4: quality, latency, cost
+    (False, (0, 1)),    # two objectives: cost, quality
+])
+def test_multi_direction_visit_order(monkeypatch, report_latency, cycle):
+    selector, _ = make_selector(count=8, report_latency=report_latency, max_total_question_evaluations=20)
+    visits = []
+    status = selector._direction_status
+
+    def record_visit(indices, completed, direction):
+        visits.append(direction)
+        return status(indices, completed, direction)
+
+    monkeypatch.setattr(selector, "_direction_status", record_visit)
+    selector.select_best(parallel=False, show_ui=False)
+    assert len(visits) >= 2 * len(cycle)
+    assert visits == [cycle[i % len(cycle)] for i in range(len(visits))]
+
+
 def test_latency_search_is_reproducible_for_the_same_seed():
     delays = {"cheap": 0.002, "middle": 0.0, "expensive": 0.001, "dominated": 0.003}
     scores = {"cheap": 0.6, "middle": 0.8, "expensive": 0.9, "dominated": 0.5}

@@ -114,22 +114,26 @@ class GittinsSelectionResults(SelectionResults):
         return super().get_best_combo()
 
     def choose(self, *, max_cost_usd=None, min_score=None, cost_weight=None, max_latency_seconds=None):
-        """Choose a deployment candidate using conservative score/cost.
+        """Choose a deployment candidate using conservative estimates.
 
-        With a cost limit, maximize score among feasible candidates. With
+        With a cost or latency limit, maximize score among feasible candidates. With
         only a score floor, minimize cost. A weight maximizes score minus
         weight * raw USD. Infeasible constraints return ``None``. This does
         not change ``is_best`` or guarantee performance on future questions.
         """
-        if max_latency_seconds is not None and any(r.latency_seconds is None for r in self.recommendations):
-            raise ValueError("max_latency_seconds requires a selector created with report_latency=True")
+        if max_latency_seconds is not None:
+            # Even an uncalibrated snapshot records one eta per active direction.
+            has_latency = (all(r.conservative_latency_seconds is not None for r in self.recommendations)
+                           if self.recommendations else len(self.direction_eta) == 3)
+            if not has_latency:
+                raise ValueError("max_latency_seconds requires a selector created with report_latency=True")
         for name, value in (("max_cost_usd", max_cost_usd), ("min_score", min_score),
                             ("cost_weight", cost_weight), ("max_latency_seconds", max_latency_seconds)):
             if value is not None and (not math.isfinite(value) or (name != "min_score" and value < 0)):
                 raise ValueError(f"{name} must be finite" + (" and nonnegative" if name != "min_score" else ""))
         if all(value is None for value in (max_cost_usd, min_score, cost_weight, max_latency_seconds)):
             if len(self.recommendations) > 1:
-                raise ValueError("Specify a cost limit, score floor, or cost weight to choose a combination")
+                raise ValueError("Specify a cost or latency limit, score floor, or cost weight to choose a combination")
             return self.recommendations[0] if self.recommendations else None
         feasible = [r for r in self.recommendations
                     if (max_cost_usd is None or r.conservative_cost_usd <= max_cost_usd)
@@ -354,8 +358,8 @@ class GittinsModelSelector(BaseModelSelector):
                 "prices": _ordered_prices(model_prices), "price_table": MODEL_PRICES,
             }
             if report_latency:
-                # Latency adds a search direction, so it changes the run itself.
-                identity_inputs["latency_direction"] = True
+                # The post-warm DP variance changes adaptive replay order.
+                identity_inputs["latency_direction"] = "post-warm-variance-v2"
 
             def identity_for_limits(cell_cap, max_spend):
                 return fingerprint({**identity_inputs, "settings": {
@@ -375,7 +379,7 @@ class GittinsModelSelector(BaseModelSelector):
                          lambda_cost=lambda_cost, lambda_latency=lambda_latency)
         if checkpoint_path is not None:
             self._frozen_checkpoint_settings = deepcopy({key: getattr(self, key)
-                for key in (*self._checkpoint_setting_keys, "lambda_cost", "lambda_latency")})
+                for key in (*self._checkpoint_setting_keys, "lambda_cost", "lambda_latency", "report_latency")})
 
     def __setattr__(self, name, value):
         frozen = self.__dict__.get("_frozen_checkpoint_settings", {})
@@ -776,9 +780,9 @@ class GittinsModelSelector(BaseModelSelector):
             # Latency axis: same recipe as cost, with seconds scaled by the
             # largest warm-start arm mean (the latency reference).
             mean_s, _ = self._latency_moments(arm)
-            _, prior_var, noise = self._latency_prior
+            _, _, noise = self._latency_prior
             scale = self._latency_reference
-            return 1.0 - mean_s / scale, prior_var / scale ** 2, noise / scale ** 2
+            return 1.0 - mean_s / scale, self._initial_latency_var / scale ** 2, noise / scale ** 2
         return mean[0], self._initial_var[0], self._calibration.question_noise[0]
 
     def _benchmark_moments(self, arm):
@@ -953,6 +957,9 @@ class GittinsModelSelector(BaseModelSelector):
         if self.report_latency:
             warm_latencies = [lat[:self.warm_size] for lat in self._latencies]
             self._latency_prior = fit_latency_prior(warm_latencies)
+            _, prior_var, noise = self._latency_prior
+            # All arms have the same warm count and hence the same posterior variance.
+            self._initial_latency_var = 1.0 / (1.0 / prior_var + self.warm_size / noise)
             self._latency_reference = float(max(np.mean(lat) for lat in warm_latencies)) or 1.0
         self._fixed_cost_bounds = (float(np.min(self._costs)), float(np.max(self._costs)))
         self._fixed_latency_bounds = (float(np.min(self._latencies)), float(np.max(self._latencies)))

@@ -5,6 +5,50 @@
 - [`local/`](local/) — default; in-process mitmproxy per session.
 - [`daemon/`](daemon/) — set `AGENTOPT_GATEWAY_URL` and let a shared `agentopt serve` process do the work.
 
+## Replay ALE-CLI locally
+
+**Full desktop demo.** With your AgentOpt Python environment active, run these
+commands from the repository root. This uses the code in this checkout and skips
+the picker. Keep the `agentopt-research` checkout beside this one, or append
+`--data-dir "/path/to/agentopt-research/data/finding_the_right_fit/ale_cli"`.
+
+```bash
+cd src
+python -m agentopt.harness_replay --coverage 100
+```
+
+All 22 measured pairs run on 99 tasks. Pause to inspect a recommendation,
+continue, or finish early. A complete replay has 2,178 cells. For a headless
+check, append `--no-window` to the same command.
+
+With this checkout installed, run `python -m agentopt.harness_replay`. The picker uses Tk
+and the existing Matplotlib live window. The default data location is a sibling
+`agentopt-research/data/finding_the_right_fit/ale_cli` directory. To use a different
+checkout, pass the directory containing the [six ALE-CLI files](https://github.com/AgentOptimizer/agentopt-research/tree/b0b4bb2/data/finding_the_right_fit/ale_cli).
+The matrices come from [Finding the Right Fit](https://huggingface.co/datasets/yixuanli97/finding-the-right-fit)
+under the release's research and evaluation terms. No network requests, API keys,
+image downloads or uploads are needed for replay.
+
+The default is all 22 measured pairs at a 30% coverage limit. Use **Clear** and
+**Add pair** to build a shortlist. Each model lists only harnesses in `configs.json`.
+**Start replay** runs two-objective CC-Gittins, sampling four tasks per pair first.
+The last batch may leave some budget unused. The chart shows estimated deployment
+USD per task. Historical spend sums the recorded model costs of sampled tasks.
+Scores, prices and agent time are read together. The first release expects complete
+ALE-CLI matrices and keeps time for inspection outside the two search objectives.
+
+Use **Pause** and **Continue** during search. **Finish** saves the current results.
+Reopen the picker, choose **Resume…** and select a `checkpoint.json` from
+`~/.agentopt/replays/ale-cli/<run>/`. Keep or raise the limit. Replay reconstructs
+the saved order against the same source files before sampling more tasks. Each run
+has its own checkpoint, `results.json` and `frontier.png`.
+
+```bash
+python -m agentopt.harness_replay --pair "Kimi K3" PI --pair "Kimi K3" openJiuwen
+python -m agentopt.harness_replay --data-dir /path/to/ale_cli --coverage 100 --no-window
+python -m agentopt.harness_replay --resume /path/to/checkpoint.json --coverage 100
+```
+
 ## Run your own benchmark
 
 [`benchmark_runner.py`](benchmark_runner.py) loads a JSONL file of `input` and

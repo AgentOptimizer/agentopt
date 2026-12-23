@@ -16,6 +16,26 @@ def cells(result):
             for row in result.results for dp in row.datapoint_results}
 
 
+@pytest.mark.parametrize("report_latency", [False, True])
+def test_checkpoint_freezes_latency_mode_and_resumes_same_search(tmp_path, report_latency):
+    options = dict(count=6, checkpoint_path=tmp_path / "run.sqlite3", checkpoint_id="workflow-v1")
+    selector, _ = make_selector(**options, report_latency=report_latency)
+    with pytest.raises(ValueError, match="report_latency.*immutable"):
+        selector.report_latency = not report_latency
+    first = selector.select_best(parallel=False)
+
+    other_mode, tracker = make_selector(**options, report_latency=not report_latency)
+    with pytest.raises(ValueError, match="Checkpoint setup differs"):
+        other_mode.select_best(parallel=False)
+    assert not tracker.records
+
+    resumed, tracker = make_selector(**options, report_latency=report_latency)
+    replay = resumed.select_best(parallel=False)
+    assert resumed.restored_cells == first.total_evaluations
+    assert not tracker.records
+    assert replay.recommendations == first.recommendations
+
+
 @pytest.mark.parametrize("mode", ["single", "multi"])
 @pytest.mark.parametrize("parallel", [False, True])
 def test_resume_warm_and_adaptive_without_repeating_cells(tmp_path, mode, parallel):

@@ -588,6 +588,43 @@ def test_latency_prior_mirrors_cost_prior_and_validates():
         fit_latency_prior([[1.0, -1.0]])
 
 
+@pytest.mark.parametrize("report_latency", [False, True])
+def test_latency_limit_on_empty_recommendations(report_latency):
+    selector, _ = make_selector(report_latency=report_latency, max_search_cost_usd=0.0015)
+    result = selector.select_best(parallel=False)
+    assert result.stop_reason == "warm_start_budget"
+    assert result.recommendations == []
+    if report_latency:
+        assert result.choose(max_latency_seconds=1.0) is None
+    else:
+        with pytest.raises(ValueError, match="report_latency=True"):
+            result.choose(max_latency_seconds=1.0)
+
+
+def test_latency_dp_matches_recommendation_variance_after_warm_start(monkeypatch):
+    from agentopt.model_selection.gittins_schedules import finite_benchmark_schedule
+
+    selector, _ = make_selector(count=8, outcomes={"a": 0.5, "b": 0.5},
+                                tokens={"a": 1000, "b": 1000}, report_latency=True,
+                                max_total_question_evaluations=4)
+    evaluate = selector._evaluate_new_cell
+    warm_latencies = [iter([1.0, 3.0]), iter([5.0, 7.0])]
+
+    async def timed_cell(arm, question, agent, parallel):
+        dp, cost, charge = await evaluate(arm, question, agent, parallel)
+        dp.latency_seconds = next(warm_latencies[arm])
+        return dp, cost, charge
+
+    monkeypatch.setattr(selector, "_evaluate_new_cell", timed_cell)
+    result = selector.select_best(parallel=False)
+    recommendation = next(r for r in result.recommendations if r.combo["solver"] == "a")
+    _, initial_var, noise = selector._active_state(0, 2)
+    schedule, _ = finite_benchmark_schedule([initial_var], [noise], n_total=8, n_observed=2, batch_size=2)
+    # The latency axis divides seconds by the largest warm arm mean (6 s).
+    assert schedule[0, 0] * 6.0**2 == pytest.approx(0.6875)
+    assert recommendation.latency_std_seconds**2 == pytest.approx(schedule[0, 0] * 6.0**2)
+
+
 def test_latency_uses_conservative_posterior_when_arms_are_partly_observed():
     import time
 
@@ -634,6 +671,25 @@ def test_latency_adds_a_third_search_direction_that_completes():
     assert all(r.latency_seconds is not None for r in result.recommendations)
     two, _ = make_selector(count=6, outcomes=_timed_outcomes(delays, scores))
     assert len(two.select_best().direction_eta) == 2
+
+
+@pytest.mark.parametrize(("report_latency", "cycle"), [
+    (True, (1, 2, 0)),  # G4: quality, latency, cost
+    (False, (0, 1)),    # two objectives: cost, quality
+])
+def test_multi_direction_visit_order(monkeypatch, report_latency, cycle):
+    selector, _ = make_selector(count=8, report_latency=report_latency, max_total_question_evaluations=20)
+    visits = []
+    status = selector._direction_status
+
+    def record_visit(indices, completed, direction):
+        visits.append(direction)
+        return status(indices, completed, direction)
+
+    monkeypatch.setattr(selector, "_direction_status", record_visit)
+    selector.select_best(parallel=False, show_ui=False)
+    assert len(visits) >= 2 * len(cycle)
+    assert visits == [cycle[i % len(cycle)] for i in range(len(visits))]
 
 
 def test_latency_search_is_reproducible_for_the_same_seed():

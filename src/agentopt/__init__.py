@@ -160,9 +160,16 @@ def ModelSelector(
     return selector
 
 
+from .harness import ModelHarnessPair, model_harness_pairs, pair_fields, split_pair
+
 __all__ = [
     # Metadata
     "__version__",
+    # (model, harness) candidates
+    "ModelHarnessPair",
+    "model_harness_pairs",
+    "pair_fields",
+    "split_pair",
     # Core API
     "ModelSelector",
     "SharingOptions",

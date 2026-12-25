@@ -101,7 +101,7 @@ def candidates(data, pairs):
 @dataclass(frozen=True)
 class ReplayPlan:
     pairs: tuple[Pair, ...]
-    coverage: int = 30
+    coverage: int = 100
     prefix: tuple[tuple[int, int], ...] = ()
 
 
@@ -213,9 +213,12 @@ def replay(data, plan, runs_dir, *, show_window=True, on_update=None):
     selector = _ReplaySelector(data, plan, folder, delay=delay)
     folder.mkdir(parents=True, exist_ok=False)
     print(f"Offline ALE-CLI replay (no API calls or uploads): {folder}", flush=True)
+    title = "ALE-CLI · Model × Harness · Offline replay"
+    if plan.coverage < 100:
+        title += f" · {plan.coverage}% cell limit"
     plot = LiveParetoPlot(total_questions=len(data.tasks), total_combinations=len(plan.pairs),
                           warm_total=selector.warm_size * len(plan.pairs), score_bounds=selector.score_bounds,
-                          title=f"ALE-CLI · Model × Harness · Offline replay · {plan.coverage}% limit",
+                          title=title,
                           algorithm="CC-Gittins", offline_replay=True, show_window=show_window,
                           output=folder / "frontier.png")
     try:
@@ -254,12 +257,15 @@ def main(argv=None):
     parser.add_argument("--runs-dir", type=Path, default=Path.home() / ".agentopt/replays/ale-cli")
     parser.add_argument("--no-window", action="store_true", help="Run without the picker or live window")
     parser.add_argument("--coverage", type=int, choices=(10, 30, 50, 100),
-                        help="Evaluation limit in percent (default 30, or the saved limit)")
+                        help="Percent of configuration–task cells to evaluate (default 100, or the saved limit)")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pick", action="store_true", help="Choose pairs and coverage in a setup window")
     mode.add_argument("--pair", nargs=2, metavar=("MODEL", "HARNESS"), action="append",
                       help="Start with these measured pairs (repeat for more)")
     mode.add_argument("--resume", type=Path, help="Continue from a replay checkpoint.json")
     args = parser.parse_args(argv)
+    if args.pick and (args.no_window or args.coverage is not None):
+        parser.error("--pick requires a desktop and sets coverage in the picker")
     if not args.data_dir.is_dir():
         parser.error(f"ALE-CLI data not found at {args.data_dir}. Pass --data-dir PATH.")
     try:
@@ -269,14 +275,14 @@ def main(argv=None):
             if args.coverage and args.coverage < saved.coverage:
                 parser.error("A resumed replay cannot lower the coverage limit")
             plan = ReplayPlan(saved.pairs, args.coverage or saved.coverage, saved.prefix)
-        elif args.pair or args.no_window or args.coverage:
-            pairs = candidates(data, map(tuple, args.pair)) if args.pair else data.pairs
-            plan = ReplayPlan(pairs, args.coverage or 30)
-        else:
+        elif args.pick:
             from .visualization.harness_picker import choose_plan
             plan = choose_plan(data, args.runs_dir)
             if plan is None:
                 return
+        else:
+            pairs = candidates(data, map(tuple, args.pair)) if args.pair else data.pairs
+            plan = ReplayPlan(pairs, args.coverage or 100)
         replay(data, plan, args.runs_dir, show_window=not args.no_window)
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))

@@ -37,6 +37,16 @@ def ale(tmp_path):
     return tmp_path
 
 
+def test_default_starts_full_desktop_replay(ale, monkeypatch):
+    from agentopt import harness_replay
+
+    captured = []
+    monkeypatch.setattr(harness_replay, "replay",
+                        lambda data, plan, runs_dir, show_window: captured.append((plan, show_window)))
+    harness_replay.main(["--data-dir", str(ale)])
+    assert captured == [(ReplayPlan(load_ale(ale).pairs, 100), True)]
+
+
 def test_measured_pairs_and_score_cost_frontier(ale, monkeypatch):
     # The source contains B/Y only. No B/X, even if the user chooses both models.
     data = load_ale(ale)

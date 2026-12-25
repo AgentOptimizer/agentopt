@@ -1,0 +1,20 @@
+<svg width="380" height="210" style="display:block;width:100%;height:auto" font-family="inherit" font-size="13" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="-20 0 380 210" role="img" aria-label="Evaluation spending across 20 runs. Error bar shows two standard errors.">
+<text transform="translate(-4 102) rotate(-90)" text-anchor="middle">Evaluation cost (USD)</text>
+<line x1="39.00" y1="172.00" x2="349.00" y2="172.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="176.0" text-anchor="end" class="">0</text>
+<line x1="39.00" y1="128.00" x2="349.00" y2="128.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="132.0" text-anchor="end" class="">20</text>
+<line x1="39.00" y1="84.00" x2="349.00" y2="84.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="88.0" text-anchor="end" class="">40</text>
+<line x1="39.00" y1="40.00" x2="349.00" y2="40.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="44.0" text-anchor="end" class="">60</text>
+<rect x="84" y="34.32" width="62" height="137.68" fill="currentColor" fill-opacity=".42"/>
+<text x="115" y="26.32" text-anchor="middle" font-weight="bold">$62.58</text>
+<text x="115" y="194" text-anchor="middle" class="">Exhaustive search</text>
+<rect x="238" y="150.16" width="62" height="21.84" fill="var(--md-accent-fg-color, #9f98f0)"/>
+<line x1="269.00" y1="145.39" x2="269.00" y2="154.93" stroke="currentColor" stroke-width="1.8"/>
+<line x1="264.00" y1="145.39" x2="274.00" y2="145.39" stroke="currentColor" stroke-width="1.8"/>
+<line x1="264.00" y1="154.93" x2="274.00" y2="154.93" stroke="currentColor" stroke-width="1.8"/>
+<text x="269" y="137.39" text-anchor="middle" font-weight="bold">$9.93</text>
+<text x="269" y="194" text-anchor="middle" class="">CC-Gittins</text>
+</svg>

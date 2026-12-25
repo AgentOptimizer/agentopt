@@ -178,13 +178,19 @@
 .ao-hero {
   position: relative;
   overflow: hidden;
-  min-height: calc(100vh - 120px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 80px 40px 60px;
+  padding: 20px 0 24px;
   text-align: center;
+}
+
+.md-typeset .ao-hero + hr {
+  margin: 0;
+}
+
+.md-typeset .ao-hero + hr + h2 {
+  margin-top: .8em;
 }
 
 /* Canvas */
@@ -217,7 +223,7 @@
 .ao-hero-inner {
   position: relative;
   z-index: 2;
-  max-width: 600px;
+  width: min(100%, 960px);
   animation: aoFadeUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -242,7 +248,7 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ao-text-muted);
-  margin-bottom: 28px;
+  margin: 0 0 12px;
   animation: aoFadeUp 0.9s 0.05s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -255,17 +261,30 @@
 
 /* Hero heading */
 .md-typeset .ao-hero h1 {
-  font-size: clamp(38px, 6vw, 58px);
+  font-size: clamp(32px, 5vw, 52px);
   font-weight: 700;
-  letter-spacing: -2.5px;
-  line-height: 1.01;
-  margin-bottom: 22px;
+  letter-spacing: -.04em;
+  line-height: 1.08;
+  margin-bottom: 14px;
+  padding-inline: 16px;
+  text-wrap: balance;
   animation: aoFadeUp 0.9s 0.1s cubic-bezier(0.16, 1, 0.3, 1) both;
   /* Reset any Material overrides */
   background: none;
   -webkit-background-clip: unset;
   -webkit-text-fill-color: unset;
   background-clip: unset;
+}
+
+.ao-hero h1 .ao-accent {
+  display: inline-block;
+}
+
+/* Keep the permalink accessible without giving it a line of its own. */
+.md-typeset .ao-hero h1 .headerlink {
+  position: absolute;
+  margin-left: 4px;
+  font-size: .5em;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .ao-hero h1 {
@@ -289,10 +308,11 @@
 /* Subtitle */
 .md-typeset .ao-sub {
   font-size: 15px;
-  line-height: 1.72;
+  line-height: 1.55;
   color: var(--ao-text-secondary);
-  max-width: 420px;
-  margin: 0 auto 36px;
+  max-width: 800px;
+  margin: 0 auto 18px;
+  text-wrap: balance;
   animation: aoFadeUp 0.9s 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -302,7 +322,7 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin: -12px 0 28px;
+  margin: 0 0 12px;
 }
 
 .md-typeset .ao-resources a {
@@ -310,7 +330,7 @@
   align-items: center;
   justify-content: center;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: 8px;
   border: 1px solid color-mix(in srgb, var(--md-typeset-a-color) 40%, transparent);
   border-radius: 7px;
   color: var(--md-typeset-a-color);
@@ -331,11 +351,12 @@
 }
 
 /* CTA buttons */
-.md-typeset .ao-ctas {
+.md-typeset .ao-ctas > p {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   justify-content: center;
+  margin: 0;
   animation: aoFadeUp 0.9s 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -391,8 +412,8 @@
 
 .ao-stats {
   display: flex;
-  gap: 0;
-  margin-top: 56px;
+  width: min(100%, 840px);
+  margin-top: 24px;
   border: 0.5px solid var(--ao-border);
   border-radius: 10px;
   overflow: hidden;
@@ -402,8 +423,8 @@
 }
 
 .ao-stat {
-  flex: 1;
-  padding: 16px 24px;
+  flex: auto;
+  padding: 12px 14px;
   text-align: center;
   border-right: 0.5px solid var(--ao-border);
   background: rgba(255, 255, 255, 0.015);
@@ -450,28 +471,40 @@
   color: #94a3b8;
 }
 
-@media (max-width: 600px) {
-  .ao-hero {
-    padding: 60px 20px 40px;
-    min-height: auto;
-  }
-  .md-typeset .ao-hero h1 {
-    font-size: 32px;
-    letter-spacing: -1.5px;
-  }
+@media (max-width: 767px) {
   .md-typeset .ao-resources {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .ao-stats {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
   }
   .ao-stat {
-    flex: 1 1 50%;
-    border-bottom: 0.5px solid var(--ao-border);
+    min-width: 0;
+    padding: 10px 6px;
+  }
+  .ao-stat:nth-child(-n+2) {
+    border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
   }
   .ao-stat:nth-child(2) {
     border-right: none;
+  }
+  .ao-stat-num {
+    font-size: 16px;
+  }
+  .ao-stat-label {
+    letter-spacing: 0;
+    text-wrap: balance;
+  }
+}
+
+@media (max-width: 600px) {
+  .md-typeset .ao-resources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .md-typeset .ao-resources a {
+    padding-inline: 6px;
   }
 }
 

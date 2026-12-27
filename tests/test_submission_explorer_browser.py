@@ -32,8 +32,13 @@ def test_run_links_and_nearby_point_selection():
             notice.wait_for()
             assert "unavailable" in notice.inner_text()
             assert page.locator("#plot").is_hidden()
-            page.locator("#rail button").click()
+            picker = page.get_by_role("combobox", name="Benchmark")
+            assert picker.is_visible()
+            assert picker.input_value() == ""
+            picker.select_option(label="Demo")
             assert notice.is_hidden()
+            assert page.locator("#sel .kicker").inner_text() == "Selected configuration"
+            assert not page.locator("#cost-cap, #time-cap, #rail, .ao-compare").count()
             chart = page.locator("#plot svg.chart")
             chart.wait_for()
             chart.scroll_into_view_if_needed()
@@ -185,8 +190,13 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             current = page.locator(".fi[aria-current=true] .n")
             current.wait_for()
             assert current.inner_text() == "#15" and page.evaluate("window.scrollY") == 0
+            # Let Chromium finish keyboard scrolling before sending the reverse command.
+            page.evaluate("""() => {
+                window.scrollFinished = false;
+                document.addEventListener("scrollend", () => { window.scrollFinished = true; }, {once: true});
+            }""")
             page.keyboard.press("ArrowDown")
-            page.wait_for_function("window.scrollY > 0")
+            page.wait_for_function("window.scrollFinished && window.scrollY > 0")
             assert current.inner_text() == "#15"
             page.keyboard.press("Control+Home")
             page.wait_for_function("window.scrollY === 0")
@@ -385,19 +395,20 @@ def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
             }""")
             page.add_script_tag(path=docs / "javascripts/vendor/delaunator/delaunator.js")
             page.add_script_tag(path=docs / "javascripts/frontiers.js")
-            cards = page.locator("#rail .card")
-            cards.first.wait_for(timeout=4000)
-            assert cards.count() == 8
+            picker = page.get_by_role("combobox", name="Benchmark")
+            picker.locator("option").nth(7).wait_for(state="attached", timeout=4000)
+            assert picker.locator("option").count() == 8
             if link == "#hotpotqa":
-                cards.nth(1).click()
+                picker.select_option(label="MathQA")
             run = json.loads((docs / "assets/frontiers/data.json").read_text())["benchmarks"][0]
             run.update(id="run-pending", name="Submitted QA", group="Submitted runs",
                        submission_id="01234567-test", evaluated_cells=8, total_cells=8)
             page.evaluate("data => window.deliver(data)", {"benchmarks": [run]})
-            cards.nth(8).wait_for()
-            assert ("MathQA" if link == "#hotpotqa" else "Submitted QA") in page.locator("#bname").inner_text()
-            cards.nth(8).click()
-            assert page.locator("#bname").inner_text() == "Submitted QA"
+            picker.locator("option").nth(8).wait_for(state="attached")
+            expected = "MathQA" if link == "#hotpotqa" else "Submitted QA"
+            assert picker.locator("option:checked").text_content() == expected
+            picker.select_option(label="Submitted QA")
+            assert picker.locator("option:checked").text_content() == "Submitted QA"
             assert "8/8 cells" in page.locator("#bmeta").inner_text()
             assert "01234567" not in page.locator("#fr-app").inner_text()
             assert "#run-pending" in page.url

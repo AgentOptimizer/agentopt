@@ -5,7 +5,39 @@
    [id, model index per role, quality, cost per 1k queries, latency in seconds (HotpotQA and MathQA only)]. */
 (function () {
   'use strict';
-  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
+  var TEMPLATE = `<section class="stage">
+<article class="panel chart-card">
+<div class="chart-head">
+<label class="benchmark-label" for="dataset-picker">Benchmark</label>
+<select id="dataset-picker" name="benchmark" disabled><option>Loading…</option></select>
+</div>
+<div class="chart-body">
+<p class="sub" id="bmeta"></p>
+<div class="viewbar" id="viewbar" role="group" aria-label="Objectives shown" hidden>
+<button type="button" data-mode="2d" aria-pressed="true">Quality and cost</button>
+<button type="button" data-mode="3d" aria-pressed="false">Quality, cost and latency</button>
+</div>
+<div class="sortrow"><span class="sortlabel" id="sortlabel">Number frontier by</span>
+<div class="viewbar" id="sortbar" role="group" aria-labelledby="sortlabel">
+<button type="button" data-sort="cost" aria-pressed="true">Lowest cost</button>
+<button type="button" data-sort="quality" aria-pressed="false">Best quality</button>
+<button type="button" data-sort="latency" aria-pressed="false" hidden>Lowest latency</button>
+</div>
+</div>
+<div class="legend" aria-hidden="true">
+<span><svg width="26" height="12" viewBox="0 0 26 12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--accent)" stroke-width="2"/><circle cx="13" cy="6" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/></svg>On the frontier</span>
+<span><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="3.5" fill="var(--dim)"/></svg>Other assignments</span>
+</div>
+<div class="plot" id="plot"></div>
+<p class="hint" id="nolat" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>
+<p class="hint">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above.</p>
+</div>
+</article>
+<aside class="side">
+<section class="panel" id="sel" aria-live="polite"></section>
+<section class="panel" id="fl"></section>
+</aside>
+</section>`;
 
   function mount(root) {
     root.innerHTML = TEMPLATE;
@@ -180,64 +212,10 @@
     return title + (log ? ' (log)' : '');
   }
 
-  /* ---------- rail with thumbnails ---------- */
-  function thumb(b) {
-    var W = 160, H = 84, mp = makeMap(b, 'cost', 'quality', W, H, { l: 6, r: 6, t: 6, b: 6 });
-    var n = b.configs.length, fs = new Set(b.frontier), svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' }), d = '';
-    b.configs.forEach(function (c, i) { if (!fs.has(i)) d += 'M' + mp.X(c).toFixed(1) + ' ' + mp.Y(c).toFixed(1) + 'h0'; });
-    svg.appendChild(sv('path', { d: d, class: 'th-dots', 'stroke-width': n > 600 ? 2 : n > 150 ? 2.6 : 3.6, opacity: 0.8 }));
-    svg.appendChild(sv('polyline', { class: 'th-line', points: b.frontier.map(function (i) { return mp.X(b.configs[i]).toFixed(1) + ',' + mp.Y(b.configs[i]).toFixed(1); }).join(' ') }));
-    b.frontier.forEach(function (i) { svg.appendChild(sv('circle', { class: 'th-pt', cx: mp.X(b.configs[i]).toFixed(1), cy: mp.Y(b.configs[i]).toFixed(1), r: 2.4 })); });
-    return svg;
-  }
-  const filters = h('form','ao-filters');
-  filters.innerHTML = `
-    <label>Benchmark<select id="dataset-picker" name="benchmark"></select></label>
-    <label>Max cost per 1,000 queries (USD)<input id="cost-cap" name="budget" inputmode="decimal" type="number" min="0" step="any" placeholder="No limit" autocomplete="off"></label>
-    <label>Max mean latency (s)<input id="time-cap" name="latency" inputmode="decimal" type="number" min="0" step="any" placeholder="No limit" autocomplete="off"></label>
-    <button class="ao-btn" type="submit">Find best match</button>`;
-  const tools = h('div','ao-tools');
-  tools.innerHTML = `<button type="button" aria-controls="rail" aria-expanded="false">Browse benchmarks</button>
-    <button type="button" id="clear-caps">Reset limits</button><span class="ao-match" role="status"></span>`;
-  $('#rail').before(filters,tools);
-  const picker = $('#dataset-picker'), money = $('#cost-cap'), seconds = $('#time-cap');
-  const message = $('.ao-match'), browse = tools.querySelector('button');
-  let recommended = -1;
-  $('#rail').hidden = true;
-  browse.onclick = () => {
-    const rail = $('#rail');
-    rail.hidden = !rail.hidden;
-    browse.setAttribute('aria-expanded',String(!rail.hidden));
-    browse.textContent = rail.hidden ? 'Browse benchmarks' : 'Hide benchmark previews';
-  };
-  picker.onchange = () => chooseBenchmark(Number(picker.value),mode);
-  const query = new URLSearchParams(location.search);
-  for (const input of [money, seconds]) {
-    const param = query.get(input.name);
-    if (param && isFinite(Number(param)) && Number(param) >= 0) input.value=param;
-    input.oninput = () => {
-      recommended = -1;
-      compare.hidden = true;
-      message.textContent = 'Apply your limits to update the selection.';
-      drawSel();
-    };
-  }
-  function updateURL(){
-    const u = new URL(location.href);
-    for(const input of [money,seconds]){
-      if(input.value && !input.disabled) u.searchParams.set(input.name,input.value);
-      else u.searchParams.delete(input.name);
-    }
-    u.hash = hashFor();
-    try { history.replaceState(null,'',u); } catch(e) {}
-  }
-  filters.onsubmit = ev => { ev.preventDefault(); applyLimits(); updateURL();
-    if(recommended>=0 && (mode==='3d' || innerWidth<800)) $('#sel').scrollIntoView({block:'center'});
-  };
-  $('#clear-caps').onclick = () => {
-    money.value = seconds.value = '';
-    applyLimits(); updateURL();
-  };
+  /* ---------- benchmark selection ---------- */
+  const picker = $('#dataset-picker');
+  picker.onchange = () => chooseBenchmark(Number(picker.value), mode);
+
   function populatePicker(){
     picker.replaceChildren();
     const groups = new Map();
@@ -252,75 +230,10 @@
       opt.value=i;
       groups.get(b.group).appendChild(opt);
     });
-    picker.value=bi;
-  }
-  const compare = h('section','ao-compare');
-  $('.stage').after(compare);
-  function alternatives(b,eligible) {
-    compare.replaceChildren();
-    compare.hidden = !eligible.length;
-    if (!eligible.length) return;
-    const rows = b.configs;
-    const lowest = k => eligible.reduce((a,i)=>rows[i][k] < rows[a][k] ? i : a);
-    const options = new Map();
-    function add(name, i){
-      options.set(i, options.has(i) ? options.get(i)+' · '+name.toLowerCase() : name);
-    }
-    add('Highest score',eligible[0]);
-    add('Lowest cost',lowest(3));
-    if (b.latency) {
-      const timed=eligible.filter(i=>Number.isFinite(rows[i][4]) && !(b.id==='mathqa' && modelOf(b,rows[i],0)==='Qwen3 32B' && modelOf(b,rows[i],1)==='DeepSeek R1'));
-      if (timed.length) add('Lowest latency',timed.reduce((a,i)=>rows[i][4]<rows[a][4]?i:a));
-    }
-    const grid=h('div','ao-choicegrid');
-    compare.append(h('h2',null,'Compare eligible assignments'),grid);
-    for(const [i,name] of options) {
-      const btn=h('button','ao-choice');
-      const row=rows[i];
-      btn.type='button';
-      btn.dataset.index=i;
-      btn.append(h('strong',null,name));
-      const numbers=fmtQ(row[2])+' score · '+fmtCost(row[3])+' / 1k'+(b.latency?' · '+fmtLat(row[4]):'');
-      btn.append(h('span',null,numbers));
-      b.roles.forEach((role,k)=>btn.append(h('small',null,roleName(role)+' · '+modelOf(b,row,k))));
-      if(b.results_kind==='estimate') btn.append(h('small',null,questionCoverage(b,row)));
-      btn.onclick=()=> {
-        selectConfig(i,true);
-        $('#sel').scrollIntoView({block:'center'});
-        $('#sel .ao-small').focus({preventScroll:true});
-      };
-      grid.append(btn);
-    }
+    picker.value = bi;
+    picker.disabled = false;
   }
 
-
-  function applyLimits(){
-    const b = B();
-    picker.value=bi;
-    seconds.disabled=!b.latency;
-    if (!b.latency) seconds.value='';
-    seconds.placeholder=b.latency?'No limit':'Unavailable';
-    const cap = money.value===''? Infinity : Number(money.value);
-    const time = seconds.value===''? Infinity : Number(seconds.value);
-    const eligible = b.configs.map((row,i)=>i).filter(i=>{
-      const row=b.configs[i];
-      const overflow=b.id==='mathqa' && modelOf(b,row,0)==='Qwen3 32B' && modelOf(b,row,1)==='DeepSeek R1';
-      return row[3]<=cap && (time===Infinity || (!overflow && Number.isFinite(row[4]) && row[4]<=time));
-    });
-    eligible.sort((i,j)=>{
-      const a=b.configs[i], c=b.configs[j];
-      return c[2]-a[2] || a[3]-c[3] || (a[4]||0)-(c[4]||0);
-    });
-    alternatives(b,eligible);
-    recommended=eligible[0] ?? -1;
-    if (recommended<0) {
-      message.textContent='No match. Raise a limit or reset to see all assignments.';
-      drawSel();
-    } else {
-      message.textContent=eligible.length.toLocaleString('en-US')+' of '+b.configs.length.toLocaleString('en-US')+' assignments eligible · Ranked by mean score';
-      selectConfig(recommended,true);
-    }
-  }
   function copySelection(box,b,c) {
     const btn=h('button','ao-small','Copy configuration');
     btn.type='button';
@@ -330,38 +243,6 @@
       window.copyAgentOpt(btn,JSON.stringify(models,null,2));
     };
     box.appendChild(btn);
-    if (recommended>=0 && recommended!==sel) {
-      const back=h('button','ao-small','Return to best match');
-      back.type='button';
-      back.onclick = () => selectConfig(recommended,true);
-      box.appendChild(back);
-    }
-  }
-
-
-  function drawRail() {
-    populatePicker();
-    var rail = $('#rail'); rail.replaceChildren();
-    var groups = [];
-    D.benchmarks.forEach(function (b) { if (groups.indexOf(b.group) < 0) groups.push(b.group); });
-    groups.forEach(function (g) {
-      var sec = h('div'); sec.appendChild(h('p', 'group-label', g));
-      var cards = h('div', 'cards');
-      D.benchmarks.forEach(function (b, i) {
-        if (b.group !== g) return;
-        var btn = h('button', 'card'); btn.type = 'button'; btn.dataset.i = i; btn.setAttribute('aria-pressed', 'false');
-        btn.appendChild(thumb(b));
-        btn.appendChild(h('span', 'name', b.name));
-        var detail = b.results_kind === 'estimate' ? 'Observed frontier' : b.configs.length.toLocaleString('en-US') + ' assignments';
-        btn.appendChild(h('span', 'meta', detail));
-        btn.addEventListener('click', function () { chooseBenchmark(i, mode); });
-        cards.appendChild(btn);
-      });
-      sec.appendChild(cards); rail.appendChild(sec);
-    });
-  }
-  function markRail() {
-    root.querySelectorAll('.card').forEach(function (c) { c.setAttribute('aria-pressed', String(Number(c.dataset.i) === bi)); });
   }
 
   /* ---------- chart panels ---------- */
@@ -805,7 +686,7 @@
   function drawSel() {
     var b = B(), c = b.configs[sel], box = $('#sel'), r = RANK().get(sel), ord = ORD();
     box.replaceChildren();
-    box.appendChild(h('p', 'kicker', sel===recommended ? (b.results_kind==='estimate' ? 'Highest observed score within limits' : 'Best match within limits') : 'Selected assignment'));
+    box.appendChild(h('p', 'kicker', 'Selected configuration'));
     var chip = h('span', 'chip ' + (r ? 'on' : 'off'));
     chip.appendChild(icon(r ? 'on' : 'off'));
     chip.appendChild(document.createTextNode(r ? 'On the frontier · #' + r + ' of ' + ord.length : 'Not on the frontier'));
@@ -836,7 +717,6 @@
         box.appendChild(btn);
       }
     }
-    compare.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(+el.dataset.index===sel)));
     copySelection(box,b,c);
     if (b.group.indexOf('SCOPE') >= 0) box.appendChild(h('p', 'cfg', 'SCOPE config ID ' + c[0]));
   }
@@ -902,13 +782,13 @@
   }
   function chooseBenchmark(i, m, fromHash) {
     views = [];
-    $('.stage').hidden = false;
+    $('.chart-body').hidden = $('.side').hidden = false;
     showStatus(D.submitted_runs_unavailable ? 'Submitted runs could not be loaded. Reload to retry.' : '');
     bi = i; var b = B();
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
     if (order === 'latency' && !(mode === '3d')) order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
-    $('#bname').textContent = b.name;
+    picker.value = bi;
     coverageNote.hidden = b.results_kind !== 'estimate';
     if (!coverageNote.hidden) {
       var percent = (100 * b.evaluated_cells / b.total_cells).toLocaleString('en-US', {maximumFractionDigits: 2});
@@ -921,9 +801,8 @@
       $('#bmeta').textContent += ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +
         b.total_cells.toLocaleString('en-US') + ' cells · ' + latency;
     }
-    markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
-    applyLimits();
-    if (!fromHash) updateURL();
+    updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
+    if (!fromHash) syncHash();
     if (mode === '3d' && (!fromHash || location.hash.endsWith('-3d'))) fitOrbitOnScreen();
   }
   function setMode(m) {
@@ -947,14 +826,15 @@
   function selectFromHash(initial) {
     var q = parseHash();
     if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
-      $('.stage').hidden = true; compare.hidden = true;
-      root.querySelectorAll('#rail .card').forEach(function (card) { card.setAttribute('aria-pressed', 'false'); });
+      // Keep the picker usable for a pending or unavailable shared run.
+      $('.chart-body').hidden = $('.side').hidden = true;
+      picker.selectedIndex = -1;
       showStatus(feedPending ? 'Loading submitted runs…' : D.submitted_runs_unavailable
         ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
         : 'This submitted run is unavailable in this Explorer. Choose a benchmark.');
       return;
     }
-    if (initial === true || $('.stage').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
+    if (initial === true || $('.chart-body').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
       chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', true);
     }
   }
@@ -969,7 +849,7 @@
   var feedPending = Boolean(feed), controller = null, feedTimer = null;
   (window.agentOptExamples ? Promise.resolve(window.agentOptExamples) : loadJSON(root.dataset.src)).then(function (data) {
     if (dead) return;
-    D = data; drawRail();
+    D = data; populatePicker();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
     root.style.setProperty('--explorer-header', headerHeight() + 'px');
@@ -998,10 +878,8 @@
         var ids = new Set(D.benchmarks.map(function (b) { return b.id; }));
         var added = runs.benchmarks.filter(function (b) { return !ids.has(b.id); });
         if (added.length) {
-          var focused = root.querySelector('#rail .card:focus');
           D.benchmarks = D.benchmarks.concat(added);
-          drawRail(); markRail();
-          if (focused) root.querySelectorAll('#rail .card')[Number(focused.dataset.i)].focus({preventScroll: true});
+          populatePicker();
         }
       }).catch(function () {
         if (!dead) D.submitted_runs_unavailable = true;
@@ -1009,12 +887,13 @@
         clearTimeout(feedTimer);
         if (dead) return;
         feedPending = false;
-        if ($('.stage').hidden) selectFromHash(false);
+        if ($('.chart-body').hidden) selectFromHash(false);
         else if (D.submitted_runs_unavailable) showStatus('Submitted runs could not be loaded. Reload to retry.');
       });
     }
   }).catch(function () {
-    $('#bname').textContent = 'Could not load the data';
+    picker.disabled = true;
+    picker.replaceChildren(h('option', null, 'Could not load the data'));
     $('#plot').appendChild(h('p', 'err', 'The benchmark file (data.json) did not load. Reload the page to try again.'));
   });
     return function () {

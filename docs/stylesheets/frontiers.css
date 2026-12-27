@@ -19,19 +19,6 @@
 #fr-app button { font: inherit; color: inherit; }
 #fr-app :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #fr-app .stage { margin-top: 0; }
-#fr-app .rail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 4px 0 18px; }
-#fr-app .group-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); font-weight: 600; margin: 0 0 8px; }
-#fr-app .cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
-#fr-app .card { display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: pointer;
-  padding: 10px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; min-width: 0; }
-#fr-app .card:hover { border-color: var(--text-2); }
-#fr-app .card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
-#fr-app .card svg { display: block; width: 100%; height: auto; }
-#fr-app .card .name { font-weight: 600; font-size: 13px; line-height: 1.25; }
-#fr-app .card .meta { color: var(--text-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-#fr-app .th-dots { stroke: var(--dim); fill: none; stroke-linecap: round; }
-#fr-app .th-line { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
-#fr-app .th-pt { fill: var(--accent); }
 #fr-app .stage { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
 @container (max-width: 860px) {
   #fr-app .stage { grid-template-columns: minmax(0, 1fr); }
@@ -39,8 +26,18 @@
 #fr-app .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
 #fr-app .full-view { position: absolute; top: 2px; right: 16px; width: 32px; height: 32px; z-index: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 50%; font-size: 21px; line-height: 1; cursor: pointer; }
 #fr-app .full-view:disabled { opacity: .45; cursor: default; }
-#fr-app .chart-head h2 { font-family: var(--font-head); font-weight: 600; font-size: 1.25rem; margin: 0 0 2px; }
-#fr-app .chart-head .sub { color: var(--text-2); font-size: 13px; margin: 0; font-variant-numeric: tabular-nums; }
+#fr-app .chart-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+#fr-app .benchmark-label { font-weight: 550; color: var(--text-2); }
+#fr-app #dataset-picker {
+  field-sizing: content; min-width: 0; max-width: 100%; min-height: 40px;
+  appearance: none; cursor: pointer; border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 36px 5px 12px; text-overflow: ellipsis; color: var(--text);
+  font: 600 18px/1.4 var(--font-ui);
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg width='16' height='16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%238081a6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center;
+}
+#fr-app #dataset-picker:hover { border-color: var(--accent); }
+#fr-app #dataset-picker option, #fr-app #dataset-picker optgroup { font-size: 15px; background: var(--surface); }
+#fr-app .chart-body .sub { color: var(--text-2); font-size: 13px; margin: 0; font-variant-numeric: tabular-nums; }
 #fr-app .viewbar { display: inline-flex; gap: 2px; margin-top: 12px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); max-width: 100%; flex-wrap: wrap; }
 #fr-app .viewbar button { border: 0; background: transparent; padding: 5px 13px; border-radius: 999px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
 #fr-app .viewbar button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); }

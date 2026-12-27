@@ -8,7 +8,7 @@ hide:
 
 <div class="ao-brief" markdown>
 
-Select a benchmark, set optional limits, then inspect the model for each role. [How to read the charts](#how-to-read-this) · [Run your own benchmark](../getting-started/index.md)
+Explore recorded benchmark results. Select a point to see the model for each role. [How to read the charts](#how-to-read-this) · [Run your own benchmark](../getting-started/index.md)
 
 </div>
 
@@ -18,12 +18,9 @@ Select a benchmark, set optional limits, then inspect the model for each role. [
 
 ## How to read this
 
-**Find best match** selects the highest mean score within your limits, breaking ties by cost and then latency. The chart still shows every assignment. Switch to the three-objective view to see how latency changes the frontier. A latency limit excludes the MathQA assignment with a lower-bound measurement. Other benchmarks without timing support only cost limits.
+Compare the measured **quality–cost Pareto frontiers** of **HotpotQA, MathQA, and six SCOPE datasets**. Each point is a complete model assignment. Highlighted points lie on the Pareto frontier. HotpotQA and MathQA also offer **quality–cost–latency** frontiers.
 
-**Copy configuration** copies role names and model display names as JSON. Match these to your provider’s model IDs before deployment. These are recorded results, not a guarantee for new tasks.
-
-
-Compare the measured **quality–cost Pareto frontiers** of **HotpotQA, MathQA, and six SCOPE datasets**. Each point is a complete model assignment; highlighted points lie on the Pareto frontier. Select a benchmark, then click a point to inspect the models behind it. HotpotQA and MathQA also offer **quality–cost–latency** frontiers.
+Select a point or a row in the frontier table to inspect a configuration. **Copy configuration** copies the selected roles and model display names as JSON. Match these to your provider’s model IDs and verify the configuration on your own tasks before deployment.
 
 The published benchmarks contain **complete measurements**. When a [submission feed](../submission-format.md#preview-stored-runs-in-the-local-pareto-explorer) is connected, **Submitted runs** also shows sparse evaluations with known costs for all observed cells. Their frontier compares mean metrics over the questions evaluated for each assignment. Check the coverage and each point’s sample size when comparing assignments that covered different questions.
 

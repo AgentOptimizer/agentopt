@@ -25,6 +25,7 @@ def on_page_content(html, page, config, **kwargs):
         return html.replace('href="../benchmark-results/frontiers/"', 'href="../benchmark-results/frontiers.html"')
     if page.file.src_uri == "index.md":
         if not config.use_directory_urls:
+            html = html.replace('href="blog/"', 'href="blog/index.html"')
             html = html.replace('href="getting-started/"', 'href="getting-started/index.html"')
             html = html.replace('href="benchmark-results/frontiers/"', 'href="benchmark-results/frontiers.html"')
         return html

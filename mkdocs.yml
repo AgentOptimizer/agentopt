@@ -29,7 +29,6 @@ theme:
   features:
     - navigation.sections
     - navigation.top
-    - navigation.footer
     - content.code.copy
     - content.code.annotate
     - content.tabs.link
@@ -70,7 +69,7 @@ nav:
       - Tracking Internals: concepts/how-it-works.md
       - Interception Architecture: api/proxy.md
       - Parallel Evaluation: concepts/parallelism.md
-      - Data Sharing: submission-format.md
+    - Data Sharing: submission-format.md
   - Research:
     - Research overview: research.md
     - Benchmark Results: benchmark-results/index.md
@@ -83,9 +82,6 @@ extra:
     - author: yuelihe
     - author: wenyuehua
     - author: tianyipeng
-  social:
-    - icon: fontawesome/brands/github
-      link: https://github.com/AgentOptimizer/agentopt
   generator: false
 
 extra_css:

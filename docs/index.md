@@ -16,6 +16,21 @@ hide:
 <a href="benchmark-results/frontiers/">Explore Pareto Frontiers <span aria-hidden="true">↗</span></a>
 </div>
 <p class="ao-start-hint">Get started with a single prompt in your coding agent.</p>
+<nav class="ao-resources" aria-label="Project resources">
+  <div class="ao-papers">
+    <span class="ao-reports">
+      <a href="https://arxiv.org/abs/2612.17228"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8zM14 3v5h5M9 12h6m-6 4h4"/></svg>Technical Report v0.2</a>
+      <span aria-hidden="true">/</span>
+      <a href="https://arxiv.org/abs/2604.06296" aria-label="Technical Report v0.1">v0.1</a>
+    </span>
+    <a href="https://arxiv.org/abs/2610.26676"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5zM6 11v6q6 4 12 0v-6M22 9v7"/></svg>Algorithm Paper</a>
+  </div>
+  <div class="ao-community">
+    <a href="#watch-the-demo"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/></svg>Watch demo</a>
+    <a href="blog/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H4v16h16v-8M9 15l1-4 9-9 3 3-9 9z"/></svg>Blog</a>
+    <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v10q0 2-2 2h-9l-6 4v-4q-1 0-1-2V6q0-2 2-2zM8 9h8m-8 4h5"/></svg>Join Slack</a>
+  </div>
+</nav>
 </div>
 </section>
 

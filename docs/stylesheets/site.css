@@ -22,18 +22,19 @@ body{font-family:"Segoe UI Variable","Segoe UI",Arial,sans-serif;font-variant-nu
 .ao-git{font-size:15px;line-height:1.2;font-weight:600;margin-left:12px}
 .ao-git svg{width:20px;height:20px}
 .md-header.ao-top .md-search__form{border-radius:9px}
-.ao-end{border-top:1px solid var(--rule);margin-top:62px}
-.ao-end .md-grid{padding:30px 22px 40px;flex-wrap:wrap;gap:18px 32px;font-size:14px;color:var(--muted)}
+.ao-end{border-top:1px solid var(--rule);margin-top:32px}
+.ao-end .md-grid{padding:20px 23px;gap:12px;font-size:15px;color:var(--muted)}
 .ao-end .ao-logo{margin-right:auto;font-size:19px}
+.ao-end a{display:flex;align-items:center;gap:6px;min-height:44px}
 .ao-top .md-header__button,.md-header__button.md-icon{margin:0}
 @media(min-width:960px){
 .ao-top label[for=__drawer]{display:none}
 .md-search:not(:focus-within) .md-search__form{background:var(--wash)}
 }
 @media(max-width:1150px){.ao-git span{display:none}.ao-links{margin-left:12px;gap:19px}}
-@media(max-width:959px){.ao-links{display:none}.ao-top .md-header__inner{min-height:60px;padding:0 10px;gap:0}.ao-logo{font-size:21px}.ao-git{margin:0 8px}.ao-top label[for=__drawer]{display:block}}
+@media(max-width:1023px){.ao-links{display:none}.ao-top .md-header__inner{min-height:60px;padding:0 10px;gap:0}.ao-logo{font-size:21px}.ao-git{margin:0 8px}.ao-top label[for=__drawer]{display:block}}
 @media(max-width:76.23em){.md-sidebar--primary[hidden]{display:block}.md-sidebar--primary{background:var(--surface)}}
-.md-typeset .ao-intro{position:relative;text-align:center;padding:clamp(34px,4.4vw,68px) 0 clamp(44px,5.4vw,84px);border-bottom:1px solid var(--rule)}
+.md-typeset .ao-intro{position:relative;text-align:center;padding:clamp(34px,4.4vw,68px) 0 clamp(26px,3vw,46px);border-bottom:1px solid var(--rule)}
 body[data-md-color-scheme=default]:has(.ao-intro){--md-default-bg-color:#faf9f7}
 body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-bg)}
 .ao-intro #ao-hero-canvas{
@@ -122,7 +123,7 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 .ao-check{border-left:0;border-top:1px solid var(--rule);padding:20px 0 0}
 .ao-walk{display:block;padding:22px 0}.md-typeset .ao-walk h2{margin-bottom:20px}
 #fr-app .ao-filters{grid-template-columns:1fr 1fr;gap:13px}
-.ao-end .ao-logo{width:100%}
+.ao-end .md-grid{padding:12px 16px}
 .ao-start{margin:0}
 }
 @media(max-width:560px){
@@ -167,11 +168,14 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 #fr-app .viewbar button{border-radius:8px}
 }
 @media(min-width:960px) and (max-width:1220px){.ao-top label[for=__drawer]{display:block}}
-@media(max-width:76.23em){.md-sidebar--primary .md-nav--primary>.md-nav__title{background:var(--violet);font-size:0;color:white}}
+@media(max-width:76.23em){
+.md-sidebar--primary .md-nav .md-nav__title{background:#272645;color:white}
+.md-sidebar--primary .md-nav--primary>.md-nav__title{font-size:0}
+.md-sidebar--primary .md-nav--primary>.md-nav__source{display:none}
+}
 @media(min-width:851px){.md-typeset:has(#fr-app)>h1{font-size:42px;margin-bottom:8px}}
 @media(min-width:960px){.md-header.ao-top .md-search .md-search__form{background-color:var(--wash);border-radius:8px}}
 .md-typeset .ao-route[hidden]{display:none!important}
-.ao-links a[aria-current=page]{border-bottom-color:var(--violet)}
 @media(max-width:390px){.ao-top .ao-git{margin:0 3px}.ao-logo{font-size:20px}.ao-tabs button{font-size:14px}}
 
 /* The header handles site navigation. Keep the desktop rail local to the current section. */

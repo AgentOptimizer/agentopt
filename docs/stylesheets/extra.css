@@ -204,7 +204,7 @@
 }
 
 /* Bottom fade */
-.ao-hero::after {
+:is(.ao-hero, .ao-intro)::after {
   content: "";
   position: absolute;
   bottom: 0;
@@ -216,7 +216,7 @@
   z-index: 1;
 }
 
-[data-md-color-scheme="default"] .ao-hero::after {
+[data-md-color-scheme="default"] :is(.ao-hero, .ao-intro)::after {
   background: linear-gradient(to bottom, transparent, #faf9f7);
 }
 

@@ -1,5 +1,7 @@
 hooks:
   - scripts/configure_explorer.py
+  - scripts/research_navigation.py
+  - scripts/publish_agent_guides.py
 
 site_name: AgentOpt
 site_url: https://agentoptimizer.github.io/agentopt
@@ -23,18 +25,11 @@ theme:
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
-  font:
-    text: DM Sans
-    code: DM Mono
+  font: false
   features:
-    - navigation.tabs
-    - navigation.tabs.sticky
     - navigation.sections
-    - navigation.instant
-    - navigation.instant.progress
     - navigation.top
     - navigation.footer
-    - navigation.indexes
     - content.code.copy
     - content.code.annotate
     - content.tabs.link
@@ -49,29 +44,38 @@ theme:
 nav:
   - Home: index.md
   - Pareto Explorer: benchmark-results/frontiers.md
-  - Demo: demo.md
   - Getting Started:
+    - Setup options: getting-started/index.md
     - Installation: getting-started/installation.md
     - Quick Start: getting-started/quickstart.md
     - Run Your Benchmark: getting-started/your-benchmark.md
-  - Concepts:
-    - How It Works: concepts/how-it-works.md
-    - Interception Architecture: api/proxy.md
-    - Selection Algorithms: concepts/algorithms.md
-    - Parallel Evaluation: concepts/parallelism.md
-    - Response Caching: concepts/caching.md
-  - Examples:
-    - OpenAI SDK: examples/openai.md
-    - LangChain: examples/langchain.md
-    - CrewAI: examples/crewai.md
-    - LlamaIndex: examples/llamaindex.md
-  - Benchmark Results: benchmark-results/index.md
-  - API Reference:
-    - Selectors: api/selectors.md
-    - Results: api/results.md
-    - Tracker: api/tracker.md
-    - Router (under development): api/router.md
-  - Blog: blog/index.md
+  - Docs:
+    - Overview: overview.md
+    - Core Concepts:
+      - How It Works: concepts/workflow.md
+      - Model Selection: concepts/algorithms.md
+      - Cost and Latency: concepts/cost-and-latency.md
+      - Response Caching: concepts/caching.md
+    - Examples:
+      - OpenAI SDK: examples/openai.md
+      - LangChain: examples/langchain.md
+      - CrewAI: examples/crewai.md
+      - LlamaIndex: examples/llamaindex.md
+    - API Reference:
+      - ModelSelector: api/selectors.md
+      - Results: api/results.md
+      - Tracker: api/tracker.md
+      - Router (under development): api/router.md
+    - Advanced:
+      - Tracking Internals: concepts/how-it-works.md
+      - Interception Architecture: api/proxy.md
+      - Parallel Evaluation: concepts/parallelism.md
+      - Data Sharing: submission-format.md
+  - Research:
+    - Research overview: research.md
+    - Benchmark Results: benchmark-results/index.md
+    - Blog: blog/index.md
+  - Demo: demo.md
 
 extra:
   blog_project_leads:
@@ -87,9 +91,11 @@ extra:
 extra_css:
   - stylesheets/extra.css
   - stylesheets/frontiers.css
+  - stylesheets/site.css
 
 extra_javascript:
   - javascripts/hero.js
+  - javascripts/selection.js
   - javascripts/vendor/delaunator/delaunator.js
   - javascripts/frontiers.js
 
@@ -129,6 +135,8 @@ markdown_extensions:
 
 plugins:
   - search
+  - offline:
+      enabled: !ENV [AGENTOPT_PORTABLE, false]
   - blog:
       blog_dir: blog
   - mkdocstrings:

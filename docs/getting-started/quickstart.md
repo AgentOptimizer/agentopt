@@ -189,5 +189,5 @@ selector = ModelSelector(
 
 - [Run Your Own Benchmark](your-benchmark.md) — Load examples, watch recommendations, stop a run, and choose nondefault settings
 - [Selection Algorithms](../concepts/algorithms.md) — Choose a smarter strategy for large model spaces
-- [How It Works](../concepts/how-it-works.md) — Understand the interception mechanism
+- [Tracking Internals](../concepts/how-it-works.md) — Understand the interception mechanism
 - [Examples](../examples/openai.md) — Framework-specific examples

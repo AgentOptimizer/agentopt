@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block footer %}
+<footer class="ao-end"><div class="md-grid">
+  <a href="{{ nav.homepage.url|url }}" class="ao-logo"><img src="{{ 'assets/logo-icon-transparent.png'|url }}" alt="" width="28" height="28">AgentOpt</a>
+  {% for title, dest in [('Benchmark results','benchmark-results/index.md'),('Demo','demo.md'),('API reference','api/selectors.md'),('Blog','blog/index.md'),('Data sharing','submission-format.md')] %}
+    <a href="{{ config.extra.ao_urls[dest]|url }}">{{ title }}</a>
+  {% endfor %}
+  <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack</a>
+  <a href="{{ config.repo_url }}">GitHub</a>
+</div></footer>
+{% if page and not page.is_homepage %}{{ super() }}{% endif %}
+{% endblock %}

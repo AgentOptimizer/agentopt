@@ -1,4 +1,4 @@
-# How It Works
+# Tracking Internals {#how-it-works}
 
 ## Architecture Overview
 

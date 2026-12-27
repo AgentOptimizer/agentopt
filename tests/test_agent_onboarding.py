@@ -1,0 +1,73 @@
+"""Offline checks for the one-prompt onboarding bundle."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.publish_agent_guides import on_post_build
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / ".codex" / "skills" / "agentopt"
+
+
+def test_build_includes_raw_agent_guides(tmp_path):
+    config = SimpleNamespace(config_file_path=ROOT / "mkdocs.yml", site_dir=tmp_path)
+    on_post_build(config)
+    for name in ("start.md", "SKILL.md", "references/selection.md", "scripts/inspect_project.py"):
+        assert (tmp_path / name).read_bytes() == (SKILL / name).read_bytes()
+
+
+def test_inventory_is_read_only_and_omits_content(tmp_path):
+    app = tmp_path / "workflow.py"
+    app.write_text(
+        "raise RuntimeError('must not import')\n"
+        "client.responses.create(model='private-model', input='private-text')\n",
+        encoding="utf8",
+    )
+    (tmp_path / "eval.jsonl").write_text(
+        '{"input":"private-input","expected":"private-answer"}\n{}\n', encoding="utf8"
+    )
+    (tmp_path / "test_bad.jsonl").write_text("{", encoding="utf8")
+    (tmp_path / ".env").write_text("private-secret", encoding="utf8")
+    ignored = tmp_path / ".venv"
+    ignored.mkdir()
+    (ignored / "app.py").write_text("run(model='not-part-of-project')", encoding="utf8")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    data = subprocess.check_output(
+        [sys.executable, "-I", "-B", str(SKILL / "scripts/inspect_project.py"), "."],
+        cwd=tmp_path, text=True,
+    )
+    assert "private-" not in data
+    result = json.loads(data)
+    assert result["model_call_hints"] == [{"file": "workflow.py", "line": 2, "argument": "model"}]
+    assert result["dataset_hints"] == [{"file": "eval.jsonl", "rows": 2, "input_expected_pairs": 1}]
+    assert result["skipped"] == 1
+    assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("has_data", [False, True])
+@pytest.mark.parametrize("has_scorer", [False, True])
+def test_inventory_detects_components_independently(tmp_path, has_data, has_scorer):
+    source = "raise RuntimeError('must not import')\n"
+    if has_scorer:
+        source += "def eval_fn(expected, output): return float(expected == output)\n"
+    (tmp_path / "workflow.py").write_text(source, encoding="utf8")
+    if has_data:
+        (tmp_path / "benchmark.jsonl").write_text(
+            '{"input":"private-text","expected":"private-answer"}\n', encoding="utf8"
+        )
+    report = subprocess.check_output(
+        [sys.executable, "-I", "-B", str(SKILL / "scripts/inspect_project.py"), "."],
+        cwd=tmp_path, text=True,
+    )
+    assert "private-" not in report
+    hints = json.loads(report)
+    assert bool(hints["dataset_hints"]) == has_data
+    assert hints["scorer_hints"] == (
+        [{"file": "workflow.py", "line": 2, "function": "eval_fn"}] if has_scorer else []
+    )
+    assert not hints["skipped"] and not hints["truncated"]

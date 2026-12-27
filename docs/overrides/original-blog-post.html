@@ -8,7 +8,7 @@
           <nav class="md-nav md-nav--primary" aria-label="Authors">
             <div class="md-post__back">
               <div class="md-nav__title md-nav__container">
-                <a href="{{ 'blog/' | url }}" class="md-nav__link">
+                <a href="{{ config.extra.ao_urls['blog/index.md'] | url }}" class="md-nav__link">
                   {% include ".icons/material/arrow-left.svg" %}
                   <span class="md-ellipsis">{{ lang.t("blog.index") }}</span>
                 </a>

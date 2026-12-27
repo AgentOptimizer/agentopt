@@ -37,7 +37,7 @@
                     <span class="md-ellipsis">
                       {{ lang.t("blog.categories.in") }}
                       {% for category in page.categories %}
-                        <a href="{{ category.url | url }}">{{ category.title }}</a>{% if not loop.last %}, {% endif %}
+                        {% if config.extra.blog_filters %}<a href="{{ category.url | url }}">{{ category.title }}</a>{% else %}{{ category.title }}{% endif %}{% if not loop.last %}, {% endif %}
                       {% endfor %}
                     </span>
                   </div>

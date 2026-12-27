@@ -1,5 +1,6 @@
 ---
 date: 2026-11-30
+description: How to compare planner and solver combinations on your own tasks and choose a configuration within your deployment budget.
 template: project-blog-post.html
 authors:
   - qianxie

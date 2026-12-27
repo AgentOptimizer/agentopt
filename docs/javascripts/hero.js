@@ -1,29 +1,7 @@
 (function () {
   var PALETTES = {
-    slate: {
-      bg: "12,12,11",
-      accent: [159, 152, 240],
-      teal: [93, 202, 165],
-      ringBase: 0.055,
-      ringStep: 0.009,
-      crosshair: "rgba(255,255,255,0.02)",
-      nodeAlphaMin: 0.15,
-      nodeAlphaRange: 0.35,
-      centerAlpha: 0.7,
-      vignetteEnd: 0.88,
-    },
-    default: {
-      bg: "250,249,247",
-      accent: [79, 70, 229],
-      teal: [16, 163, 127],
-      ringBase: 0.09,
-      ringStep: 0.014,
-      crosshair: "rgba(0,0,0,0.04)",
-      nodeAlphaMin: 0.25,
-      nodeAlphaRange: 0.4,
-      centerAlpha: 0.8,
-      vignetteEnd: 0.85,
-    },
+    slate: {accent: "#aba4ff", teal: "#5ddbbd", ring: 0.095, line: 0.33},
+    default: {accent: "#5148e8", teal: "#0e9f8b", ring: 0.12, line: 0.32},
   };
 
   function getScheme() {
@@ -36,136 +14,115 @@
     if (!canvas) return;
     var ctx = canvas.getContext("2d");
     var W, H, nodes, animId;
+    var motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var visible = true;
     var scheme = getScheme();
     var P = PALETTES[scheme];
 
+    // Anchor two loose clusters to the margins, leaving the headline clear.
+    // Positions are fractions of the hero width and height.
+    var anchors = [
+      [0.02,0.51], [0.07,0.32], [0.10,0.55], [0.06,0.73], [0.15,0.17],
+      [0.17,0.41], [0.18,0.68], [0.24,0.78], [0.25,0.55], [0.29,0.14],
+      [0.34,0.72], [0.27,0.91], [0.10,0.84], [0.20,0.29]
+    ];
+    var links = [[0,1],[0,2],[0,3],[1,2],[1,4],[1,5],[2,3],[2,5],[2,6],
+      [3,6],[3,12],[4,5],[4,13],[4,9],[5,6],[5,8],[5,13],[6,7],[6,8],
+      [6,12],[7,8],[7,10],[7,11],[8,10],[9,13],[10,11],[11,12]];
+    var sides = [1,-1];
+
     function resize() {
-      var hero = canvas.parentElement;
-      W = canvas.width = hero.offsetWidth;
-      H = canvas.height = hero.offsetHeight;
-      seedNodes();
+      var scale = Math.min(window.devicePixelRatio || 1, 2);
+      W = canvas.clientWidth;
+      H = canvas.clientHeight;
+      canvas.width = Math.round(W * scale);
+      canvas.height = Math.round(H * scale);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      nodes = sides.map(function (side) {
+        return anchors.map(function (point, i) {
+          var phase = 2.4 * i + 1.8 * side;
+          var x = point[0] * W;
+          return {
+            baseX: side === 1 ? x : W - x,
+            baseY: (side === 1 ? point[1] : 1 - point[1] + 0.06 * Math.sin(phase)) * H,
+            phase: phase, speed: 0.55 + 0.22 * Math.cos(phase),
+            color: i % 4 === (side === 1 ? 2 : 1) ? "teal" : "accent",
+            radius: (i === 2 || i === 6 ? 3.6 : 2.2 + 0.8 * Math.sin(phase)) * (W < 600 ? 0.76 : 1)
+          };
+        });
+      });
     }
 
-    function seedNodes() {
-      var cx = W / 2,
-        cy = H / 2;
-      var count = Math.min(28, Math.floor((W * H) / 22000));
-
-      nodes = [
-        {
-          x: cx, y: cy, r: 3.5,
-          color: P.accent, alpha: P.centerAlpha,
-          fixed: true, baseX: cx, baseY: cy, phase: 0, speed: 0,
-        },
-      ];
-
-      for (var i = 1; i < count; i++) {
-        var angle = Math.random() * Math.PI * 2;
-        var dist = 80 + Math.random() * Math.min(W, H) * 0.42;
-        var color = Math.random() > 0.3 ? P.accent : P.teal;
-        nodes.push({
-          x: cx + Math.cos(angle) * dist,
-          y: cy + Math.sin(angle) * dist,
-          r: 1.2 + Math.random() * 1.8,
-          color: color,
-          alpha: P.nodeAlphaMin + Math.random() * P.nodeAlphaRange,
-          fixed: false,
-          baseX: cx + Math.cos(angle) * dist,
-          baseY: cy + Math.sin(angle) * dist,
-          phase: Math.random() * Math.PI * 2,
-          speed: 0.003 + Math.random() * 0.005,
-        });
-      }
+    function drawCluster(cluster, t) {
+      var drift = Math.min(1, W / 840);
+      cluster.forEach(function (node) {
+        var angle = t * node.speed + node.phase;
+        node.x = node.baseX + Math.cos(angle) * (6 + 11 * drift);
+        node.y = node.baseY + Math.sin(angle * 0.83) * (7 + 7 * drift);
+      });
+      ctx.lineWidth = 1;
+      links.forEach(function (pair) {
+        var a = cluster[pair[0]], b = cluster[pair[1]];
+        var distance = Math.hypot(a.x - b.x, a.y - b.y);
+        ctx.globalAlpha = P.line * Math.max(0, 1 - distance / Math.max(215, W * 0.23));
+        ctx.strokeStyle = P[a.color];
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      });
+      cluster.forEach(function (node) {
+        ctx.fillStyle = P[node.color];
+        if (node.radius > 3) {
+          ctx.globalAlpha = 0.1;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, node.radius * 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 0.68 + 0.13 * Math.sin(t + node.phase);
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
     }
 
     function draw(t) {
       ctx.clearRect(0, 0, W, H);
-      var cx = W / 2,
-        cy = H / 2;
-
-      // Concentric rings
+      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = P.accent;
       [55, 120, 210, 320, 450].forEach(function (r, i) {
+        ctx.globalAlpha = P.ring - i * 0.015;
         ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle =
-          "rgba(" + P.accent[0] + "," + P.accent[1] + "," + P.accent[2] + "," +
-          (P.ringBase - i * P.ringStep) + ")";
-        ctx.lineWidth = 0.5;
+        ctx.arc(W / 2, H / 2, r, 0, Math.PI * 2);
         ctx.stroke();
       });
+      ctx.globalAlpha = 1;
+      nodes.forEach(function (cluster) { drawCluster(cluster, t); });
 
-      // Crosshair
-      ctx.strokeStyle = P.crosshair;
-      ctx.lineWidth = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(cx - 500, cy);
-      ctx.lineTo(cx + 500, cy);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 400);
-      ctx.lineTo(cx, cy + 400);
-      ctx.stroke();
-
-      // Animate nodes
-      nodes.forEach(function (n) {
-        if (n.fixed) return;
-        n.x = n.baseX + Math.sin(t * n.speed + n.phase) * 12;
-        n.y = n.baseY + Math.cos(t * n.speed * 0.7 + n.phase) * 8;
-      });
-
-      // Edges
-      var maxDist = Math.min(W, H) * 0.3;
-      for (var i = 0; i < nodes.length; i++) {
-        for (var j = i + 1; j < nodes.length; j++) {
-          var a = nodes[i], b = nodes[j];
-          var dx = a.x - b.x, dy = a.y - b.y;
-          var dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist > maxDist) continue;
-          var opacity = (1 - dist / maxDist) * 0.18 * Math.min(a.alpha, b.alpha) * 2;
-          var c = a.color;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.strokeStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + opacity + ")";
-          ctx.lineWidth = 0.5;
-          ctx.stroke();
-        }
+      if (visible && !motion.matches) {
+        animId = requestAnimationFrame(function (ms) {
+          draw(ms * 0.001);
+        });
       }
-
-      // Nodes
-      nodes.forEach(function (n) {
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(" + n.color[0] + "," + n.color[1] + "," + n.color[2] + "," + n.alpha + ")";
-        ctx.fill();
-      });
-
-      // Radial vignette
-      var grad = ctx.createRadialGradient(cx, cy, H * 0.2, cx, cy, H * 0.85);
-      grad.addColorStop(0, "rgba(" + P.bg + ",0)");
-      grad.addColorStop(1, "rgba(" + P.bg + "," + P.vignetteEnd + ")");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, H);
-
-      // Top fade
-      var topFade = ctx.createLinearGradient(0, 0, 0, 100);
-      topFade.addColorStop(0, "rgba(" + P.bg + ",1)");
-      topFade.addColorStop(1, "rgba(" + P.bg + ",0)");
-      ctx.fillStyle = topFade;
-      ctx.fillRect(0, 0, W, 100);
-
-      animId = requestAnimationFrame(function (t2) {
-        draw(t2 * 0.001);
-      });
     }
 
-    window.addEventListener("resize", function () {
+    function refresh() {
       cancelAnimationFrame(animId);
+      draw(motion.matches ? 0 : performance.now() * 0.001);
+    }
+
+    new ResizeObserver(function () {
       resize();
-      draw(0);
-    });
+      refresh();
+    }).observe(canvas.parentElement);
+    new IntersectionObserver(function (entries) {
+      visible = entries[0].isIntersecting;
+      refresh();
+    }).observe(canvas);
+    motion.addEventListener("change", refresh);
     resize();
-    draw(0);
+    refresh();
 
     // Watch for light/dark toggle
     var observer = new MutationObserver(function () {
@@ -173,9 +130,7 @@
       if (newScheme !== scheme) {
         scheme = newScheme;
         P = PALETTES[scheme];
-        cancelAnimationFrame(animId);
-        resize();
-        draw(0);
+        refresh();
       }
     });
     observer.observe(document.body, { attributes: true, attributeFilter: ["data-md-color-scheme"] });
@@ -185,12 +140,5 @@
     document.addEventListener("DOMContentLoaded", initHeroCanvas);
   } else {
     initHeroCanvas();
-  }
-  document.addEventListener("DOMContentLoaded", initHeroCanvas);
-
-  if (typeof document$ !== "undefined") {
-    document$.subscribe(function () {
-      initHeroCanvas();
-    });
   }
 })();

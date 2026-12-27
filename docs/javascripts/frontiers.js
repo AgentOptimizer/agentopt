@@ -190,7 +190,157 @@
     b.frontier.forEach(function (i) { svg.appendChild(sv('circle', { class: 'th-pt', cx: mp.X(b.configs[i]).toFixed(1), cy: mp.Y(b.configs[i]).toFixed(1), r: 2.4 })); });
     return svg;
   }
+  const filters = h('form','ao-filters');
+  filters.innerHTML = `
+    <label>Benchmark<select id="dataset-picker" name="benchmark"></select></label>
+    <label>Max cost per 1,000 queries (USD)<input id="cost-cap" name="budget" inputmode="decimal" type="number" min="0" step="any" placeholder="No limit" autocomplete="off"></label>
+    <label>Max mean latency (s)<input id="time-cap" name="latency" inputmode="decimal" type="number" min="0" step="any" placeholder="No limit" autocomplete="off"></label>
+    <button class="ao-btn" type="submit">Find best match</button>`;
+  const tools = h('div','ao-tools');
+  tools.innerHTML = `<button type="button" aria-controls="rail" aria-expanded="false">Browse benchmarks</button>
+    <button type="button" id="clear-caps">Reset limits</button><span class="ao-match" role="status"></span>`;
+  $('#rail').before(filters,tools);
+  const picker = $('#dataset-picker'), money = $('#cost-cap'), seconds = $('#time-cap');
+  const message = $('.ao-match'), browse = tools.querySelector('button');
+  let recommended = -1;
+  $('#rail').hidden = true;
+  browse.onclick = () => {
+    const rail = $('#rail');
+    rail.hidden = !rail.hidden;
+    browse.setAttribute('aria-expanded',String(!rail.hidden));
+    browse.textContent = rail.hidden ? 'Browse benchmarks' : 'Hide benchmark previews';
+  };
+  picker.onchange = () => chooseBenchmark(Number(picker.value),mode);
+  const query = new URLSearchParams(location.search);
+  for (const input of [money, seconds]) {
+    const param = query.get(input.name);
+    if (param && isFinite(Number(param)) && Number(param) >= 0) input.value=param;
+    input.oninput = () => {
+      recommended = -1;
+      compare.hidden = true;
+      message.textContent = 'Apply your limits to update the selection.';
+      drawSel();
+    };
+  }
+  function updateURL(){
+    const u = new URL(location.href);
+    for(const input of [money,seconds]){
+      if(input.value && !input.disabled) u.searchParams.set(input.name,input.value);
+      else u.searchParams.delete(input.name);
+    }
+    u.hash = hashFor();
+    try { history.replaceState(null,'',u); } catch(e) {}
+  }
+  filters.onsubmit = ev => { ev.preventDefault(); applyLimits(); updateURL();
+    if(recommended>=0 && (mode==='3d' || innerWidth<800)) $('#sel').scrollIntoView({block:'center'});
+  };
+  $('#clear-caps').onclick = () => {
+    money.value = seconds.value = '';
+    applyLimits(); updateURL();
+  };
+  function populatePicker(){
+    picker.replaceChildren();
+    const groups = new Map();
+    D.benchmarks.forEach((b,i) => {
+      if(!groups.has(b.group)) {
+        const group = h('optgroup');
+        group.label=b.group;
+        groups.set(b.group,group);
+        picker.appendChild(group);
+      }
+      const opt = h('option',null,b.name);
+      opt.value=i;
+      groups.get(b.group).appendChild(opt);
+    });
+    picker.value=bi;
+  }
+  const compare = h('section','ao-compare');
+  $('.stage').after(compare);
+  function alternatives(b,eligible) {
+    compare.replaceChildren();
+    compare.hidden = !eligible.length;
+    if (!eligible.length) return;
+    const rows = b.configs;
+    const lowest = k => eligible.reduce((a,i)=>rows[i][k] < rows[a][k] ? i : a);
+    const options = new Map();
+    function add(name, i){
+      options.set(i, options.has(i) ? options.get(i)+' · '+name.toLowerCase() : name);
+    }
+    add('Highest score',eligible[0]);
+    add('Lowest cost',lowest(3));
+    if (b.latency) {
+      const timed=eligible.filter(i=>Number.isFinite(rows[i][4]) && !(b.id==='mathqa' && modelOf(b,rows[i],0)==='Qwen3 32B' && modelOf(b,rows[i],1)==='DeepSeek R1'));
+      if (timed.length) add('Lowest latency',timed.reduce((a,i)=>rows[i][4]<rows[a][4]?i:a));
+    }
+    const grid=h('div','ao-choicegrid');
+    compare.append(h('h2',null,'Compare eligible assignments'),grid);
+    for(const [i,name] of options) {
+      const btn=h('button','ao-choice');
+      const row=rows[i];
+      btn.type='button';
+      btn.dataset.index=i;
+      btn.append(h('strong',null,name));
+      const numbers=fmtQ(row[2])+' score · '+fmtCost(row[3])+' / 1k'+(b.latency?' · '+fmtLat(row[4]):'');
+      btn.append(h('span',null,numbers));
+      b.roles.forEach((role,k)=>btn.append(h('small',null,roleName(role)+' · '+modelOf(b,row,k))));
+      if(b.results_kind==='estimate') btn.append(h('small',null,questionCoverage(b,row)));
+      btn.onclick=()=> {
+        selectConfig(i,true);
+        $('#sel').scrollIntoView({block:'center'});
+        $('#sel .ao-small').focus({preventScroll:true});
+      };
+      grid.append(btn);
+    }
+  }
+
+
+  function applyLimits(){
+    const b = B();
+    picker.value=bi;
+    seconds.disabled=!b.latency;
+    if (!b.latency) seconds.value='';
+    seconds.placeholder=b.latency?'No limit':'Unavailable';
+    const cap = money.value===''? Infinity : Number(money.value);
+    const time = seconds.value===''? Infinity : Number(seconds.value);
+    const eligible = b.configs.map((row,i)=>i).filter(i=>{
+      const row=b.configs[i];
+      const overflow=b.id==='mathqa' && modelOf(b,row,0)==='Qwen3 32B' && modelOf(b,row,1)==='DeepSeek R1';
+      return row[3]<=cap && (time===Infinity || (!overflow && Number.isFinite(row[4]) && row[4]<=time));
+    });
+    eligible.sort((i,j)=>{
+      const a=b.configs[i], c=b.configs[j];
+      return c[2]-a[2] || a[3]-c[3] || (a[4]||0)-(c[4]||0);
+    });
+    alternatives(b,eligible);
+    recommended=eligible[0] ?? -1;
+    if (recommended<0) {
+      message.textContent='No match. Raise a limit or reset to see all assignments.';
+      drawSel();
+    } else {
+      message.textContent=eligible.length.toLocaleString('en-US')+' of '+b.configs.length.toLocaleString('en-US')+' assignments eligible · Ranked by mean score';
+      selectConfig(recommended,true);
+    }
+  }
+  function copySelection(box,b,c) {
+    const btn=h('button','ao-small','Copy configuration');
+    btn.type='button';
+    btn.setAttribute('aria-live','polite');
+    btn.onclick = () => {
+      const models=Object.fromEntries(b.roles.map((role,k)=>[role, c[1][k]<0?null:modelOf(b,c,k)]));
+      window.copyAgentOpt(btn,JSON.stringify(models,null,2));
+    };
+    box.appendChild(btn);
+    if (recommended>=0 && recommended!==sel) {
+      const back=h('button','ao-small','Return to best match');
+      back.type='button';
+      back.onclick = () => selectConfig(recommended,true);
+      box.appendChild(back);
+    }
+  }
+
+
   function drawRail() {
+    populatePicker();
     var rail = $('#rail'); rail.replaceChildren();
     var groups = [];
     D.benchmarks.forEach(function (b) { if (groups.indexOf(b.group) < 0) groups.push(b.group); });
@@ -204,7 +354,7 @@
         btn.appendChild(h('span', 'name', b.name));
         var detail = b.results_kind === 'estimate' ? 'Observed frontier' : b.configs.length.toLocaleString('en-US') + ' assignments';
         btn.appendChild(h('span', 'meta', detail));
-        btn.addEventListener('click', function () { chooseBenchmark(i, b.latency ? '3d' : '2d'); });
+        btn.addEventListener('click', function () { chooseBenchmark(i, mode); });
         cards.appendChild(btn);
       });
       sec.appendChild(cards); rail.appendChild(sec);
@@ -503,7 +653,7 @@
   function drawPanel(wr, spec, k) {
     var b = B(), fset = new Set(ORD()), n = b.configs.length, big = spec.size === 'big';
     var w = Math.max(1, Math.floor(wr.clientWidth)), hgt;
-    if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
+    if (mode === '2d') hgt = Math.round(Math.min(425, Math.max(300, w * 0.50)));
     else if (getComputedStyle(wr).getPropertyValue('--fit-orbit').trim()) hgt = Math.max(1, wr.clientHeight);
     else hgt = Math.round(Math.min(220, Math.max(170, w * 0.48)));
     var m = { l: big ? 58 : 52, r: 16, t: mode === '3d' ? 16 : 38, b: big ? 50 : 46 };
@@ -655,7 +805,7 @@
   function drawSel() {
     var b = B(), c = b.configs[sel], box = $('#sel'), r = RANK().get(sel), ord = ORD();
     box.replaceChildren();
-    box.appendChild(h('p', 'kicker', 'Selected assignment'));
+    box.appendChild(h('p', 'kicker', sel===recommended ? (b.results_kind==='estimate' ? 'Highest observed score within limits' : 'Best match within limits') : 'Selected assignment'));
     var chip = h('span', 'chip ' + (r ? 'on' : 'off'));
     chip.appendChild(icon(r ? 'on' : 'off'));
     chip.appendChild(document.createTextNode(r ? 'On the frontier · #' + r + ' of ' + ord.length : 'Not on the frontier'));
@@ -686,6 +836,8 @@
         box.appendChild(btn);
       }
     }
+    compare.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(+el.dataset.index===sel)));
+    copySelection(box,b,c);
     if (b.group.indexOf('SCOPE') >= 0) box.appendChild(h('p', 'cfg', 'SCOPE config ID ' + c[0]));
   }
   function drawFrontierList() {
@@ -770,7 +922,8 @@
         b.total_cells.toLocaleString('en-US') + ' cells · ' + latency;
     }
     markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
-    if (!fromHash) syncHash();
+    applyLimits();
+    if (!fromHash) updateURL();
     if (mode === '3d' && (!fromHash || location.hash.endsWith('-3d'))) fitOrbitOnScreen();
   }
   function setMode(m) {
@@ -794,7 +947,7 @@
   function selectFromHash(initial) {
     var q = parseHash();
     if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
-      $('.stage').hidden = true;
+      $('.stage').hidden = true; compare.hidden = true;
       root.querySelectorAll('#rail .card').forEach(function (card) { card.setAttribute('aria-pressed', 'false'); });
       showStatus(feedPending ? 'Loading submitted runs…' : D.submitted_runs_unavailable
         ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
@@ -802,7 +955,7 @@
       return;
     }
     if (initial === true || $('.stage').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
-      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : (D.benchmarks[0].latency ? '3d' : '2d'), true);
+      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', true);
     }
   }
 
@@ -814,7 +967,7 @@
   }
   var feed = root.dataset.runsSrc;
   var feedPending = Boolean(feed), controller = null, feedTimer = null;
-  loadJSON(root.dataset.src).then(function (data) {
+  (window.agentOptExamples ? Promise.resolve(window.agentOptExamples) : loadJSON(root.dataset.src)).then(function (data) {
     if (dead) return;
     D = data; drawRail();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });

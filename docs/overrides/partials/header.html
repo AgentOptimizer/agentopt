@@ -3,9 +3,10 @@
     <label class="md-header__button md-icon" for="__drawer" aria-label="Menu">{% include ".icons/material/menu.svg" %}</label>
     <a href="{{ nav.homepage.url | url }}" class="ao-logo" aria-label="AgentOpt home" data-md-component="logo"><img width="34" height="34" src="{{ 'assets/logo-icon-transparent.png'|url }}" alt="">AgentOpt</a>
     <div class="ao-links">
-      {% for title, dest in [('Pareto Explorer','benchmark-results/frontiers.md'), ('Getting Started','getting-started/index.md'), ('Docs','overview.md'), ('Research','research.md')] %}
-        {% set active = page and (page.file.src_uri == dest or (title == 'Getting Started' and page.file.src_uri.startswith('getting-started/')) or (title == 'Docs' and page.file.src_uri.split('/')[0] in ['examples','concepts','api','submission-format.md','data-sharing.md']) or (title == 'Research' and (page.file.src_uri.startswith('blog/') or page.file.src_uri=='benchmark-results/index.md'))) %}
-        <a href="{{ config.extra.ao_urls[dest] | url }}"{% if active %} aria-current="page"{% endif %}>{{ title }}</a>
+      {% for item in nav.items if item != nav.homepage and item.title != 'Demo' %}
+        {% set target = item.children[0] if item.is_section else item %}
+        {% set active = item.active or (item.title == 'Blog' and page and page.file.src_uri.startswith('blog/')) %}
+        <a href="{{ target.url | url }}"{% if active %} aria-current="page"{% endif %}>{{ item.title }}</a>
       {% endfor %}
     </div>
     <div class="md-header__title" data-md-component="header-title"><div class="md-header__ellipsis"><div class="md-header__topic">AgentOpt</div><div class="md-header__topic">{{ page.title if page else '' }}</div></div></div>

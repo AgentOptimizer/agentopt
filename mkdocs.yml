@@ -72,13 +72,14 @@ nav:
       - Benchmark Settings: api/benchmark-settings.md
       - Submission Format: submission-format.md
     - Data Sharing: data-sharing.md
-  - Research:
-    - Research overview: research.md
+  - Blog: blog/index.md
+  - Resources:
+    - Overview: research.md
     - Benchmark Results: benchmark-results/index.md
-    - Blog: blog/index.md
   - Demo: demo.md
 
 extra:
+  original_blog_post: blog/2026/03/22/why-your-agent-needs-a-model-optimizer-not-just-a-model/index.md
   blog_project_leads:
     - author: qianxie
     - author: yuelihe

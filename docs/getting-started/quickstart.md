@@ -1,6 +1,7 @@
-# Python Quick Start
+# <span id="quick-start" class="ao-legacy-target">Python Quick Start</span> {#python-quick-start}
 
 Compare four planner–solver assignments on five short questions. Run the blocks **in order in one Python session**. Use [Python 3.12+ and the OpenAI SDK](installation.md), set `OPENAI_API_KEY` locally and choose models your account can access.
+{: #overview .ao-legacy-target }
 
 Only step 4 calls the provider. This example keeps results local, disables the live window and sets a **$1 soft evaluation limit**. Scheduled calls can exceed it. The five questions illustrate the API. Use your own representative data to make a deployment decision.
 
@@ -94,6 +95,7 @@ The default method uses Gittins. After an initial sample for each combination, i
 ## Step 5: Use the Results {#step-5-use-the-results}
 
 Inspect the estimated frontier and apply a deployment budget of $0.50 per 1,000 queries. Python takes **USD per question**.
+{: #optional-explore-the-pareto-recommendations .ao-legacy-target }
 
 ```python
 from pathlib import Path
@@ -123,4 +125,4 @@ if best is not None:
     results.export_config("optimized_config.yaml")
 ```
 
-[Read the results API](../api/results.md) · [Reuse cached responses](../concepts/caching.md) · [Compare selection algorithms](../concepts/algorithms.md)
+[Read the results API](../api/results.md) · [Reuse cached responses](../concepts/caching.md){ #reuse-cached-responses .ao-legacy-target } · [Compare selection algorithms](../concepts/algorithms.md)

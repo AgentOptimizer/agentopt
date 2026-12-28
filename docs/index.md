@@ -6,7 +6,7 @@ hide:
   - footer
 ---
 
-<section class="ao-intro">
+<section id="find-the-right-models-for-your-agents-choose-your-trade-off" class="ao-intro ao-legacy-target">
 <canvas id="ao-hero-canvas" aria-hidden="true"></canvas>
 <div class="ao-pitch">
 <p class="ao-support">AgentOpt is supported by <a href="https://daplab.cs.columbia.edu/">DAPLab at Columbia University</a>.</p>
@@ -55,6 +55,7 @@ hide:
 </figure>
 
 [Explore all 100 HotpotQA configurations](benchmark-results/frontiers.md#hotpotqa) · [See benchmark results](benchmark-results/index.md)
+{: #pareto-frontiers-across-benchmarks .ao-legacy-target }
 
 <section class="ao-walk" markdown>
 
@@ -74,8 +75,9 @@ Watch CC-Gittins compare planners and solvers on HotpotQA. The video replays a r
 ## How should AgentOpt choose?
 
 A planner’s output shapes what the solver sees. With 10 models for each of three roles, you have 1,000 combinations. AgentOpt evaluates the whole workflow against your scoring function and uses the results to decide what to try next.
+{: #why-agentopt .ao-legacy-target }
 
-<div class="ao-decisions" markdown>
+<div id="choose-the-output-you-need" class="ao-decisions ao-legacy-target" markdown>
 <section markdown>
 
 ### I want one configuration
@@ -98,5 +100,6 @@ Multi-objective search estimates a quality–cost frontier. Choose the highest e
 
 [Run your own benchmark](getting-started/index.md){ .md-button .md-button--primary }
 [Browse framework examples](overview.md#framework-examples){ .md-button }
+{: #try-it-on-your-workflow .ao-legacy-target }
 
 [Latency support by version](api/selectors.md#latency-support) · [Track model calls independently](api/tracker.md)

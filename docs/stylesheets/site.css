@@ -8,6 +8,7 @@ body{font-family:"Segoe UI Variable","Segoe UI",Arial,sans-serif;font-variant-nu
 .md-content,.md-typeset{min-width:0}
 .md-content__inner{padding-top:1.7rem}
 .md-typeset :is(h1,h2,h3){letter-spacing:-.035em;color:var(--ink);font-weight:640;text-wrap:balance;scroll-margin-top:85px}
+.md-typeset .ao-legacy-target{scroll-margin-top:85px}
 .md-typeset h1{font-size:2.18em;margin-bottom:.5em}
 .md-typeset a:hover,.ao-end a:hover{color:var(--violet);text-decoration:underline;text-underline-offset:4px}
 .md-header.ao-top{background:color-mix(in srgb,var(--surface) 96%,transparent);border-bottom:1px solid var(--rule);box-shadow:none;color:var(--ink)}

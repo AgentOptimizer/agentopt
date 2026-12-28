@@ -8,7 +8,7 @@
         <article>
           <time datetime="{{ post.config.date.created }}">{{ post.config.date.created | date }}</time>
           {% if post.config.readtime %}<span> · {{ post.config.readtime }} min read</span>{% endif %}
-          <h2><a href="{{ post.url | url }}">{{ post.post.title }}</a></h2>
+          <h2{% if post.toc.items %} id="{{ post.toc.items[0].id }}"{% endif %}><a href="{{ post.url | url }}">{{ post.post.title }}</a></h2>
           <p>{{ post.meta.description or (post.content | striptags | truncate(180)) }}</p>
         </article>
       {% endfor %}

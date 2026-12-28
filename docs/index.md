@@ -9,6 +9,7 @@ hide:
 <section class="ao-intro">
 <canvas id="ao-hero-canvas" aria-hidden="true"></canvas>
 <div class="ao-pitch">
+<p class="ao-support">AgentOpt is supported by <a href="https://daplab.cs.columbia.edu/">DAPLab at Columbia University</a>.</p>
 <h1>Choose the right models for your agent.</h1>
 <p class="ao-lede">Compare quality and cost across model combinations on your own benchmark.</p>
 <div class="ao-shortcuts">

@@ -52,6 +52,8 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 }
 @media(max-width:850px){.ao-intro #ao-hero-canvas{opacity:.45}}
 .ao-pitch{position:relative;z-index:2;max-width:1020px;margin:auto}
+.md-typeset .ao-support{margin:0 0 18px;font-size:clamp(15px,1.2vw,17px);line-height:1.5;color:var(--muted);text-wrap:balance}
+.md-typeset .ao-support a{font-weight:650;color:var(--violet);text-underline-offset:3px}
 .md-typeset .ao-pitch .ao-lede{max-width:620px;margin:18px auto 0;text-wrap:balance}
 .ao-flow,.ao-check,.ao-route{min-width:0}
 .md-typeset .ao-pitch h1{font-size:clamp(46px,4.65vw,67px);letter-spacing:-.058em;line-height:1.055;margin:0;font-weight:680;text-wrap:balance}

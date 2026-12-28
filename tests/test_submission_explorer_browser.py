@@ -32,8 +32,13 @@ def test_run_links_and_nearby_point_selection():
             notice.wait_for()
             assert "unavailable" in notice.inner_text()
             assert page.locator("#plot").is_hidden()
-            page.locator("#rail button").click()
+            picker = page.get_by_role("combobox", name="Benchmark")
+            assert picker.is_visible()
+            assert picker.input_value() == ""
+            picker.select_option(label="Demo")
             assert notice.is_hidden()
+            assert page.locator("#sel .kicker").inner_text() == "Selected configuration"
+            assert not page.locator("#cost-cap, #time-cap, #rail, .ao-compare").count()
             chart = page.locator("#plot svg.chart")
             chart.wait_for()
             chart.scroll_into_view_if_needed()
@@ -185,8 +190,13 @@ def test_hotpotqa_list_scrolls_to_clicked_point_in_both_directions():
             current = page.locator(".fi[aria-current=true] .n")
             current.wait_for()
             assert current.inner_text() == "#15" and page.evaluate("window.scrollY") == 0
+            # Let Chromium finish keyboard scrolling before sending the reverse command.
+            page.evaluate("""() => {
+                window.scrollFinished = false;
+                document.addEventListener("scrollend", () => { window.scrollFinished = true; }, {once: true});
+            }""")
             page.keyboard.press("ArrowDown")
-            page.wait_for_function("window.scrollY > 0")
+            page.wait_for_function("window.scrollFinished && window.scrollY > 0")
             assert current.inner_text() == "#15"
             page.keyboard.press("Control+Home")
             page.wait_for_function("window.scrollY === 0")
@@ -348,9 +358,22 @@ def test_small_metrics_and_narrow_three_objective_plots():
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function("""() => {
                   const plot = document.querySelector('#plot');
+                  // Wait for ResizeObserver to redraw, not just for CSS to shrink the previous SVG.
                   return plot.scrollWidth <= plot.clientWidth && [...plot.querySelectorAll('.pw')].every(
-                    panel => panel.querySelector('svg.chart').getBoundingClientRect().width <= panel.clientWidth + 1);
+                    panel => {
+                      const svg = panel.querySelector('svg.chart');
+                      return Math.abs(svg.viewBox.baseVal.width - panel.clientWidth) <= 1 &&
+                             svg.getBoundingClientRect().width <= panel.clientWidth + 1;
+                    });
                 }""", timeout=3000)
+                assert page.locator(".projections .pw").evaluate_all("""panels =>
+                    panels.length === 3 && panels.every(panel => {
+                        const svg = panel.querySelector('svg.chart');
+                        const rect = svg.querySelector('clipPath rect');
+                        const right = new DOMPoint(rect.x.baseVal.value + rect.width.baseVal.value, 0)
+                            .matrixTransform(svg.getScreenCTM()).x;
+                        return right + 5 <= panel.querySelector('.full-view').getBoundingClientRect().left;
+                    })""")
             for index, model in enumerate(("zero", "small", "tied")):
                 page.locator("#fl .fi").nth(index).click()
                 assert page.locator("#sel dd").inner_text() == model
@@ -361,7 +384,7 @@ def test_small_metrics_and_narrow_three_objective_plots():
             browser.close()
 
 
-@pytest.mark.parametrize("link", ["#hotpotqa", "#run-pending"])
+@pytest.mark.parametrize("link", ["#hotpotqa", "#run-pending", "#run-12345678-1111-4222-8333-123456789abc"])
 def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
     if os.environ.get("AGENTOPT_TEST_BROWSER") != "1":
         pytest.skip("requires Playwright and Chromium")
@@ -385,21 +408,154 @@ def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
             }""")
             page.add_script_tag(path=docs / "javascripts/vendor/delaunator/delaunator.js")
             page.add_script_tag(path=docs / "javascripts/frontiers.js")
-            cards = page.locator("#rail .card")
-            cards.first.wait_for(timeout=4000)
-            assert cards.count() == 8
+            picker = page.get_by_role("combobox", name="Benchmark")
+            picker.locator("option").nth(7).wait_for(state="attached", timeout=4000)
+            assert picker.locator("option").count() == 8
             if link == "#hotpotqa":
-                cards.nth(1).click()
+                picker.select_option(label="MathQA")
             run = json.loads((docs / "assets/frontiers/data.json").read_text())["benchmarks"][0]
             run.update(id="run-pending", name="Submitted QA", group="Submitted runs",
                        submission_id="01234567-test", evaluated_cells=8, total_cells=8)
+            if link.startswith("#run-1234"):
+                run.update(id=link[1:], submission_id=link[5:])
+                page.evaluate("() => { window.deliver({benchmarks: []}); window.deliver = null; }")
+                page.get_by_text("Checking again", exact=False).wait_for(timeout=3000)
+                page.wait_for_function("() => !!window.deliver", timeout=5000)
             page.evaluate("data => window.deliver(data)", {"benchmarks": [run]})
-            cards.nth(8).wait_for()
-            assert ("MathQA" if link == "#hotpotqa" else "Submitted QA") in page.locator("#bname").inner_text()
-            cards.nth(8).click()
-            assert page.locator("#bname").inner_text() == "Submitted QA"
+            picker.locator("option").nth(8).wait_for(state="attached")
+            expected = "MathQA" if link == "#hotpotqa" else "Submitted QA"
+            assert picker.locator("option:checked").text_content() == expected
+            picker.select_option(label="Submitted QA")
+            assert picker.locator("option:checked").text_content() == "Submitted QA"
             assert "8/8 cells" in page.locator("#bmeta").inner_text()
             assert "01234567" not in page.locator("#fr-app").inner_text()
-            assert "#run-pending" in page.url
+            assert "#" + run["id"] in page.url
+            assert page.get_by_role("button", name="Copy result link").is_visible()
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_setup_heading_links_and_manual_copy_fallback():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            page.route("http://setup.test/**", lambda r: r.fulfill(content_type="text/html", body="""
+                <div class="ao-tabs"><button data-route="agent">Agent</button></div>
+                <section class="ao-route" id="agent"><a data-guide href="../start.md"></a>
+                  <div class="ao-copybox"><p class="ao-instruction">See <span data-start-url></span></p>
+                  <button class="ao-copy">Copy</button></div></section>
+                <section class="ao-route" id="python"><h2 id="sample-python">Python</h2></section>
+                <section class="ao-route" id="cli"><h2 id="sample-cli">CLI</h2></section>"""))
+            page.goto("http://setup.test/agentopt/getting-started/#sample-python")
+            page.add_script_tag(path=docs / "javascripts/selection.js")
+            assert page.locator("#sample-python").is_visible()
+            page.evaluate("location.hash = 'sample-cli'")
+            page.wait_for_selector("#sample-cli")
+            page.click("[data-route=agent]")
+            page.evaluate("""() => {
+              Object.defineProperty(navigator, 'clipboard', {value: undefined});
+              document.execCommand = () => { throw new Error('disabled') };
+            }""")
+            page.click(".ao-copy")
+            assert page.locator("textarea").input_value() == "See http://setup.test/agentopt/start.md"
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_explorer_embedded_data_and_partial_feed():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    paper = json.loads((docs / "assets/frontiers/data.json").read_bytes())["benchmarks"]
+    run = dict(paper[0], id="run-ok", group="Submitted runs", submission_id="ok",
+               evaluated_cells=20000, total_cells=20000, results_kind="complete")
+    bad = dict(run, id="run-partial", frontier=[0], configs=[["bad", [0, 1], .7, None, 1]])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.set_default_timeout(5000)
+            page.route("http://explorer.test/page", lambda r: r.fulfill(
+                content_type="text/html", body='<meta charset="utf-8"><div id="fr-app" data-runs-src="/runs"></div>'
+                '<script type="application/json" id="ao-measurements">' +
+                json.dumps({"benchmarks": paper}) + '</script>'))
+            page.route("http://explorer.test/runs", lambda r: r.fulfill(json={
+                "benchmarks": [None, bad, run, run]}))
+            page.goto("http://explorer.test/page#run-ok")
+            page.evaluate("""() => {
+                Object.defineProperty(navigator, 'clipboard', {
+                    value: {writeText: text => { window.copied = JSON.parse(text); }}
+                });
+            }""")
+            page.add_script_tag(path=docs / "javascripts/selection.js")
+            page.add_script_tag(path=docs / "javascripts/frontiers.js")
+            picker = page.get_by_role("combobox", name="Benchmark")
+            picker.locator("option").nth(len(paper)).wait_for(state="attached")
+            assert picker.locator("option").count() == len(paper) + 1
+            assert "20,000/20,000" in picker.locator("option:checked").inner_text()
+            assert "skipped" in page.get_by_role("status").inner_text()
+            page.click("#sel .ao-small")
+            assert set(page.evaluate("window.copied")) == {"planner", "solver"}
+            picker.select_option(label="MathQA")
+            assert picker.input_value() == "1"
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_submitted_run_links_restore_selection_and_retry():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    paper = json.loads((docs / "assets/frontiers/data.json").read_bytes())["benchmarks"][0]
+    ids = ["12345678-1111-4222-8333-123456789abc", "12345678-2111-4222-8333-123456789abc"]
+    runs = [dict(paper, id="run-" + sid, name="Shared QA", group="Submitted runs", submission_id=sid,
+                 evaluated_cells=20000, total_cells=20000, results_kind="complete") for sid in ids]
+    url = "http://explorer.test/page#run-" + ids[0]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(5500)
+            page.route("http://explorer.test/page", lambda r: r.fulfill(
+                content_type="text/html", body='<div id="fr-app" data-runs-src="/runs"></div>'
+                '<script type="application/json" id="ao-measurements">' +
+                json.dumps({"benchmarks": [paper]}) + '</script>'))
+            page.route("http://explorer.test/runs", lambda r: r.fulfill(json={"benchmarks": runs}))
+            page.route("http://explorer.test/runs", lambda r: r.abort(), times=1)
+            page.goto(url)
+            page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {
+                value: {writeText: value => { window.copied = value; }}
+            })""")
+            page.add_script_tag(path=docs / "javascripts/selection.js")
+            page.add_script_tag(path=docs / "javascripts/frontiers.js")
+            page.get_by_text("Check your connection", exact=False).first.wait_for()
+            assert not page.locator("#sel").is_visible()
+            page.get_by_role("button", name="Retry").click()
+            copy = page.get_by_role("button", name="Copy result link")
+            copy.wait_for()
+            picker = page.locator("#dataset-picker")
+            labels = picker.locator("option").all_text_contents()
+            assert len(set(labels)) == len(labels) == 3
+            assert ids[0][:10] in labels[1] and ids[1][:10] in labels[2]
+            page.locator(".fi").first.click()
+            selected = page.locator(".fi[aria-current]").get_attribute("data-i")
+            page.locator('[data-sort="quality"]').click()
+            copy.click()
+            link = page.evaluate("window.copied")
+            assert link.startswith(url + "?config=") and "sort=quality" in link
+            picker.select_option("2")
+            assert copy.is_visible()
+            page.goto(link)
+            page.wait_for_function("() => document.querySelector('#dataset-picker').value === '1'")
+            assert page.locator(".fi[aria-current]").get_attribute("data-i") == selected
+            assert page.locator('[data-sort="quality"]').get_attribute("aria-pressed") == "true"
         finally:
             browser.close()

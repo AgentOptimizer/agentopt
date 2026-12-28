@@ -1,5 +1,29 @@
 {% extends "blog.html" %}
 
+{% block container %}
+  <div class="md-content" data-md-component="content">
+    <div class="md-content__inner md-typeset ao-posts">
+      {{ page.content }}
+      {% for post in posts %}
+        <article>
+          <time datetime="{{ post.config.date.created }}">{{ post.config.date.created | date }}</time>
+          {% if post.config.readtime %}<span> · {{ post.config.readtime }} min read</span>{% endif %}
+          <h2{% if post.toc.items %} id="{{ post.toc.items[0].id }}"{% endif %}><a href="{{ post.url | url }}">{{ post.post.title }}</a></h2>
+          <p>{{ post.meta.description or (post.content | striptags | truncate(180)) }}</p>
+        </article>
+      {% endfor %}
+      {% if not pagination or page == page.pages[-1] %}
+        <article>
+          <time datetime="2026-03-22">March 22, 2026</time>
+          <h2><a href="{{ config.extra.ao_urls[config.extra.original_blog_post] | url }}">Why Your Agent Needs a Model Optimizer, Not Just a Model</a></h2>
+          <p>How model selection differs from routing, and how bandit algorithms and Bayesian optimization can reduce evaluation costs.</p>
+        </article>
+      {% endif %}
+      {% if pagination %}{% include "partials/pagination.html" %}{% endif %}
+    </div>
+  </div>
+{% endblock %}
+
 {% block site_nav %}
   <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation">
     <div class="md-sidebar__scrollwrap">

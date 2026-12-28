@@ -2,4 +2,4 @@
 template: blog-authors.html
 ---
 
-# Blog
+# All posts {#blog}

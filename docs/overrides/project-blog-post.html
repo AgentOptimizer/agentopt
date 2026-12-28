@@ -5,14 +5,7 @@
     <aside class="md-sidebar md-sidebar--post" data-md-component="sidebar" data-md-type="navigation">
       <div class="md-sidebar__scrollwrap">
         <div class="md-sidebar__inner md-post">
-          <div class="md-post__back">
-            <div class="md-nav__title md-nav__container">
-              <a href="{{ page.parent.url | url }}" class="md-nav__link">
-                {% include ".icons/material/arrow-left.svg" %}
-                <span class="md-ellipsis">{{ lang.t("blog.index") }}</span>
-              </a>
-            </div>
-          </div>
+          {% include "partials/post-navigation.html" %}
           {% include "partials/project-leads.html" %}
           <nav class="md-nav" aria-label="Post details">
             <ul class="md-post__meta md-nav__list">
@@ -37,7 +30,7 @@
                     <span class="md-ellipsis">
                       {{ lang.t("blog.categories.in") }}
                       {% for category in page.categories %}
-                        <a href="{{ category.url | url }}">{{ category.title }}</a>{% if not loop.last %}, {% endif %}
+                        {% if config.extra.blog_filters %}<a href="{{ category.url | url }}">{{ category.title }}</a>{% else %}{{ category.title }}{% endif %}{% if not loop.last %}, {% endif %}
                       {% endfor %}
                     </span>
                   </div>
@@ -67,6 +60,7 @@
     </aside>
     <article class="md-content__inner md-typeset">
       {% block content %}
+        <a class="ao-all-posts" href="{{ config.extra.ao_urls['blog/index.md'] | url }}">All posts</a>
         {% include "partials/content.html" %}
       {% endblock %}
     </article>

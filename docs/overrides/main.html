@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block footer %}
+{% if page and page.is_homepage %}
+<footer class="ao-end"><div class="md-grid">
+  <a href="{{ nav.homepage.url|url }}" class="ao-logo"><img src="{{ 'assets/logo-icon-transparent.png'|url }}" alt="" width="28" height="28">AgentOpt</a>
+  <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack <span aria-hidden="true">↗</span></a>
+</div></footer>
+{% endif %}
+{% endblock %}

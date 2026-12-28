@@ -2,7 +2,9 @@
 
 ## SelectionResults
 
-Returned by `selector.select_best()`. Holds every evaluated combination and the metadata needed to inspect, export, and compare them.
+Returned by `selector.select_best()`. For shared runs, the [submission ID](../data-sharing.md#check-delivery) is in the separate sharing file.
+
+The result holds every evaluated combination and the metadata needed to inspect, export, and compare them.
 
 | Method | Returns | Description |
 |:---|:---|:---|
@@ -50,6 +52,8 @@ Gittins returns a `SelectionResults` subclass with these additional fields:
 | `search_cost_overshoot_usd` | Actual non-cached spend above the optional soft dollar cap. |
 | `direction_eta` | Current multiplier of each search direction. Single mode reports `[1.0]`; its separate `cost_scaling_factor` stays fixed. |
 | `choose(max_cost_usd=..., min_score=..., cost_weight=...)` | Select a candidate using conservative deployment criteria; returns a recommendation or `None` if infeasible. |
+
+For the PyPI release, use [quality and cost](selectors.md#latency-support) to choose a recommendation.
 
 `ModelResult.accuracy`, `price`, and `combined_objective` describe observed
 data. Recommendation `accuracy` and `cost_usd` predict the supplied dataset's

@@ -1,68 +1,38 @@
 ---
+title: Home
 hide:
   - navigation
   - toc
   - footer
 ---
 
-<section class="ao-hero" markdown>
-<canvas id="ao-hero-canvas"></canvas>
-
-<div class="ao-hero-inner" markdown>
-
-<p class="ao-eyebrow">
-<span class="ao-eyebrow-rule"></span>
-Multi-objective model recommendation
-<span class="ao-eyebrow-rule"></span>
-</p>
-
-# Find the right models for your agents. <span class="ao-accent">Choose your trade-off.</span>
-
-<p class="ao-sub">
-AgentOpt searches model assignments across your workflow and recommends a set of quality–cost trade-offs. Evaluate on your own benchmark, then choose a configuration that fits your deployment budget.
-</p>
-
+<section id="find-the-right-models-for-your-agents-choose-your-trade-off" class="ao-intro ao-legacy-target">
+<canvas id="ao-hero-canvas" aria-hidden="true"></canvas>
+<div class="ao-pitch">
+<p class="ao-support">AgentOpt is supported by <a href="https://daplab.cs.columbia.edu/">DAPLab at Columbia University</a>.</p>
+<h1>Choose the right models for your agent.</h1>
+<p class="ao-lede">Compare quality and cost across model combinations on your own benchmark.</p>
+<div class="ao-shortcuts">
+<a class="ao-btn" href="getting-started/">Get Started <span aria-hidden="true">→</span></a>
+<a href="benchmark-results/frontiers/">Explore Pareto Frontiers <span aria-hidden="true">↗</span></a>
+</div>
 <nav class="ao-resources" aria-label="Project resources">
-  <a href="https://github.com/AgentOptimizer/agentopt">Code</a>
-  <a href="blog/">Blog</a>
-  <a href="https://arxiv.org/abs/2612.17228">Technical Report v0.2</a>
-  <a href="https://arxiv.org/abs/2604.06296">Technical Report v0.1</a>
-  <a href="https://arxiv.org/abs/2610.26676">Algorithm Paper</a>
-  <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack</a>
+  <div class="ao-papers">
+    <span class="ao-reports">
+      <a href="https://arxiv.org/abs/2612.17228"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8zM14 3v5h5M9 12h6m-6 4h4"/></svg>Technical Report v0.2</a>
+      <span aria-hidden="true">/</span>
+      <a href="https://arxiv.org/abs/2604.06296" aria-label="Technical Report v0.1">v0.1</a>
+    </span>
+    <a href="https://arxiv.org/abs/2610.26676"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5zM6 11v6q6 4 12 0v-6M22 9v7"/></svg>Algorithm Paper</a>
+  </div>
+  <div class="ao-community">
+    <a href="#watch-the-demo"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/></svg>Watch demo</a>
+    <a href="blog/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H4v16h16v-8M9 15l1-4 9-9 3 3-9 9z"/></svg>Blog</a>
+    <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v10q0 2-2 2h-9l-6 4v-4q-1 0-1-2V6q0-2 2-2zM8 9h8m-8 4h5"/></svg>Join Slack</a>
+  </div>
 </nav>
-
-<div class="ao-ctas" markdown>
-
-[Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
-[Watch the demo](#watch-the-demo){ .md-button }
-[Get started](getting-started/quickstart.md){ .md-button }
-
 </div>
-
-</div>
-
-<div class="ao-stats">
-<div class="ao-stat">
-<div class="ao-stat-num"><span class="ao-accent">Pareto set</span></div>
-<div class="ao-stat-label">quality–cost choices</div>
-</div>
-<div class="ao-stat">
-<div class="ao-stat-num">Your benchmark</div>
-<div class="ao-stat-label">your workflow and scorer</div>
-</div>
-<div class="ao-stat">
-<div class="ao-stat-num">Cost-aware</div>
-<div class="ao-stat-label">evaluation search</div>
-</div>
-<div class="ao-stat">
-<div class="ao-stat-num">Python &amp; CLI</div>
-<div class="ao-stat-label">workflow examples</div>
-</div>
-</div>
-
 </section>
-
----
 
 ## AgentOpt in action
 
@@ -81,8 +51,13 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 <p class="ao-chart-note">Runs recommending a configuration <span class="ao-frequency">0 <i aria-hidden="true"></i> 20</span></p>
 </section>
 </div>
-<figcaption>CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The recommendations panel shows the quality and deployment cost per 1,000 queries for the recommended configurations. Checkpoints were selected retrospectively for this illustration.</figcaption>
+<figcaption>On HotpotQA, CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The second chart shows deployment cost per 1,000 queries. This example uses checkpoints chosen after the runs.</figcaption>
 </figure>
+
+[Explore all 100 HotpotQA configurations](benchmark-results/frontiers.md#hotpotqa) · [See benchmark results](benchmark-results/index.md)
+{: #pareto-frontiers-across-benchmarks .ao-legacy-target }
+
+<section class="ao-walk" markdown>
 
 ## Watch the demo
 
@@ -93,90 +68,38 @@ AgentOpt searches model assignments across your workflow and recommends a set of
 
 <small>Video by Yueli He and Yucheng Pan.</small>
 
-The HotpotQA walkthrough shows a recorded run of **Cost-Coupled Gittins (CC-Gittins)**, AgentOpt's core algorithm for multi-objective model recommendation. The video's presentation layout differs from the live interface. [See demo details](demo.md).
+Watch CC-Gittins compare planners and solvers on HotpotQA. The video replays a recorded search with a custom layout. [See the live interface](getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier) · [Demo details](demo.md)
 
-## Why AgentOpt
+</section>
 
-Choosing models for an agent means balancing quality, deployment cost, and latency across its workflow. For example, with **10 candidate models for each of three roles**, there are already **1,000 configurations** to compare. A planner's output affects what a solver can do, so AgentOpt evaluates complete model assignments against your task's final score.
+## How should AgentOpt choose?
 
-<div class="grid cards" markdown>
+A planner’s output shapes what the solver sees. With 10 models for each of three roles, you have 1,000 combinations. AgentOpt evaluates the whole workflow against your scoring function and uses the results to decide what to try next.
+{: #why-agentopt .ao-legacy-target }
 
--   :material-chart-scatter-plot:{ .lg .middle } **Cost-efficient model selection and recommendation**
+<div id="choose-the-output-you-need" class="ao-decisions ao-legacy-target" markdown>
+<section markdown>
 
-    ---
+### I want one configuration
 
-    Select one configuration for your scoring objective in single-objective mode, or explore estimated quality–cost trade-offs in multi-objective mode. Allocate evaluations using quality estimates, uncertainty, and evaluation cost, and reuse cached responses.
+The default single-objective search recommends one assignment when enough evidence is available. Optimize quality alone or include cost and latency penalties.
 
--   :material-speedometer:{ .lg .middle } **Usage, cost, and latency tracking**
+[Choose a scoring objective](api/selectors.md#combined-objective-optional-costlatency-weights)
 
-    ---
+</section>
+<section markdown>
 
-    Record per-call token usage and API latency, and estimate costs from token counts and model pricing. Use the [tracker](api/tracker.md) independently or alongside model selection.
+### I want to compare trade-offs
 
--   :material-puzzle-outline:{ .lg .middle } **Framework flexibility**
+Multi-objective search estimates a quality–cost frontier. Choose the highest estimated quality within a budget or the lowest cost that meets a score target.
 
-    ---
+[Compare recommendations](getting-started/quickstart.md#step-5-use-the-results)
 
-    Use your existing Python agent or a supported command-line agent, with examples for common frameworks.
-
+</section>
 </div>
 
-## Pareto frontiers across benchmarks
+[Run your own benchmark](getting-started/index.md){ .md-button .md-button--primary }
+[Browse framework examples](overview.md#framework-examples){ .md-button }
+{: #try-it-on-your-workflow .ao-legacy-target }
 
-The **Pareto frontier** contains configurations for which improving quality requires spending more: no other evaluated configuration is at least as good on both objectives and strictly better on one. Different points serve different deployment budgets.
-
-[Explore Pareto frontiers](benchmark-results/frontiers.md){ .md-button .md-button--primary }
-
-Compare recorded quality–cost frontiers across HotpotQA, MathQA, and six SCOPE datasets. Click a point to see the model assigned to each role. Switch HotpotQA or MathQA to the **quality–cost–latency** view to explore three-objective frontiers.
-
-The explorer shows complete benchmark measurements. To see estimated recommendations evolve during an AgentOpt search, [watch the demo](demo.md) or [run the live Pareto view on your own benchmark](getting-started/your-benchmark.md#watch-the-estimated-pareto-frontier).
-
-## Choose the output you need
-
-| | Multi-objective recommendation | Single-objective selection |
-|---|---|---|
-| Your goal | Explore quality and deployment cost together | Optimize one scoring objective |
-| Output | An estimated Pareto recommendation set | One recommended configuration |
-| Mode | `objective_mode="multi"` | `objective_mode="single"` (API default) |
-| Learn more | [Live recommendation guide](getting-started/your-benchmark.md) | [Single-objective algorithms](concepts/algorithms.md) |
-
-Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), introduces **Cost-Coupled Gittins (CC-Gittins)** for cost-efficient multi-objective model recommendation. See [how the algorithms work](concepts/algorithms.md).
-
-**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. The paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) provides the algorithm and experiments, including three-objective quality–cost–latency Pareto search.
-
-## Try it on your workflow
-
-Provide an agent, candidate models for each role, evaluation inputs, reference answers, and a scoring function. The [Quick Start](getting-started/quickstart.md) defines `MyAgent`, `dataset`, and `eval_fn` used below. These examples target the repository checkout; see [installation options](getting-started/installation.md).
-
-```python
-from agentopt import ModelSelector
-
-selector = ModelSelector(
-    agent=MyAgent,
-    models={
-        "planner": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
-        "solver": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
-    },
-    eval_fn=eval_fn,
-    dataset=dataset,
-    objective_mode="multi",
-    max_search_cost_usd=1.0,  # soft limit on evaluation spending
-)
-results = selector.select_best(show_ui=False)
-recommendations = results.get_recommendations()
-
-chosen = results.choose(max_cost_usd=0.01)  # deployment USD per question
-if chosen is not None:
-    print(chosen.combo)
-else:
-    print("No recommendation fits this deployment budget.")
-```
-
-The **evaluation budget** limits spending on the search; work already scheduled can exceed this soft cap. The **deployment budget** selects from the returned recommendations using estimated cost per question. A small search budget can leave the set empty, and estimates can change as more evaluations finish.
-
-[Run your benchmark](getting-started/your-benchmark.md){ .md-button .md-button--primary }
-[Browse framework examples](examples/openai.md){ .md-button }
-
-For live charts, stopping, and continuation, see [Run Your Benchmark](getting-started/your-benchmark.md). For usage tracking and implementation details, see the [Tracker guide](api/tracker.md) and [How It Works](concepts/how-it-works.md).
-
-Recommendation compares configurations before deployment. **Routing (under development)** aims to choose a model for each LLM call during execution; see the [development reference](api/router.md) for its current interfaces and limitations.
+[Latency support by version](api/selectors.md#latency-support) · [Track model calls independently](api/tracker.md)

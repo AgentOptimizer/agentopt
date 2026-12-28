@@ -1,0 +1,16 @@
+<div class="md-post__back">
+  <div class="md-nav__title md-nav__container">
+    <a href="{{ config.extra.ao_urls['blog/index.md'] | url }}" class="md-nav__link">
+      {% include ".icons/material/arrow-left.svg" %}
+      <span class="md-ellipsis">All posts</span>
+    </a>
+  </div>
+  {% set previous = config.extra.previous_posts.get(page.url) %}
+  {% if page.file.src_uri == config.extra.original_blog_post %}
+    <a class="ao-post-link" href="{{ config.extra.blog_url | url }}">Latest post</a>
+  {% elif previous %}
+    <a class="ao-post-link" href="{{ previous.url | url }}">Previous post · {{ previous.config.date.created | date }}</a>
+  {% else %}
+    <a class="ao-post-link" href="{{ config.extra.ao_urls[config.extra.original_blog_post] | url }}">Original post · March 22, 2026</a>
+  {% endif %}
+</div>

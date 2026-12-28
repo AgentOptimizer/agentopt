@@ -26,6 +26,7 @@ Costs depend on measured token use and the prices used for the evaluation. Verif
 
 ## Read latency measurements
 
+For a latency penalty or an optional third search objective, [check your installed API](../api/selectors.md#latency-support).
 For HotpotQA and MathQA, Pareto Explorer reports mean cumulative model server time per question in seconds. It excludes tool execution. Submitted runs can use a different timer, including cache-adjusted agent runtime. Compare results measured with the same timer.
 
 [Explore recorded assignments](../benchmark-results/frontiers.md) · [Check how timing is recorded](../submission-format.md) · [Track calls in Python](../api/tracker.md)

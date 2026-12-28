@@ -1,5 +1,6 @@
 # Results Submission Format
 
+For local runs, sharing choices and visibility, start with [Data sharing](data-sharing.md).
 This page defines the submission shared by the package, backend and website. Version **1.1** carries a sparse evaluation matrix. The builder and validator also support the **1.0** summary format described below.
 
 ```
@@ -24,6 +25,8 @@ Convert and check the archived example locally:
 python scripts/validate_submission.py build-replay examples/selection/hotpotqa-upload-adaptive.json --out submission.json
 python scripts/validate_submission.py validate submission.json
 ```
+
+For automatic delivery, see [check delivery](data-sharing.md#check-delivery). After a confirmed upload, the client replaces the queued payload with a local receipt containing the receiver, submission ID and optional Explorer link. Local exports and traces remain on disk.
 
 ## Two consent options
 

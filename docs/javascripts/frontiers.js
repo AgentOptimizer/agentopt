@@ -12,6 +12,7 @@
 <select id="dataset-picker" name="benchmark" disabled><option>Loading…</option></select>
 </div>
 <div class="chart-body">
+<div class="run-receipt" hidden><span></span><button type="button" aria-live="polite">Copy result link</button></div>
 <p class="sub" id="bmeta"></p>
 <div class="viewbar" id="viewbar" role="group" aria-label="Objectives shown" hidden>
 <button type="button" data-mode="2d" aria-pressed="true">Quality and cost</button>
@@ -221,6 +222,9 @@
 
   /* ---------- benchmark selection ---------- */
   const picker = $('#dataset-picker');
+  const receipt = $('.run-receipt');
+  const copyRun = receipt.querySelector('button');
+  copyRun.onclick = () => window.copyAgentOpt(copyRun, location.origin + location.pathname + '#' + hashFor());
   picker.onchange = () => chooseBenchmark(Number(picker.value), mode);
 
   function populatePicker(){
@@ -248,7 +252,7 @@
   }
 
   function copySelection(box,b,c) {
-    const btn=h('button','ao-small','Copy configuration');
+    const btn=h('button','ao-small','Copy model names');
     btn.type='button';
     btn.setAttribute('aria-live','polite');
     btn.onclick = () => {
@@ -800,6 +804,12 @@
     $('.chart-body').hidden = $('.side').hidden = false;
     showStatus(feedMessage());
     bi = i; var b = B();
+    stopRetry();
+    receipt.hidden = !b.submission_id;
+    if (!receipt.hidden) {
+      receipt.querySelector('span').textContent = b.evaluated_cells === b.total_cells
+        ? 'Submitted run · Full coverage' : 'Submitted run · Partial coverage';
+    }
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
     if (order === 'latency' && !(mode === '3d')) order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
@@ -838,7 +848,52 @@
     return { i: k, m: m };
   }
 
+  // A direct link may be opened before the background upload reaches the feed.
+  let pendingHash = '', retryTimer, retryController;
+  function stopRetry() {
+    pendingHash = '';
+    clearTimeout(retryTimer);
+    if (retryController) retryController.abort();
+  }
+  function waitForRun(hash) {
+    if (feedPending || (embedded && !feed) || pendingHash === hash ||
+        !/^#run-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(-3d)?$/.test(hash)) return;
+    stopRetry();
+    pendingHash = hash;
+    const delays = [2, 4, 8, 12, 16];
+    const active = () => !dead && location.hash === hash && pendingHash === hash;
+    function schedule() {
+      if (!active()) return;
+      if (!delays.length) {
+        showStatus('Run unavailable. Check delivery and numerical sharing, then reload. A newer checkpoint may have replaced this run.');
+        return;
+      }
+      showStatus('Waiting for this result to appear in Pareto Explorer. Checking again automatically…');
+      retryTimer = setTimeout(async () => {
+        if (!active()) return;
+        const request = retryController = new AbortController();
+        const timer = setTimeout(() => request.abort(), 10000);
+        try {
+          const data = await loadJSON(feed || root.dataset.src, request.signal);
+          if (!active() || request.signal.aborted) return;
+          const run = data.benchmarks.find(b => validRun(b) && b.id === hash.slice(1).replace(/-3d$/, ''));
+          if (run) {
+            D.submitted_runs_unavailable = false;
+            D.benchmarks.push(run);
+            populatePicker();
+            selectFromHash(true);
+            return;
+          }
+        } catch (error) {
+          if (request !== retryController) return;
+        } finally { clearTimeout(timer); }
+        schedule();
+      }, delays.shift() * 1000);
+    }
+    schedule();
+  }
   function selectFromHash(initial) {
+    if (location.hash !== pendingHash) stopRetry();
     var q = parseHash();
     if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
       // Keep the picker usable for a pending or unavailable shared run.
@@ -847,6 +902,7 @@
       showStatus(feedPending ? 'Loading submitted runs…' : D.submitted_runs_unavailable
         ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
         : 'This submitted run is unavailable in this Explorer. Choose a benchmark.');
+      waitForRun(location.hash);
       return;
     }
     if (initial === true || $('.chart-body').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
@@ -855,7 +911,7 @@
   }
 
   function loadJSON(url, signal) {
-    return fetch(url, {credentials: 'omit', signal: signal}).then(function (response) {
+    return fetch(url, {credentials: 'omit', cache: 'no-store', signal: signal}).then(function (response) {
       if (!response.ok) throw new Error(response.status);
       return response.json();
     });
@@ -949,6 +1005,7 @@
   });
     return function () {
       dead = true;
+      stopRetry();
       clearTimeout(feedTimer);
       if (controller) controller.abort();
       if (ro) ro.disconnect();

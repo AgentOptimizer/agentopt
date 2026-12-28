@@ -10,7 +10,7 @@ hide:
 
 # Getting started
 
-Use your benchmark to find the best model combination for your agent’s quality and cost targets.
+Find the best model combination for your workflow using your own benchmark.
 
 <div class="ao-tabs" role="group" aria-label="Setup method">
 <button type="button" data-route="agent" aria-pressed="true">Coding agent</button>
@@ -24,35 +24,42 @@ Use your benchmark to find the best model combination for your agent’s quality
 <ol class="ao-steps">
 <li>
 <h2>Paste one prompt</h2>
-<p>Open your project in Codex, Claude Code or Cursor and paste this into the chat. Your agent checks what’s already in the project and asks for anything missing.</p>
+<p>Paste this into Codex, Claude Code or Cursor with your project open. Your agent checks the project and waits for approval.</p>
 --8<-- "agent-prompt.html"
+<p class="ao-note">To run, you’ll need labeled examples, a scoring rule and an approved search budget.</p>
 <details class="ao-behind">
 <summary>What will my agent do?</summary>
-<p>Your agent reads the <a data-guide href="../start.md">start.md</a> and <a href="../SKILL.md">SKILL.md</a>, then maps each model call to a role and identifies your current configuration. This first step is read-only and needs no model API key.</p>
-<p>If the link is out of reach, attach both files in the project chat. For a local preview, use an agent on this computer.</p>
+<p>The first pass is read-only. Your agent follows <a data-guide href="../start.md">start.md</a> and <a href="../SKILL.md">SKILL.md</a> to locate model calls, your current setup and evaluation files. No provider key is needed for this check.</p>
+<p>If your agent cannot reach the links, attach both files. Local preview links work only on this computer.</p>
 </details>
 </li>
-<li>
-<h2>Confirm what to compare</h2>
-<p>Point your agent to your benchmark and scoring function if it can’t find them. Confirm the candidate models for each role and how much to spend on the search.</p>
+<li id="evaluation-plan">
+<h2>Review the evaluation plan</h2>
+<p>Your agent suggests a benchmark name based on your task. Confirm or change it in the same reply as your models, budget and sharing choices.</p>
 <div class="ao-plan">
 <div class="ao-plan-title">Example search plan <span>4 combinations</span></div>
 <dl>
+<div class="ao-name-row"><dt>Benchmark name</dt><dd>Customer Support QA <span>Suggested</span></dd></div>
+<div><dt>Dataset</dt><dd>eval.jsonl</dd></div>
 <div><dt>Planner</dt><dd>gpt-4o-mini · gpt-4.1-nano</dd></div>
 <div><dt>Solver</dt><dd>gpt-4o-mini · gpt-4.1-nano</dd></div>
-<div><dt>Benchmark</dt><dd>eval.jsonl</dd></div>
 <div><dt>Scoring function</dt><dd>metrics.py · eval_fn</dd></div>
 <div><dt>Search budget</dt><dd>$1.00 soft limit</dd></div>
 </dl>
 </div>
-<p class="ao-note">These are example settings. Review which providers may receive your inputs before approving a run.</p>
+<p class="ao-note">Check provider access, usage tracking and model prices. Calls already scheduled can exceed the soft limit.</p>
+<div class="ao-sharing">
+<h3>Two separate choices in chat</h3>
+<p><strong>Publish numerical results</strong> to get a direct link to your public chart. Anyone can see the confirmed name, roles, models and aggregate metrics. Avoid confidential names.</p>
+<p><strong>Share private traces</strong> to send questions, model responses, tool events and errors to the receiver. This is optional even for a public chart.</p>
+<p class="ao-note">Leave both off to keep results local. AgentOpt automatically sends only what you approve. <a href="../data-sharing/">See all fields</a></p>
+</div>
 </li>
 <li>
-<h2>Choose a model for each role</h2>
-<p>After approval, AgentOpt evaluates combinations on your benchmark. Compare the results with your current setup, then pick the highest score within your budget or the lowest cost that meets your quality target.</p>
-<p class="ao-ask">Try asking your agent</p>
+<h2>Open your results</h2>
+<p>If you approved numerical sharing, your agent returns a link to this run in Pareto Explorer when it can be plotted. Open it to compare quality, cost and coverage. Your agent also reports the recommendation and local file paths in chat.</p>
 <blockquote>Which setup costs the least while keeping accuracy within two percentage points of my current setup?</blockquote>
-<p>Review the recommended models and measured latency before changing your configuration. Your agent leaves the deployed workflow unchanged.</p>
+<p class="ao-note">Your agent leaves deployment settings unchanged.</p>
 <details class="ao-behind">
 <summary>See a recorded HotpotQA comparison</summary>
 <p>Both configurations use gpt-oss-120b as the solver on the same 200 questions. The planner changes.</p>
@@ -67,37 +74,19 @@ Use your benchmark to find the best model combination for your agent’s quality
 </section>
 <section id="python" class="ao-route" markdown>
 
-## Add AgentOpt to your workflow
+## Run the Python Quick Start
 
-Use Python 3.12 or later. Install the package and the provider SDK in your project environment.
+Use Python 3.12+ in your project environment. Install the package and the OpenAI SDK, then set `OPENAI_API_KEY` locally.
 
 ```bash
-python -m pip install agentopt-py openai
+python -m pip install "agentopt-py==0.2.0" openai
 ```
 
-Use [Quick Start steps 1–3](quickstart.md#step-1-define-your-agent) to define `MyAgent`, `dataset` and `eval_fn`. **Replace step 4** with the code below so you start just one search. It makes paid provider calls, keeps results local and sets a soft $1 evaluation limit. Calls already scheduled can take spending over that limit.
+The complete example runs a planner and a solver with two candidates each. It makes paid calls, keeps AgentOpt results local and sets a $1 evaluation soft limit. Scheduled work can exceed that limit.
 
-```python
-from agentopt import ModelSelector
+[Open the complete Python example](quickstart.md){ .md-button .md-button--primary }
 
-selector = ModelSelector(
-    agent=MyAgent,
-    models={
-        "planner": ["gpt-4o-mini", "gpt-4.1-nano"],
-        "solver": ["gpt-4o-mini", "gpt-4.1-nano"],
-    },
-    dataset=dataset,
-    eval_fn=eval_fn,
-    objective_mode="multi",
-    max_search_cost_usd=1.0,
-    upload=False,
-)
-results = selector.select_best(show_ui=False)
-for option in results.get_recommendations():
-    print(option.combo)
-```
-
-[View the results API](../api/results.md) · [Compare selection methods](../concepts/algorithms.md)
+Already have an agent? [Connect your workflow](your-benchmark.md#connect-your-agent-and-display-live-results).
 
 </section>
 <section id="cli" class="ao-route" markdown>
@@ -113,77 +102,64 @@ python -m pip install -e . openai
 agentopt-benchmark --help
 ```
 
-Set `OPENAI_API_KEY` in your environment. Replace the models with ones your account supports. The next command makes paid calls and keeps results local.
+Set `OPENAI_API_KEY` locally. Use models your account supports. This paid sample checks a single role using exact match and the default single objective. It keeps results local and sets a $1 soft limit. Calls in flight can exceed it.
 
 ```bash
-agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models gpt-4o-mini gpt-4.1-nano --output results.json --no-upload
+agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models gpt-4o-mini gpt-4.1-nano --max-search-cost-usd 1 --output results.json --no-upload --no-live-plot
 ```
 
-This single-role example checks the setup with exact-match scoring. [Prepare your own JSONL dataset](your-benchmark.md#prepare-examples-and-a-scorer) or use Python for multiple roles.
+[Prepare your own JSONL dataset](your-benchmark.md#prepare-examples-and-a-scorer) or use Python for multiple roles.
 
 </section>
 </div>
 <aside class="ao-check" markdown>
 
-### What you provide
+### Before you run
 
-Files already in your project can stay where they are. A path or function name is enough.
+Use Python 3.12+ and configure model access locally. Keep API keys out of chat.
 
-- **Workflow** — where your agent runs and which models it uses today.
-- **Candidates** — models you can access for each role.
-- **Benchmark** — task inputs paired with expected outputs.
-- **Scorer** — your function that grades each output against its reference.
+- [Check the dataset and scoring format](your-benchmark.md#prepare-examples-and-a-scorer)
+- [Check model prices](../api/selectors.md#custom-model-pricing)
+- [Review sharing options](../data-sharing.md)
 
-[See the dataset and scorer format](your-benchmark.md#prepare-examples-and-a-scorer)
+### Want an online chart?
 
-### Before the run
+Approve public numerical results in chat. AgentOpt delivers them automatically after evaluation. Private traces are optional.
 
-Use Python 3.12+ and configure model access locally. Confirm the selection goal and search budget. Keep API keys out of chat.
+[Check delivery](../data-sharing.md#check-delivery)
 
-### Two different budgets
+### No API key yet?
 
-**Evaluation** pays for the search. Calls already in progress can take the total above the soft limit.
-
-**Deployment** is what you’re willing to spend when serving queries. The API uses USD per question. Explorer shows USD per 1,000 queries.
-
-### Data sharing
-
-These examples keep results and traces local. Your chosen model providers still receive inference requests.
-
-### Just exploring?
-
-[Try the recorded benchmarks](../benchmark-results/frontiers.md) without an API key.
+[Explore recorded results](../benchmark-results/frontiers.md) to compare model assignments without running a search.
 
 </aside>
 </div>
 
-## Setup and sharing
+## Common questions
 
 <details markdown>
 <summary>What if I don’t have a benchmark or scorer?</summary>
 
-You can still paste the prompt to identify your workflow and model roles. The run waits for your [labeled examples and scoring function](your-benchmark.md#prepare-examples-and-a-scorer). This flow does not generate either one.
-
-For short answers you can explicitly choose AgentOpt’s built-in exact match. It ignores case and surrounding whitespace. To explore without your own data or API key, [compare recorded runs in Pareto Explorer](../benchmark-results/frontiers.md).
+You can start with the project check. Evaluation waits for your labeled examples and scoring rule. The agent won’t generate either. For short answers you can explicitly choose built-in exact match, which ignores case and surrounding whitespace.
 
 </details>
 
 <details markdown>
-<summary>Where do my results and traces go?</summary>
+<summary>How much will it cost?</summary>
 
-Use `upload=False` or `--no-upload` to keep AgentOpt results and traces local. Your selected providers still receive inference requests. Numerical results and private text are separate sharing choices. [Review what gets shared](../submission-format.md#two-consent-options)
+**Evaluation cost** pays for the search. It depends on model prices, token use and how many examples are evaluated. A soft budget can be exceeded or leave too little data to recommend a configuration.
+
+**Deployment cost** estimates what you’d spend serving queries. Python uses USD per question. Pareto Explorer displays USD per 1,000 queries. [See a conversion example](../concepts/cost-and-latency.md).
 
 </details>
 
 <details markdown>
-<summary>How can I stop or resume a search?</summary>
+<summary>Where does my data go?</summary>
 
-Gittins supports checkpoints. Resume with the same configuration and checkpoint path. [Read the continuation guide](your-benchmark.md#continue-after-closing-the-window)
+The coding agent asks before sharing. The Python and CLI samples keep uploads off. In all cases your providers receive inference requests and your machine keeps local traces. [Review data sharing](../data-sharing.md).
 
 </details>
 
-## Full guides
-
-[Installation](installation.md) · [Python Quick Start](quickstart.md) · [Run your benchmark](your-benchmark.md) · [OpenAI SDK](../examples/openai.md) · [LangChain](../examples/langchain.md) · [CrewAI](../examples/crewai.md) · [LlamaIndex](../examples/llamaindex.md)
+[Installation](installation.md) · [Run your benchmark](your-benchmark.md) · [Framework examples](../overview.md#framework-examples)
 
 </div>

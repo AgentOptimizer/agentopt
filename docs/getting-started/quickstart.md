@@ -1,41 +1,10 @@
-# Quick Start
+# Python Quick Start
 
-Search model combinations for a multi-step agent using your own evaluation benchmark: inputs, reference answers, and a scoring function.
+Compare four planner–solver assignments on five short questions. Run the blocks **in order in one Python session**. Use [Python 3.12+ and the OpenAI SDK](installation.md), set `OPENAI_API_KEY` locally and choose models your account can access.
 
-## Overview
+Only step 4 calls the provider. This example keeps results local, disables the live window and sets a **$1 soft evaluation limit**. Scheduled calls can exceed it. The five questions illustrate the API. Use your own representative data to make a deployment decision.
 
-AgentOpt evaluates candidate LLM combinations. Single-objective mode recommends one configuration; multi-objective mode returns an estimated quality–cost Pareto set. Here's the idea:
-
-1. You define an **agent class** — it accepts a model config and runs on a datapoint
-2. You provide **candidate models** for each step of your agent
-3. AgentOpt tries different combinations, scores them, and reports the best ones
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  models = {                                                     │
-│      "planner": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],    │
-│      "solver":  ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],    │
-│  }                                                              │
-│                                                                 │
-│  For each combination (e.g. planner=gpt-4o-mini, solver=gpt-4o)│
-│  AgentOpt does:                                                 │
-│                                                                 │
-│    agent = MyAgent({"planner": "gpt-4o-mini", "solver": "gpt-4o"})
-│                                                                 │
-│    for input_data, expected in dataset:                         │
-│        output = agent.run(input_data)                           │
-│        score  = eval_fn(expected, output)                       │
-│                                                                 │
-│  Then recommends a configuration or quality–cost alternatives.      │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-Adaptive selectors decide which evaluations to run next based on the observations
-collected so far. Parallel evaluation can reduce waiting time, and response
-caching can reuse matching requests once a response is available. See
-[Run Your Benchmark](your-benchmark.md) for live recommendations and stopping.
-
----
+For an online chart, [enable numerical sharing](../data-sharing.md#get-a-public-result-link) before running. Private traces are optional.
 
 ## Step 1: Define Your Agent
 
@@ -64,7 +33,7 @@ class MyAgent:
         answer = self.client.chat.completions.create(
             model=self.solver_model,
             messages=[
-                {"role": "system", "content": f"Follow this plan:\n{plan}"},
+                {"role": "system", "content": f"Use this plan and return only the short answer, without explanation.\n{plan}"},
                 {"role": "user", "content": input_data},
             ],
         ).choices[0].message.content
@@ -72,7 +41,7 @@ class MyAgent:
 ```
 
 !!! info "No base class required"
-    Just implement `__init__` and `run` — duck typing only. Works with any framework: OpenAI, LangChain, CrewAI, LlamaIndex, etc.
+    Just implement `__init__` and `run` — duck typing only. Gittins needs tracked token usage and known nonnegative prices for each call. Check [tracking coverage](../api/tracker.md) and [custom pricing](../api/selectors.md#custom-model-pricing) before using a different provider.
 
 ## Step 2: Prepare Your Dataset
 
@@ -85,23 +54,20 @@ dataset = [
     ("What color is the sky on a clear day?", "blue"),
     ("What is the largest planet in our solar system?", "Jupiter"),
     ("What is H2O commonly known as?", "water"),
-    # ... ideally ~100 samples for reliable results
 ]
 ```
 
-!!! tip "Dataset size"
-    More samples means more reliable rankings. We recommend **50-100 samples** for production decisions, but even 10-20 samples can surface clear winners during development.
+For your own workflow, [load labeled examples](your-benchmark.md#prepare-examples-and-a-scorer) and reserve a separate validation set.
 
 ## Step 3: Define Your Evaluation Function
 
-Score agent output against the expected answer. Return a `float` in `[0, 1]`:
+For these short answers, use AgentOpt’s exact match. It ignores surrounding whitespace and case. An answer of `14` scores zero when the reference is `4`.
 
 ```python
-def eval_fn(expected, actual):
-    return 1.0 if expected.lower() in str(actual).lower() else 0.0
+from agentopt.benchmark_runner import eval_fn
 ```
 
-The `eval_fn` is called on the output of `agent.run(input_data)` for each datapoint.
+For a different task, provide your own `eval_fn(expected, actual)`. Higher scores should be better. The default range is 0 to 1.
 
 ## Step 4: Search Model Combinations {#step-4-run-model-selection}
 
@@ -111,83 +77,50 @@ from agentopt import ModelSelector
 selector = ModelSelector(
     agent=MyAgent,
     models={
-        "planner": ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
-        "solver":  ["gpt-4o", "gpt-4o-mini", "gpt-4.1-nano"],
+        "planner": ["gpt-4o-mini", "gpt-4.1-nano"],
+        "solver": ["gpt-4o-mini", "gpt-4.1-nano"],
     },
     eval_fn=eval_fn,
     dataset=dataset,
+    objective_mode="multi",
+    max_search_cost_usd=1.0,
+    upload=False,
 )
-
-results = selector.select_best(parallel=True)
-results.print_summary()
+results = selector.select_best(parallel=False, show_ui=False)
 ```
 
-The `models` dict maps each step name (matching the keys your `__init__` expects) to a **list of candidates**. AgentOpt picks one from each list, constructs `MyAgent({"planner": pick1, "solver": pick2})`, and evaluates it across your dataset.
+The default method uses Gittins. After an initial sample for each combination, it decides which evaluations to run next. [Watch a search live](your-benchmark.md#watch-the-estimated-pareto-frontier) or [resume a stopped run](your-benchmark.md#continue-after-closing-the-window).
 
-With 3 candidates per step and 2 steps, that's 9 combinations. The default `ModelSelector` uses Gittins to allocate further evaluations after a warm start on each combination. Set `observation_budget_fraction` to limit configuration–question evaluations, optionally add `max_search_cost_usd` to limit spending, or stop while watching live recommendations. Single mode advises when to stop but continues by default; use `stop_on_recommendation=True` for automatic stopping. Use `objective_mode="multi"` to inspect accuracy/cost alternatives.
+## Step 5: Use the Results {#step-5-use-the-results}
 
-!!! tip "Optional: trade accuracy for cost or latency"
-    Add `lambda_cost=0.3` and/or `lambda_latency=0.2` to the selector constructor to rank combinations by a scalar combined objective instead of accuracy alone. Omit them (default `0.0`) for accuracy-first selection. Details: [Combined objective](../api/selectors.md#combined-objective-optional-costlatency-weights).
-
-## Step 5: Use the Results
+Inspect the estimated frontier and apply a deployment budget of $0.50 per 1,000 queries. Python takes **USD per question**.
 
 ```python
-# Get the recommendation from the single-objective example above
-best = results.get_best_combo()
-print(best)  # {"planner": "gpt-4o-mini", "solver": "gpt-4.1-nano"}
-
-# Save the result, even if an early stop leaves no eligible recommendation
 from pathlib import Path
+
+for option in results.get_recommendations():
+    print(option.combo, option.conservative_accuracy, option.conservative_cost_usd)
+
+chosen = results.choose(max_cost_usd=0.50 / 1000)
+if chosen is not None:
+    print(chosen.combo)
+else:
+    print("No recommendation fits the budget. Check coverage and the cost limit.")
+
 Path("results.json").write_text(results.model_dump_json(indent=2), encoding="utf-8")
+```
+
+This selects the highest conservative quality estimate within the cost limit. A small evaluation budget can leave the recommendation set empty. To minimize cost at a specified score floor, use `results.choose(min_score=0.85)` instead. Validate the shortlist against your current setup on matching examples.
+
+### Need just one winner?
+
+Before running step 4, change `objective_mode` to `"single"` (the API default). Replace the recommendation loop and `choose` call with the following code. Single mode optimizes quality unless you add [cost or latency weights](../api/selectors.md#combined-objective-optional-costlatency-weights).
+
+```python
+best = results.get_best_combo()
 if best is not None:
+    print(best)
     results.export_config("optimized_config.yaml")
 ```
 
-### Optional: explore the Pareto recommendations
-
-To search quality and deployment cost as separate objectives, create the selector in Step 4 with `objective_mode="multi"` before running it. With the default `method="auto"`, this uses CC-Gittins. Then inspect the resulting recommendations and apply a deployment preference:
-
-```python
-recommendations = results.get_recommendations()
-for recommendation in recommendations:
-    print(recommendation.combo)
-
-budget_per_1k_queries = 0.50  # Example budget, in USD.
-chosen = results.choose(max_cost_usd=budget_per_1k_queries / 1000)
-if chosen is not None:
-    selected_models = chosen.combo
-    print(selected_models)
-else:
-    print("No recommended combination fits this budget.")
-```
-
-Multi-objective mode does not mark a unique winning combination. The budget rule chooses the highest conservative quality estimate within the cost limit among the current recommendations. Early stopping can leave the set empty, and future observations can change the estimates.
-
-The deployment limit above is **USD per query** in the API, converted from the displayed **USD per 1,000 queries**. It is separate from `max_search_cost_usd`, which limits new evaluation spending. See [Search cost and deployment preferences](../concepts/algorithms.md#search-cost-and-deployment-preferences).
-
-## Reuse Cached Responses
-
-In local mode, caching is enabled by default in `.agentopt_cache`. Choose a
-directory to keep responses for repeated runs of this benchmark:
-
-```python
-from agentopt.proxy import LLMTracker
-
-tracker = LLMTracker(cache_dir="./llm_cache")
-selector = ModelSelector(
-    ...,
-    tracker=tracker,
-)
-```
-
-!!! info "Re-running after a stop"
-    Gittins saves successful evaluations and selection progress in a separate checkpoint by default when the workflow supports persistence. Re-running the same setup from the same working directory restores saved evaluations without calling the agent or scorer for them. See [continuation settings and limits](your-benchmark.md#continue-after-closing-the-window). Response caching independently reuses matching LLM responses; it does not restore selection progress. Other algorithms, or Gittins with checkpointing disabled, start selection again while reusing available cached responses. See [Response Caching](../concepts/caching.md).
-
----
-
-**Next steps:**
-
-- [Run Your Own Benchmark](your-benchmark.md) — Load examples, watch recommendations, stop a run, and choose nondefault settings
-- [Selection Algorithms](../concepts/algorithms.md) — Choose a smarter strategy for large model spaces
-- [Tracking Internals](../concepts/how-it-works.md) — Understand the interception mechanism
-- [Examples](../examples/openai.md) — Framework-specific examples
+[Read the results API](../api/results.md) · [Reuse cached responses](../concepts/caching.md) · [Compare selection algorithms](../concepts/algorithms.md)

@@ -79,6 +79,7 @@ def test_rejection_preserves_original_snapshot_without_retry(tmp_path, monkeypat
     submission_outbox.drain(database)
     submission_outbox.drain(database)
     assert attempts == [doc]
+    assert submission_outbox.delivery_status(doc["submission_id"]) == ("rejected", None)
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT rejection FROM pending").fetchall() == [("HTTP 409",)]
 
@@ -208,6 +209,58 @@ def test_checkpoint_reservation_rolls_back_on_export_failure(tmp_path, monkeypat
     with pytest.raises(OSError, match="disk full"):
         submission_outbox.enqueue_submission(doc, port=8765, checkpoint=True, save_local=fail)
     assert submission_outbox.enqueue_submission(doc, port=8765, checkpoint=True)
+
+
+@pytest.mark.parametrize("numbers,text", [(True, False), (False, True), (True, True), (False, False)])
+def test_sdk_delivery_link_and_receipt(tmp_path, monkeypatch, numbers, text, capsys):
+    from agentopt import SharingOptions
+    import httpx
+    from agentopt.submission_explorer import read_explorer_runs
+    from agentopt.cli import main
+    from agentopt.submission_client import TEAM_SUBMISSION_URL, explorer_url
+    from tests.test_submission_sharing import local_selector
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", TEAM_SUBMISSION_URL)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    database = tmp_path / "team.sqlite3"
+    _initialize(database)
+    sent = []
+
+    def local_team(url, **kwargs):
+        assert url == TEAM_SUBMISSION_URL
+        doc = kwargs["json"]
+        sent.append(doc)
+        code, receipt = _receive(database, json.dumps(doc).encode())
+        return httpx.Response(code, json=receipt)
+
+    monkeypatch.setattr(httpx, "post", local_team)
+    selector, _ = local_selector(SharingOptions(numbers, text))
+    result = selector.select_best(show_ui=False)
+    sid = result.submission_id
+    assert "submission_id" not in result.model_dump()
+    assert submission_outbox.delivery_status("absent") == ("unknown", None)
+    if not (numbers or text):
+        assert sid is result.explorer_url is None
+        assert not submission_outbox._database().exists()
+        return
+    assert sid and submission_outbox.delivery_status(sid) == ("queued", None)
+    link = f"https://agentoptimizer.github.io/agentopt/benchmark-results/frontiers/#run-{sid}" if numbers else None
+    assert result.explorer_url == link
+    with pytest.raises(SystemExit) as status:
+        main(["upload-status", sid])
+    assert status.value.code == 1
+    submission_outbox.drain(submission_outbox._database())
+    assert len(sent) == 1 and sent[0]["submission_id"] == sid
+    assert explorer_url(sent[0], "https://example.org/custom") is None
+    assert submission_outbox.delivery_status(sid) == ("stored", link)
+    public = read_explorer_runs(database, public=True)
+    assert [row["id"] for row in public] == (["run-" + sid] if numbers else [])
+    assert "Question " not in json.dumps(public)
+    main(["upload-status", sid, "--wait"])
+    output = capsys.readouterr().out
+    assert "Upload status: stored" in output
+    assert ("#run-" in output) == numbers
 
 
 if __name__ == "__main__":

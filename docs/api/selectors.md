@@ -1,6 +1,6 @@
 # Selectors
 
-`ModelSelector` evaluates combinations of models for an agent against a supplied dataset. `method="auto"` uses Gittins. `objective_mode="single"` returns one configuration; `objective_mode="multi"` returns an accuracy–cost recommendation set.
+`ModelSelector` evaluates combinations of models for an agent against a supplied dataset. `method="auto"` uses Gittins. `objective_mode="single"` returns one configuration; `objective_mode="multi"` estimates quality–cost trade-offs by default.
 
 ```python
 from agentopt import ModelSelector
@@ -8,7 +8,7 @@ from agentopt import ModelSelector
 selector = ModelSelector(
     agent=MyAgent, models=models, eval_fn=eval_fn, dataset=dataset,
     method="auto", objective_mode="single", cost_scaling_factor=1e-4,
-    max_search_cost_usd=10.0,
+    max_search_cost_usd=10.0, upload=False,
 )
 results = selector.select_best(parallel=True, max_concurrent=4)
 print(results.get_best_combo())
@@ -25,8 +25,10 @@ print(results.get_best_combo())
 | `method` | Algorithm name; default `"auto"` uses Gittins. |
 | `objective_mode` | `"single"` (default) or `"multi"`. Invalid method/mode combinations fail before tracking starts. |
 | `model_prices` | Custom prices in USD per million tokens: `{"model": {"input_price": x, "output_price": y}}`. |
-| `tracker` | Optional `LLMTracker`; otherwise one is created. Tracking starts in the constructor and stops when `select_best()` returns or raises. |
+| `tracker` | Optional `LLMTracker`; otherwise one is created. Selection starts tracking when the search runs and stops it when the search ends. |
 | `lambda_cost`, `lambda_latency` | Optional deployment penalties for single mode, both default `0.0`. See below. |
+
+Use `upload=False` for local runs. Otherwise check the [sharing choices and saved preferences](../data-sharing.md) before starting an evaluation.
 
 ### Custom model pricing
 
@@ -35,6 +37,7 @@ For self-hosted or custom models, supply input and output prices in USD per mill
 ```python
 selector = ModelSelector(
     agent=MyAgent, models=models, eval_fn=eval_fn, dataset=dataset,
+    upload=False,
     model_prices={
         "my-custom-model": {"input_price": 2.50, "output_price": 10.00},
     },
@@ -168,7 +171,7 @@ Each configuration receives a seeded independent permutation of question indices
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `objective_mode` | `"single"` | One scalar winner or a two-objective recommendation set. |
+| `objective_mode` | `"single"` | One scalar winner or a recommendation set. Multi defaults to quality and cost. See [latency support](#latency-support). |
 | `batch_size` | `4` | Questions per configuration in warm-up and per adaptive visit, limited to available questions. |
 | `checkpoint_path` | Automatic | Saves each successful cell in `.agentopt_cache/checkpoints/` under the working directory. Pass `None` to opt out. |
 | `checkpoint_id` | Derived from the workflow and scorer | Supply a stable version for external workflow settings or stateful callables. A custom checkpoint path requires an explicit ID. |
@@ -214,13 +217,40 @@ A completed configuration's index is its exact empirical scalar mean. When the b
 
 The winner maximizes `finite_mean - recommendation_beta × finite_std`, with lower conservative deployment cost breaking ties. At the default beta of zero this is posterior-mean recommendation. Warm-start calibration of unknown live costs is an adaptation to online evaluation; configurations with known fixed costs can have different trajectories in an offline replay.
 
+### Latency support {#latency-support}
+
+Both the [0.2.0 PyPI release](https://pypi.org/project/agentopt-py/0.2.0/) and the source checkout support `lambda_latency` as a single-objective penalty. By default, multi-objective Gittins searches quality and cost. Use `results.choose(max_cost_usd=...)` for a deployment budget in USD per question.
+
+**Source checkout only.** The [implementation at 35aca94](https://github.com/AgentOptimizer/agentopt/blob/35aca94/src/agentopt/model_selection/gittins.py) adds an optional third search objective. Set `report_latency=True` with Gittins in multi mode. The PyPI 0.2.0 wheel rejects this argument. Both builds can report version 0.2.0. Check the installed API before running a paid evaluation.
+
+```python
+from inspect import signature
+from agentopt import GittinsModelSelector
+
+print("report_latency" in signature(GittinsModelSelector).parameters)
+```
+
+If this prints `True`, you can use the following with your own workflow, model candidates, scorer and data. It makes provider calls with a soft $1 evaluation limit.
+
+```python
+from agentopt import ModelSelector
+
+selector = ModelSelector(
+    agent=MyAgent, models=models, dataset=dataset, eval_fn=eval_fn,
+    objective_mode="multi", report_latency=True, upload=False,
+    max_search_cost_usd=1.0,
+)
+results = selector.select_best(parallel=False, show_ui=False)
+choice = results.choose(max_cost_usd=0.01, max_latency_seconds=3.0)
+if choice is not None:
+    print(choice.combo)
+```
+
+This example chooses the highest conservative score among recommendations meeting both limits. Latency is in seconds per question. The desktop Pareto view plots quality and cost. The [Explorer’s 3D view](../benchmark-results/frontiers.md) displays recorded measurements separately.
+
 ### Multi-objective search and recommendations
 
-The default Gittins trade-off is quality versus deployment cost. In this checkout,
-pass `objective_mode="multi", report_latency=True` to `ModelSelector` to include
-latency as a third search objective. Use `results.choose(max_latency_seconds=...)`
-to constrain deployment latency when choosing among those recommendations.
-The two-axis description below applies when `report_latency=False`.
+The following description covers the default two-objective search.
 
 Multi mode alternates between the CC-Gittins deployment and quality axes. Both directions share all observations. Warm observations determine the Gaussian plug-in calibration and expected continuation costs, which remain fixed. When both directions reach their numerical eta floors without an intervening observation, the selector keeps their current eta values and continues choosing unfinished configurations by Gittins index. Evaluation ends when a budget limits the next batch, the user stops the run, or all configurations complete the dataset.
 
@@ -231,7 +261,7 @@ Recommendations are the strict non-dominated set of `(accuracy_mean - beta × ac
 ```python
 results = ModelSelector(
     agent=MyAgent, models=models, eval_fn=eval_fn, dataset=dataset,
-    objective_mode="multi", max_search_cost_usd=10.0,
+    objective_mode="multi", max_search_cost_usd=10.0, upload=False,
 ).select_best()
 for candidate in results.get_recommendations():
     print(candidate.combo, candidate.conservative_accuracy, candidate.conservative_cost_usd)

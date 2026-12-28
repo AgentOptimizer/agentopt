@@ -379,7 +379,7 @@ def test_small_metrics_and_narrow_three_objective_plots():
             browser.close()
 
 
-@pytest.mark.parametrize("link", ["#hotpotqa", "#run-pending"])
+@pytest.mark.parametrize("link", ["#hotpotqa", "#run-pending", "#run-12345678-1111-4222-8333-123456789abc"])
 def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
     if os.environ.get("AGENTOPT_TEST_BROWSER") != "1":
         pytest.skip("requires Playwright and Chromium")
@@ -411,6 +411,11 @@ def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
             run = json.loads((docs / "assets/frontiers/data.json").read_text())["benchmarks"][0]
             run.update(id="run-pending", name="Submitted QA", group="Submitted runs",
                        submission_id="01234567-test", evaluated_cells=8, total_cells=8)
+            if link.startswith("#run-1234"):
+                run.update(id=link[1:], submission_id=link[5:])
+                page.evaluate("() => { window.deliver({benchmarks: []}); window.deliver = null; }")
+                page.get_by_text("Checking again", exact=False).wait_for(timeout=3000)
+                page.wait_for_function("() => !!window.deliver", timeout=5000)
             page.evaluate("data => window.deliver(data)", {"benchmarks": [run]})
             picker.locator("option").nth(8).wait_for(state="attached")
             expected = "MathQA" if link == "#hotpotqa" else "Submitted QA"
@@ -419,7 +424,8 @@ def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
             assert picker.locator("option:checked").text_content() == "Submitted QA"
             assert "8/8 cells" in page.locator("#bmeta").inner_text()
             assert "01234567" not in page.locator("#fr-app").inner_text()
-            assert "#run-pending" in page.url
+            assert "#" + run["id"] in page.url
+            assert page.get_by_role("button", name="Copy result link").is_visible()
         finally:
             browser.close()
 

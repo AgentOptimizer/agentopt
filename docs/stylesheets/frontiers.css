@@ -149,3 +149,15 @@
 #fr-app .notes a { color: var(--text); }
 #fr-app .err { padding: 24px 8px; color: var(--text-2); }
 #fr-app .coverage-note { color: var(--text); border-inline-start: 3px solid var(--accent); padding-inline-start: .65rem; margin: .55rem 0; font-size: 14px; line-height: 1.5; }
+
+#fr-app .run-receipt:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:6px 16px; margin:12px 0 8px; padding:9px 12px; font-size:14px;
+  background:var(--surface-2); border-radius:8px; color:var(--text-2);
+}
+#fr-app .run-receipt span::before {
+  content:""; display:inline-block; vertical-align:2px; margin-right:8px;
+  width:7px; height:7px; border-radius:50%; background:var(--accent);
+}
+#fr-app .run-receipt button { cursor:pointer; color:var(--accent); font-weight:600; }
+#fr-app .run-receipt button:hover { text-decoration:underline; }

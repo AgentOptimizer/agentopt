@@ -1,9 +1,10 @@
 # Run your own benchmark
 
-AgentOpt evaluates your agent on examples you supply, shows the current model
-recommendation as evaluation progresses, and lets you stop with the observations
-collected so far. You provide an agent, candidate models, input/answer pairs, and
-a scoring function. Your Python program passes the dataset directly to `ModelSelector`.
+Bring a workflow, candidate models, labeled examples and a scorer. Use the terminal for a single short answer or [connect a multi-role agent in Python](#connect-your-agent-and-display-live-results).
+
+Before a paid run, check that AgentOpt can [track token usage](../api/tracker.md) and [price each model](../api/selectors.md#custom-model-pricing). Gittins needs both. Examples here keep uploads off. The $1 search budget is a soft limit and scheduled calls can exceed it.
+
+For an online chart, [enable numerical sharing](../data-sharing.md#get-a-public-result-link) before running. Private traces are optional.
 
 ## Prepare examples and a scorer
 
@@ -18,13 +19,16 @@ pairs. For a text task, a JSONL file is a convenient way to store them:
 The terminal runner requires nonempty strings for both `input` and `expected`.
 Each line is one JSON object. Load the records and convert them to pairs before
 passing them to the selector; `dataset` does not accept a filename or a generator.
-For this format, the example runner below supplies a validated loader:
+The example runner supplies a validated loader and an exact-match scorer for short answers.
 
 ```python
-from agentopt.benchmark_runner import load_dataset
+from agentopt.benchmark_runner import load_dataset, eval_fn
 
 dataset = load_dataset("my_benchmark.jsonl")
 ```
+
+<details markdown>
+<summary>Custom loaders, scorers and score ranges</summary>
 
 For custom records, you can also load and score them in your application:
 
@@ -57,55 +61,22 @@ the expected answer and agent output. Convert CSV, Hugging Face, or other data
 sources into the same sequence of pairs. Use representative examples for model
 selection and a separate held-out set when reporting generalization performance.
 
+</details>
+
 ## Try a complete terminal run
 
-The repository includes
-[`benchmark_runner.py`](https://github.com/AgentOptimizer/agentopt/blob/main/src/agentopt/benchmark_runner.py)
-and a small illustrative dataset. From the repository root, install the checkout
-and the OpenAI SDK in a Python 3.12+ environment:
+Follow the [CLI setup](index.md#cli) to install the checkout and configure model access. From the repository root, replace the sample data with your own JSONL file. This calls the selected model providers.
 
 ```bash
-python -m pip install -e . openai
+agentopt-benchmark --dataset my_benchmark.jsonl --models gpt-4o-mini gpt-4.1-nano --max-search-cost-usd 1 --output results.json --no-upload --no-live-plot
 ```
 
-Before the first evaluation for a receiver, the runner shows two sharing options.
+The runner uses one model role and case-insensitive exact match after trimming whitespace. It reports progress and a single recommendation by default. Add `--objective-mode multi` for quality–cost alternatives. For a different scorer or a multi-step workflow, use Python below.
 
-1. **Numerical evaluation results** include model assignments, question IDs, scores, latency, costs and token usage.
-2. **Question and answer text** includes the original question, the inputs and visible outputs of tracked model calls, any recorded workflow events (including SQL results and fallbacks), and the final answer.
+Press **Ctrl+C** once to request a stop. Let scheduled work finish so the runner can write `results.json`. It saves traces beside the result under `traces/<run-id>/`. [Review sharing options](../data-sharing.md).
 
-The benchmark command writes traces under `traces/<run-id>/` beside the result JSON for all four sharing choices.
-
-Answer each question with `y` or `n`. On first use, Enter repeats the question. Answering `n` twice runs the evaluation locally. After both answers the runner remembers them for that receiver. Use `--review-sharing` to change them. CI needs saved choices for this receiver or explicit options for this run.
-
-Set `OPENAI_API_KEY` in your environment. The following command makes real API
-calls; replace the model names with ones available to your account:
-
-```bash
-agentopt-benchmark \
-  --dataset examples/selection/benchmark_sample.jsonl \
-  --models gpt-4o-mini gpt-4.1-nano \
-  --output results.json
-```
-
-From a checkout, `python examples/selection/benchmark_runner.py` accepts the same arguments.
-
-| For this run | Append to the command |
-| --- | --- |
-| Show the frontier in the Explorer using metrics only | `--confirm-sharing --share-numerical-results --no-share-text` |
-| Also share questions, model inputs and outputs, workflow records and final answers privately | `--confirm-sharing --share-numerical-results --share-text` |
-| Evaluate and save results locally | `--no-upload` |
-
-The runner uses one model node and the exact-match scorer above. Its sample data
-illustrates the file format and controls; it is not a benchmark for comparing
-model quality. Replace `--dataset` with your own JSONL file. For a multi-step
-agent, use the Python integration below and provide candidates for each node.
-
-As work finishes, the terminal displays the evaluation count, search spending,
-and current recommendation. Press **Ctrl+C** to request a stop. The runner waits
-for scheduled work to finish and saves the final result to `results.json`,
-including when you stop before any recommendation is available. Keep the process
-running while it finishes that work; force-quitting bypasses this save step.
-
+<details markdown>
+<summary>If a run fails</summary>
 
 If authentication, rate limits, model calls, or scoring fail, the runner prints
 an English error and exits with a nonzero status. Correct the credentials,
@@ -120,32 +91,11 @@ failed or unfinished work and its charges may be missing. If no snapshot is
 available, or saving fails, the terminal explicitly says no results were saved.
 Partial results are for inspection, not a resumable checkpoint.
 
-Useful variations, appended to the command above:
-
-| What you want | Arguments |
-|---|---|
-| Accuracy/cost alternatives | `--objective-mode multi` |
-| Random shared questions, about 20% of the dataset | `--method random_questions --evaluation-fraction 0.2` |
-| Random complete configurations, about half of the candidates | `--method random_configurations --evaluation-fraction 0.5` |
-| UCB with an evaluation allowance | `--method ucb --evaluation-fraction 0.5` |
-| Gittins with a soft search-dollar limit | `--max-search-cost-usd 1.0` |
-| End automatically on single-objective Gittins advice | `--stop-on-recommendation` |
+</details>
 
 ## Watch the estimated Pareto frontier
 
-The standard installation includes Matplotlib for live plots. With
-`--objective-mode multi`, a local interactive terminal opens the window
-automatically when a desktop Matplotlib backend is available. Use
-`--no-live-plot` for terminal output only, or request the window explicitly:
-
-```bash
-python -m pip install -e . openai
-python examples/selection/benchmark_runner.py \
-  --dataset my_benchmark.jsonl \
-  --models gpt-4o-mini gpt-4.1-nano \
-  --objective-mode multi --live-plot \
-  --output results.json
-```
+For a desktop quality–cost chart, replace `--no-live-plot` in the terminal command with `--objective-mode multi --live-plot`. The standard installation includes Matplotlib. The window needs a desktop backend.
 
 This command calls the selected model APIs. The window shows completed
 evaluations as a percentage of all model combinations × benchmark questions,
@@ -159,6 +109,9 @@ within the scorer's configured range. The selector uses the original estimates
 for ranking. Once every question for a configuration has been tested, its point
 shows its measured means.
 
+<details markdown>
+<summary>See the recorded HotpotQA windows and chart controls</summary>
+
 These two windows replay the same 100 planner–solver assignments on 200 HotpotQA questions. Each search reveals recorded token-level F1 and cost only for the assignment and question it selects. The spend shown is the historical cost of those evaluations.
 
 ![Gittins rank history with two recommendation cards and the first suggested stop](../assets/hotpotqa-single-ui.png)
@@ -169,12 +122,6 @@ In single-objective mode the two curves track ranks. At each checkpoint a differ
 
 In multi-objective mode the cards run from lowest to highest estimated deployment cost. The chart discounts quality and adds a cost allowance for configurations with untested questions. The header counts evaluated cells across the entire matrix; each card counts questions for just that assignment. Here the search used 50% of the matrix, but the first card already shows 200/200 questions.
 
-A single cost/score location sits near the left edge at its score level. Only its actual price is labeled.
-The spend card shows `$0` for zero and `<$0.0001` for positive spend below that threshold.
-Reopening a single-objective Gittins checkpoint rebuilds the recommended-score history
-from saved evaluations. An unchanged checkpoint reuses its previous submission for the
-same receiver and sharing settings. New observations can still queue a new snapshot.
-
 The header names the selection algorithm. Click a point or its number to
 highlight the corresponding recommendation and bring its card into view.
 The chart automatically fits the frontier. Short lines connect crowded labels
@@ -184,6 +131,8 @@ For five or more coincident combinations, click the count beside the point to se
 returns to the full list.
 Scroll or drag the scrollbar in the recommendations panel to browse longer lists.
 
+</details>
+
 **Pause** holds the search after the current evaluation batch; **Continue**
 resumes it; **Finish** requests a final result after scheduled work completes.
 Closing the window also requests a finish. The saved JSON contains the final
@@ -192,60 +141,14 @@ the JSON report is not a restart file. Gittins separately saves each successful
 cell to a SQLite checkpoint. Re-running the same command restores saved work;
 Finish and window close keep that checkpoint. The final figure is saved beside the result JSON. Use `--plot-output` to choose a different path.
 
-For an agent with multiple model roles, use the same view with your own
-`ModelSelector`. With a `MyAgent` class from the
-[Quick Start](quickstart.md), and the `dataset` and `eval_fn` above:
-
-```python
-from agentopt import ModelSelector
-
-selector = ModelSelector(
-    agent=MyAgent,
-    models={
-        "planner": ["gpt-4o-mini", "gpt-4.1-nano"],
-        "solver": ["gpt-4o-mini", "gpt-4.1-nano"],
-    },
-    dataset=dataset,
-    eval_fn=eval_fn,
-    method="gittins",
-    objective_mode="multi",
-    batch_size=4,                 # questions per configuration in warm-up and per search batch
-)
-results = selector.select_best(
-    warm_start_max_concurrent=12, # optional warm-up slots across configurations (default: batch_size)
-)
-```
-
-On a local desktop, the benchmark command and Python selectors open a live window.
-The single-objective chart tracks the two highest-ranked assignments at each
-checkpoint. The cards identify the current assignments and their question counts.
-Multi-objective runs show the quality–cost frontier. Headless jobs and worker
-threads run without a window. Use `selector.select_best(show_ui=False)`
-to disable it, or `show_ui=True` to request it explicitly. Both UI modes honor
-the same execution settings. The existing `LiveParetoPlot.run(selector, ...)`
-API remains available for custom views. The automatically created window
-offers **Open results** and **Open folder** for the JSON and selection plot saved
-in the run folder alongside `traces/`.
-
-Warm-up samples the same seeded questions at every concurrency level. Parallel
-warm-up fills each free slot across configurations and saves completed cells
-individually when checkpointing is enabled. Pause and Finish take effect at the
-next safe boundary after in-flight cells finish. Adaptive search starts only after all warm-up cells finish. With a dollar limit, warm-up starts with a single probe and reserves the observed average charge for each in-flight cell (per configuration when available, otherwise pooled). Actual charges can exceed the estimates. Later, each adaptive batch can evaluate all its questions concurrently.
-Set `max_concurrent` in `select_best()` to limit both phases, for example when sharing a provider quota.
-The recommendations use the agent's actual calls and the supplied benchmark;
-they are estimates until the benchmark is fully evaluated.
-
-Small datasets can make a fraction too small to fund a warm start or even one
-complete random sampling unit. See the allowance rules below. Run `python
-examples/selection/benchmark_runner.py --help` for the runner's options; the
-Python API exposes further controls.
+In Python, pass `show_ui=True` to `select_best()` on the main thread with a desktop backend. Use `show_ui=False` for scripts and headless jobs. The desktop chart shows quality and cost even when using the [source build’s optional third objective](../api/selectors.md#latency-support).
 
 ## Connect your agent and display live results
 
 An agent is a class with `__init__(self, models)` and `run(self, input_data)`;
 `models` contains the selected candidate for each node. No AgentOpt base class is
 required. The [Quick Start](quickstart.md) defines a two-step `MyAgent` using this
-interface. With that class and the dataset/scorer above:
+interface. With that class and the dataset and scorer above, the following example prints progress in the terminal. Set `show_ui=True` for the desktop view.
 
 ```python
 from pathlib import Path
@@ -253,7 +156,7 @@ from threading import Event
 from agentopt import ModelSelector
 
 stop = Event()
-objective_mode = "single"  # use "multi" for accuracy/cost alternatives
+objective_mode = "multi"  # use "single" for one recommendation
 
 selector = ModelSelector(
     agent=MyAgent,
@@ -263,7 +166,7 @@ selector = ModelSelector(
     },
     dataset=dataset,
     eval_fn=eval_fn,
-    objective_mode=objective_mode,
+    objective_mode=objective_mode, upload=False, max_search_cost_usd=1.0,
 )
 
 def show_progress(snapshot):
@@ -285,11 +188,14 @@ def show_progress(snapshot):
         print("Finished:", snapshot.stop_reason)
 
 results = selector.select_best(
-    parallel=True, max_concurrent=4,
+    parallel=True, max_concurrent=4, show_ui=False,
     on_update=show_progress, stop_event=stop,
 )
 Path("results.json").write_text(results.model_dump_json(indent=2), encoding="utf-8")
 ```
+
+<details markdown>
+<summary>Callbacks, update timing and deployment preferences</summary>
 
 To connect a Stop button, run selection in a worker thread and have the button
 call `stop.set()` or `selector.request_stop()`. The callback executes in the
@@ -326,6 +232,8 @@ if chosen is not None:
 These estimates describe the supplied benchmark. A live recommendation can
 change and is not a guarantee of future performance.
 
+</details>
+
 ## Stop and keep the result
 
 All supported methods allow a user stop. Stopping is cooperative: the currently
@@ -361,6 +269,9 @@ shows the restored state rather than replaying old progress on screen.
 Python also checkpoints Gittins automatically in both objective modes, with or
 without a live window. Run from the same working directory and inspect
 `selector.checkpoint_path` for the database under `.agentopt_cache/checkpoints/`.
+<details markdown>
+<summary>Checkpoint identity, budget changes and recovery</summary>
+
 The default key includes the Python agent and scoring definitions and serializable class settings. Give external
 prompts, tool settings and custom provider endpoints a stable `checkpoint_id`
 and update it when they change. When a callable captures opaque runtime state,
@@ -372,10 +283,11 @@ and runs without persistence. For a specific location and workflow version:
 selector = ModelSelector(
     agent=MyAgent, models=models, dataset=dataset, eval_fn=eval_fn,
     method="gittins", objective_mode="multi", seed=42,
+    upload=False, max_search_cost_usd=1.0,
     checkpoint_path="selection.sqlite3",
     checkpoint_id="my-workflow-and-evaluator-v1",
 )
-results = selector.select_best()
+results = selector.select_best(show_ui=False)
 ```
 
 The checkpoint checks dataset contents and order, ordered model specifications,
@@ -425,102 +337,18 @@ disable saving and reuse. Other selection algorithms do not yet support this.
 [Disk caching](../concepts/caching.md) is separate: it reuses identical LLM
 responses, whereas a checkpoint restores evaluated cells and selection state.
 
+</details>
+
 ## Choose an algorithm and change defaults
 
-The default is `method="auto"`, `objective_mode="single"`: Gittins recommends
-one configuration, with `cost_scaling_factor=1e-4` for search cost and no
-deployment cost or latency penalty. A budget is optional. Without a user stop or
-an explicit limit, single-objective Gittins and both random methods can evaluate
-the full finite grid. Multi-objective Gittins also has an algorithmic termination
-rule.
+Start with `method="auto"` for Gittins. [Compare algorithms](../api/benchmark-settings.md#choose-an-algorithm-and-change-defaults) before changing the method.
 
-| `method` | Single objective | Multiple objectives |
-|---|---|---|
-| `auto`, `gittins` | Gittins winner | Gittins accuracy/cost recommendation set |
-| `random_configurations` | Random complete configurations | Same sampling, empirical accuracy/cost alternatives |
-| `random_questions` | Shared random questions across all configurations | Same sampling, empirical accuracy/cost alternatives |
-| `ucb` | UCB adaptive evaluations | Unsupported |
-| `bayesian` | Bayesian optimization of complete configurations | Unsupported |
+<a id="set-an-evaluation-allowance-or-dollar-limit"></a>
+<a id="tune-behavior-beyond-budgets"></a>
 
-`random` is a single-mode alias for `random_configurations`; `matrix_ucb` is an
-alias for `ucb`. Bayesian optimization requires `python -m pip install
-"agentopt-py[bayesian]"` (or `python -m pip install -e '.[bayesian]'` in a checkout).
-Gittins, random, and UCB are included in the standard installation.
+- [Set a search budget](../api/benchmark-settings.md#set-an-evaluation-allowance-or-dollar-limit)
+- [Tune parallelism and other settings](../api/benchmark-settings.md#tune-behavior-beyond-budgets)
 
-### Set an evaluation allowance or dollar limit
+<a id="contribute-a-benchmark-example"></a>
 
-Let K be the number of model configurations and N the number of examples. One
-cell is one evaluation of a configuration on a question; the full grid has K × N
-cells. For two nodes with two candidates each, K is four.
-
-| Method | Fraction parameter and default | Allowed dollar limit |
-|---|---|---|
-| Gittins | `observation_budget_fraction=1.0` of K × N cells | `max_search_cost_usd=None` by default |
-| Random configurations | `observation_budget_fraction=1.0`, spent on whole N-question configurations | None; actual spending is reported |
-| Random questions | `observation_budget_fraction=1.0`, spent on whole K-configuration question sweeps | None; actual spending is reported |
-| UCB | `observation_budget_fraction=1.0` of K × N cells | `max_search_cost_usd=None` by default |
-| Bayesian optimization | `sample_fraction=0.25` of K configurations, at least two when available | `max_search_cost_usd=None` by default |
-
-A 20% cell allowance does not generally mean 20% of distinct questions. For
-`random_questions`, it means approximately 20% of questions shared by every
-configuration; for `random_configurations`, approximately 20% of configurations,
-each evaluated on every question. Fractions round up to cells, and random methods
-only start whole units that fit, so some allowance may remain unused.
-
-Gittins and random methods also accept `max_total_question_evaluations`, combined
-with the fractional cap. Gittins must have enough cells for its warm start:
-K × `min(batch_size, N)`. Random methods require enough cells for at
-least one whole configuration or shared-question sweep. A tiny dollar limit can
-stop Gittins during warm start, before any recommendation is available.
-
-Dollar limits apply to new non-cached search charges and are **soft**: scheduled
-work can overshoot. Gittins compares recorded cell charges and its next batch
-estimate in decimal USD. A batch whose estimated cost exactly matches the
-remaining positive budget can start. Inspect `selection_cost` and `search_cost_overshoot_usd`.
-Random methods do not accept `max_search_cost_usd`. All methods can use user
-stopping with or without an evaluation allowance.
-
-### Tune behavior beyond budgets
-
-Pass selector parameters to `ModelSelector(...)`; pass execution controls to
-`select_best(...)`.
-
-| Control | Default and effect |
-|---|---|
-| `models`, `dataset`, `eval_fn` | You supply the search space, examples, and quality metric. |
-| Gittins `cost_scaling_factor` | `1e-4`, single mode only. Scales raw USD search evaluation cost in its index/stopping calculation; it is not a dollar cap. |
-| `lambda_cost`, `lambda_latency` | Both `0.0`, single mode only. Penalize normalized deployment cost/latency in the final scalar objective. These are separate from `cost_scaling_factor`. |
-| Gittins `stop_on_recommendation` | `False`. Set `True` for automatic stopping on single-objective advice. |
-| Gittins `batch_size` | Defaults to `4` for both initial questions per configuration and questions per adaptive visit. A smaller adaptive batch gives more frequent updates and stop checks. |
-| `select_best(parallel=False, max_concurrent=20)` | Execution defaults. The runner uses parallel evaluation with a limit of four. UCB uses `max_concurrent` for both its batch size and concurrency and ignores `parallel`. |
-| `seed` | Gittins/random default `42`; UCB defaults to `None`. Controls selection sampling, not model-provider randomness. Bayesian optimization has no selector `seed` argument. |
-| `score_bounds` | Gittins/random default `(0.0, 1.0)`. Must contain every score returned by the scorer. |
-| `model_prices` | Optional mapping of model name to `input_price` and `output_price`, in USD per million tokens. Supply it for unknown models or price overrides. |
-| `tracker` | Optional `LLMTracker`, for example with a `cache_dir` for disk caching. |
-
-Gittins and random selectors require tracked token usage and known nonnegative
-prices for every evaluated workflow. Changing the scorer or agent must preserve
-that tracking. The [selector API reference](../api/selectors.md) also documents
-Gittins' prior/noise settings, recommendation conservatism, multi-objective
-search parameters, UCB exploration parameter `a`, and Bayesian `batch_size`.
-
-## Contribute a benchmark example
-
-To share an integration with other users, open a pull request to the
-[AgentOpt repository](https://github.com/AgentOptimizer/agentopt) with:
-
-1. A runnable example under `examples/selection/`, with the agent, data loading,
-   and scoring code. Use `local/` for a framework-specific local integration.
-2. A small redistributable sample or instructions to obtain the dataset, its
-   source and license, and the split used for selection and final evaluation.
-3. A README entry giving the installation steps, credential environment-variable
-   names, run command, candidate models, metric, and evaluation limits. Include
-   how to see progress, stop, and inspect the saved result.
-4. Reproduction details for any reported results: dataset version, model IDs,
-   selector parameters and seeds where supported, pricing assumptions, and
-   whether cached responses were used.
-
-Keep credentials out of the example and distinguish illustrative output from
-measured results. Test data loading and scoring on the small sample; any automated
-tests should be able to run without paid model calls. You do not need to contribute
-a pull request to run your own private benchmark.
+[Contribute a benchmark example](../api/benchmark-settings.md#contribute-a-benchmark-example)

@@ -1,10 +1,10 @@
 # AgentOpt evaluation reference
 
-Apply the approval and local-only rules in [SKILL.md](../SKILL.md) before running examples. Paths under docs, examples or src refer to the AgentOpt source checkout.
+Apply the approval and per-run sharing rules in [SKILL.md](../SKILL.md) before running examples. Paths under docs, examples or src refer to the AgentOpt source checkout.
 
 ## Run the user's workflow
 
-Use the user's four verified inputs after approval. Here `MyAgent`, `models`, `dataset` and `eval_fn` come from the project or a thin adapter. Set `approved_budget_usd` to the agreed positive search allowance for paid work. Use a fresh output directory. The example below returns a quality–cost frontier.
+Use the user's four verified inputs after approval. Here `MyAgent`, `models`, `dataset` and `eval_fn` come from the project or a thin adapter. Set `approved_benchmark_name` to the display name confirmed in the plan. Set `approved_budget_usd` to the agreed positive search allowance for paid work. Use a fresh output directory. The example below returns a quality–cost frontier. It runs locally. Replace `upload=False` only for approved categories using the explicit settings in [SKILL.md](../SKILL.md).
 
 ```python
 from agentopt import ModelSelector
@@ -13,6 +13,7 @@ selector = ModelSelector(
     agent=MyAgent,
     models=models,
     dataset=dataset,
+    benchmark_name=approved_benchmark_name,
     eval_fn=eval_fn,
     method="auto",
     objective_mode="multi",

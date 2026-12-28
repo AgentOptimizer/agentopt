@@ -181,11 +181,14 @@ from agentopt import CallRecord
 
 ## Use with `ModelSelector`
 
-`ModelSelector` instances accept a `tracker=` kwarg. By default they construct one internally and call `start()` in the constructor / `stop()` when `select_best()` returns. Pass your own when you want to share a cache across runs, point at a daemon, or post-process the records after selection completes:
+`ModelSelector` instances accept a `tracker=` kwarg. By default the selector creates a tracker when selection runs, starts it before evaluation and stops it when the search ends. Pass your own when you want to share a cache across runs, point at a daemon, or post-process the records after selection completes:
 
 ```python
 tracker = LLMTracker(cache_dir="./shared_cache")
-selector = ModelSelector(agent=..., models=..., tracker=tracker, ...)
+selector = ModelSelector(
+    agent=MyAgent, models=models, dataset=dataset, eval_fn=eval_fn,
+    tracker=tracker, upload=False, max_search_cost_usd=1.0,
+)
 results = selector.select_best()
 # tracker has been stopped, but records remain queryable:
 print(tracker.get_usage())

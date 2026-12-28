@@ -69,7 +69,9 @@ nav:
       - Tracking Internals: concepts/how-it-works.md
       - Interception Architecture: api/proxy.md
       - Parallel Evaluation: concepts/parallelism.md
-    - Data Sharing: submission-format.md
+      - Benchmark Settings: api/benchmark-settings.md
+      - Submission Format: submission-format.md
+    - Data Sharing: data-sharing.md
   - Research:
     - Research overview: research.md
     - Benchmark Results: benchmark-results/index.md

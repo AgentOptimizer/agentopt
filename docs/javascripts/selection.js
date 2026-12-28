@@ -33,6 +33,17 @@
     const prompt = button.closest('.ao-copybox').querySelector('.ao-instruction').textContent.trim();
     window.copyAgentOpt(button, prompt);
   });
+  const demo = q('#walkthrough');
+  if (demo) {
+    all('.ao-chapters button').forEach(button => {
+      button.addEventListener('click', () => {
+        demo.currentTime = Number(button.dataset.seek);
+        demo.scrollIntoView({block: 'center'});
+        demo.focus({preventScroll: true});
+        demo.play().catch(() => demo.focus());
+      });
+    });
+  }
   if(q('.ao-tabs')){
     function switchRoute(){
       // Search results and heading permalinks can target content inside a hidden route.

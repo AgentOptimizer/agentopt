@@ -2,6 +2,10 @@
 
 ## Quick Install
 
+The [Python Quick Start](quickstart.md) uses the OpenAI SDK with the published package. In your project environment, run `python -m pip install "agentopt-py==0.2.0" openai`. Set `OPENAI_API_KEY` locally. For another provider, install its own SDK alongside the base package below.
+
+The source checkout also supports [optional three-objective Gittins search](../api/selectors.md#latency-support). Check the installed API before using that option.
+
 === "pip"
 
     ```bash

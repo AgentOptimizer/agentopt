@@ -40,6 +40,8 @@ def submit_sdk_result(result, *, name, endpoint, checkpoint=False, restored_only
     directory = Path.home() / ".agentopt" / "submissions"
     directory.mkdir(parents=True, exist_ok=True)
     def save(document):
+        nonlocal doc
+        doc = document
         path = directory / (document["submission_id"] + ".json")
         save_json(path, document)
         print(f"Local submission: {path}", flush=True)
@@ -47,6 +49,37 @@ def submit_sdk_result(result, *, name, endpoint, checkpoint=False, restored_only
     queued = enqueue_submission(doc, endpoint=endpoint, checkpoint=checkpoint, save_local=save,
                                 previous_files=directory.glob("*.json") if restored_only else ())
     print("Queued background upload." if queued else "Unchanged checkpoint; no new upload.", flush=True)
+    show_delivery(result, doc, endpoint)
+
+
+def explorer_url(document, destination):
+    """Only advertise known Explorer routes for plottable numerical runs."""
+    from .submission_projection import explorer_run
+
+    if destination == TEAM_SUBMISSION_URL and document["consent"].get("notice_version") == PUBLIC_NOTICE:
+        site = "https://agentoptimizer.github.io/agentopt"
+    elif destination.isdecimal():
+        site = f"http://127.0.0.1:{destination}"
+    else:
+        return None
+    run = explorer_run(document)
+    if run:
+        return f"{site}/benchmark-results/frontiers/#{run['id']}"
+    return None
+
+
+def show_delivery(result, document, destination):
+    sid = document["submission_id"]
+    result.submission_id = sid
+    result.explorer_url = explorer_url(document, destination)
+    print(f"Check delivery: agentopt upload-status {sid}", flush=True)
+    if result.explorer_url:
+        label = "Local Explorer (requires --explorer-site)" if destination.isdecimal() else "Public Pareto Explorer"
+        print(f"{label} once available: {result.explorer_url}", flush=True)
+    elif not document["consent"]["numerical_results"]:
+        print("Private submission only. No public result link.", flush=True)
+    else:
+        print("No Explorer link for this receiver or result. Keep the local results.", flush=True)
 
 
 class SubmissionUploadError(RuntimeError):

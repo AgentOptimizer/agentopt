@@ -22,7 +22,8 @@ def on_files(files, config, **kwargs):
 
 def on_page_content(html, page, config, **kwargs):
     if page.file.src_uri == "getting-started/index.md" and not config.use_directory_urls:
-        return html.replace('href="../benchmark-results/frontiers/"', 'href="../benchmark-results/frontiers.html"')
+        html = html.replace('href="../benchmark-results/frontiers/"', 'href="../benchmark-results/frontiers.html"')
+        return html.replace('href="../data-sharing/"', 'href="../data-sharing.html"')
     if page.file.src_uri == "index.md":
         if not config.use_directory_urls:
             html = html.replace('href="blog/"', 'href="blog/index.html"')

@@ -31,6 +31,14 @@ def test_explorer_data_source(monkeypatch, directory_urls, feed, embedded):
     assert ('data-runs-src=' in html) == bool(feed)
 
 
+def test_sharing_link_in_setup_works_in_both_builds():
+    page = SimpleNamespace(file=SimpleNamespace(src_uri="getting-started/index.md"))
+    source = (ROOT / "docs" / page.file.src_uri).read_text(encoding="utf-8")
+    for directory_urls, target in [(True, "../data-sharing/"), (False, "../data-sharing.html")]:
+        html = on_page_content(source, page, SimpleNamespace(use_directory_urls=directory_urls))
+        assert f'href="{target}">See all fields</a>' in html
+
+
 def test_build_includes_raw_agent_guides(tmp_path):
     config = SimpleNamespace(config_file_path=ROOT / "mkdocs.yml", site_dir=tmp_path)
     on_post_build(config)

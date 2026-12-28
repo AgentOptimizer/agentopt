@@ -44,7 +44,7 @@ nav:
   - Home: index.md
   - Pareto Explorer: benchmark-results/frontiers.md
   - Getting Started:
-    - Setup options: getting-started/index.md
+    - Overview: getting-started/index.md
     - Installation: getting-started/installation.md
     - Quick Start: getting-started/quickstart.md
     - Run Your Benchmark: getting-started/your-benchmark.md

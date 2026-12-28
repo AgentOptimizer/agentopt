@@ -1,7 +1,6 @@
 ---
 title: Getting Started
 hide:
-  - navigation
   - toc
   - footer
 ---

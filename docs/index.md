@@ -15,7 +15,6 @@ hide:
 <a class="ao-btn" href="getting-started/">Get Started <span aria-hidden="true">→</span></a>
 <a href="benchmark-results/frontiers/">Explore Pareto Frontiers <span aria-hidden="true">↗</span></a>
 </div>
-<p class="ao-start-hint">Paste one prompt into your coding agent to start.</p>
 <nav class="ao-resources" aria-label="Project resources">
   <div class="ao-papers">
     <span class="ao-reports">

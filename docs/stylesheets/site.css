@@ -63,7 +63,6 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 .md-typeset .ao-shortcuts .ao-btn{color:white;background:#4f46e5;border-color:transparent}
 .md-typeset .ao-shortcuts .ao-btn:hover{color:white;background:#3831bd;border-color:transparent}
 .ao-shortcuts span{font-size:19px;line-height:1}
-.md-typeset .ao-start-hint{font-size:14px;margin:16px 0 0;color:var(--muted);text-wrap:balance}
 .ao-copybox{border:1px solid var(--rule);border-radius:14px;padding:19px 21px;background:color-mix(in srgb,var(--wash) 50%,var(--surface))}
 .md-typeset p.ao-instruction{font-family:"Cascadia Mono",Consolas,monospace;font-size:14.5px;line-height:1.58;margin:0 0 18px;overflow-wrap:anywhere;color:var(--ink);user-select:all}
 .ao-actions{gap:13px}
@@ -91,12 +90,11 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 .md-typeset .grid.cards>ul>li{border-color:var(--rule);border-radius:12px}
 .md-typeset .md-button{border-radius:8px;font-size:15px;margin-bottom:5px}
 .md-typeset .md-button:hover{text-decoration:none}
-.ao-start{max-width:1120px;margin:18px auto}
-.md-typeset .ao-start h1,.md-typeset:has(#fr-app)>h1{font-size:clamp(36px,3.6vw,52px);line-height:1.1;letter-spacing:-.047em;margin:0 0 16px}
+.md-typeset:has(#fr-app)>h1{font-size:clamp(36px,3.6vw,52px);line-height:1.1;letter-spacing:-.047em;margin:0 0 16px}
 .ao-tabs{border-bottom:1px solid var(--rule);margin:22px 0 32px;gap:24px}
 .ao-tabs button{border:0;background:transparent;font:600 16px "Segoe UI",sans-serif;padding:13px 3px;cursor:pointer;color:var(--muted);border-bottom:3px solid transparent}
 .ao-tabs button[aria-pressed=true],.ao-tabs button:hover{color:var(--violet);border-color:var(--violet)}
-.ao-setup{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);align-items:start;gap:clamp(32px,6vw,88px);padding-bottom:38px;border-bottom:1px solid var(--rule)}
+.ao-setup{display:grid;grid-template-columns:minmax(0,1fr) 29%;align-items:start;gap:4%;padding-bottom:38px;border-bottom:1px solid var(--rule)}
 .md-typeset .ao-route h2,.md-typeset .ao-check h3:first-child{margin-top:0}
 .md-typeset .ao-route h2{font-size:29px}
 .md-typeset .ao-route p{margin-top:.6em}
@@ -132,7 +130,6 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 .ao-check{border-left:0;border-top:1px solid var(--rule);padding:20px 0 0}
 .ao-walk{display:block;padding:22px 0}.md-typeset .ao-walk h2{margin-bottom:20px}
 .ao-end .md-grid{padding:12px 16px}
-.ao-start{margin:0}
 }
 @media(max-width:560px){
 .md-main__inner{width:100%}.md-content__inner{padding-top:1rem}.md-typeset .ao-pitch h1{font-size:clamp(37px,10vw,48px)}
@@ -140,7 +137,6 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 .md-typeset .ao-intro{padding:22px 0 34px}
 .ao-shortcuts{margin:24px auto 0;max-width:290px;gap:10px}
 .md-typeset .ao-shortcuts a{width:100%;min-height:45px;font-size:15px}
-.md-typeset .ao-start-hint{font-size:13px;margin:14px auto 0}
 .md-typeset .ao-start>p:first-of-type{margin:10px 0 12px}
 .md-typeset .ao-start h1{margin-bottom:10px}
 .md-typeset .ao-route h2{margin-bottom:10px;font-size:26px}
@@ -161,7 +157,7 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 #fr-app .viewbar{border-radius:12px}
 #fr-app .viewbar button{border-radius:8px}
 }
-@media(min-width:960px) and (max-width:1220px){.ao-top label[for=__drawer]{display:block}}
+@media(min-width:960px) and (max-width:76.23em){.ao-top label[for=__drawer]{display:block}}
 @media(max-width:76.23em){
 .md-sidebar--primary .md-nav .md-nav__title{background:#272645;color:white}
 .md-sidebar--primary .md-nav--primary>.md-nav__title{font-size:0}

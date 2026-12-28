@@ -361,6 +361,14 @@ def test_small_metrics_and_narrow_three_objective_plots():
                   return plot.scrollWidth <= plot.clientWidth && [...plot.querySelectorAll('.pw')].every(
                     panel => panel.querySelector('svg.chart').getBoundingClientRect().width <= panel.clientWidth + 1);
                 }""", timeout=3000)
+                assert page.locator(".projections .pw").evaluate_all("""panels =>
+                    panels.length === 3 && panels.every(panel => {
+                        const svg = panel.querySelector('svg.chart');
+                        const rect = svg.querySelector('clipPath rect');
+                        const right = new DOMPoint(rect.x.baseVal.value + rect.width.baseVal.value, 0)
+                            .matrixTransform(svg.getScreenCTM()).x;
+                        return right + 5 <= panel.querySelector('.full-view').getBoundingClientRect().left;
+                    })""")
             for index, model in enumerate(("zero", "small", "tied")):
                 page.locator("#fl .fi").nth(index).click()
                 assert page.locator("#sel dd").inner_text() == model
@@ -412,5 +420,79 @@ def test_slow_feed_keeps_paper_usable_and_resolves_submission_link(link):
             assert "8/8 cells" in page.locator("#bmeta").inner_text()
             assert "01234567" not in page.locator("#fr-app").inner_text()
             assert "#run-pending" in page.url
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_setup_heading_links_and_manual_copy_fallback():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            page.route("http://setup.test/**", lambda r: r.fulfill(content_type="text/html", body="""
+                <div class="ao-tabs"><button data-route="agent">Agent</button></div>
+                <section class="ao-route" id="agent"><a data-guide href="../start.md"></a>
+                  <div class="ao-copybox"><p class="ao-instruction">See <span data-start-url></span></p>
+                  <button class="ao-copy">Copy</button></div></section>
+                <section class="ao-route" id="python"><h2 id="sample-python">Python</h2></section>
+                <section class="ao-route" id="cli"><h2 id="sample-cli">CLI</h2></section>"""))
+            page.goto("http://setup.test/agentopt/getting-started/#sample-python")
+            page.add_script_tag(path=docs / "javascripts/selection.js")
+            assert page.locator("#sample-python").is_visible()
+            page.evaluate("location.hash = 'sample-cli'")
+            page.wait_for_selector("#sample-cli")
+            page.click("[data-route=agent]")
+            page.evaluate("""() => {
+              Object.defineProperty(navigator, 'clipboard', {value: undefined});
+              document.execCommand = () => { throw new Error('disabled') };
+            }""")
+            page.click(".ao-copy")
+            assert page.locator("textarea").input_value() == "See http://setup.test/agentopt/start.md"
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_explorer_embedded_data_and_partial_feed():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    paper = json.loads((docs / "assets/frontiers/data.json").read_bytes())["benchmarks"]
+    run = dict(paper[0], id="run-ok", group="Submitted runs", submission_id="ok",
+               evaluated_cells=20000, total_cells=20000, results_kind="complete")
+    bad = dict(run, id="run-partial", frontier=[0], configs=[["bad", [0, 1], .7, None, 1]])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.set_default_timeout(5000)
+            page.route("http://explorer.test/page", lambda r: r.fulfill(
+                content_type="text/html", body='<meta charset="utf-8"><div id="fr-app" data-runs-src="/runs"></div>'
+                '<script type="application/json" id="ao-measurements">' +
+                json.dumps({"benchmarks": paper}) + '</script>'))
+            page.route("http://explorer.test/runs", lambda r: r.fulfill(json={
+                "benchmarks": [None, bad, run, run]}))
+            page.goto("http://explorer.test/page#run-ok")
+            page.evaluate("""() => {
+                Object.defineProperty(navigator, 'clipboard', {
+                    value: {writeText: text => { window.copied = JSON.parse(text); }}
+                });
+            }""")
+            page.add_script_tag(path=docs / "javascripts/selection.js")
+            page.add_script_tag(path=docs / "javascripts/frontiers.js")
+            picker = page.get_by_role("combobox", name="Benchmark")
+            picker.locator("option").nth(len(paper)).wait_for(state="attached")
+            assert picker.locator("option").count() == len(paper) + 1
+            assert "20,000/20,000" in picker.locator("option:checked").inner_text()
+            assert "skipped" in page.get_by_role("status").inner_text()
+            page.click("#sel .ao-small")
+            assert set(page.evaluate("window.copied")) == {"planner", "solver"}
+            picker.select_option(label="MathQA")
+            assert picker.input_value() == "1"
         finally:
             browser.close()

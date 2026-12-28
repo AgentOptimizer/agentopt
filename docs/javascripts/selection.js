@@ -2,8 +2,6 @@
   'use strict';
   const q = s => document.querySelector(s);
   const all = s => [...document.querySelectorAll(s)];
-  const source = q('#ao-measurements');
-  if (source) window.agentOptExamples = JSON.parse(source.textContent);
   // Keep the project prefix on Pages and resolve local previews on this machine.
   const start = q('[data-start-url]');
   const guide = q('a[data-guide]');
@@ -20,9 +18,12 @@
       field.readOnly = true;
       field.setAttribute('aria-label', 'Copy this text');
       field.value = text;
-      button.parentElement.after(field);
+      button.after(field);
+      field.focus();
       field.select();
-      if (document.execCommand('copy')) { field.remove(); label.textContent = 'Copied!'; }
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch { /* Manual copy below */ }
+      if (copied) { field.remove(); button.focus({preventScroll:true}); label.textContent = 'Copied!'; }
       else { label.textContent = 'Select text below'; field.onblur=()=>field.remove(); }
     }
     clearTimeout(button.timer);
@@ -34,9 +35,15 @@
   });
   if(q('.ao-tabs')){
     function switchRoute(){
-      const route = ['#cli','#python'].includes(location.hash) ? location.hash.slice(1) : 'agent';
+      // Search results and heading permalinks can target content inside a hidden route.
+      let id = location.hash.slice(1);
+      try { id = decodeURIComponent(id); } catch { /* Treat malformed hashes as unknown. */ }
+      const target = document.getElementById(id);
+      const section = target?.closest('.ao-route');
+      const route = section?.id || 'agent';
       all('.ao-route').forEach(section => section.hidden = section.id !== route);
       all('[data-route]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.route===route)));
+      if (section && target !== section) target.scrollIntoView({block:'start'});
     }
     all('[data-route]').forEach(button => button.onclick = () => {
       history.replaceState(null,'','#'+button.dataset.route);

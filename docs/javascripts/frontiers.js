@@ -67,7 +67,7 @@
     '3d': [{ x: 'cost', y: 'quality', size: 'big' }, { x: 'latency', y: 'quality', size: 'small' }, { x: 'cost', y: 'latency', size: 'small' }]
   };
 
-  var dead = false, ro = null, onHash = null, D = null, bi = 0, mode = '2d', order = 'cost', sel = 0, panels = [], lastW = 0;
+  var dead = false, ro = null, stageObserver = null, onHash = null, D = null, bi = 0, mode = '2d', order = 'cost', sel = 0, panels = [], lastW = 0;
 
   function B() { return D.benchmarks[bi]; }
   function val(c, k) { return c[KEYS[k].i]; }
@@ -81,7 +81,14 @@
   function fmtCost(c) {
     return '$' + (c >= 100 ? Math.round(c).toLocaleString('en-US') : formatMeasured(c, c >= 1 ? 2 : 3));
   }
-  function fmtLat(s) { return (s >= 100 ? Math.round(s) : formatMeasured(s, 1)) + ' s'; }
+  function lowerBound(b,c) {
+    return b.id === 'mathqa' && modelOf(b,c,0) === 'Qwen3 32B' && modelOf(b,c,1) === 'DeepSeek R1';
+  }
+  function fmtLat(b,c) {
+    const s = c[4];
+    if (lowerBound(b,c)) return '≥ ' + s + ' s';
+    return (s >= 100 ? Math.round(s) : formatMeasured(s, 1)) + ' s';
+  }
   function fmtQ(q) { return formatMeasured(q, 3); }
   function modelOf(b, c, r) { var m = c[1][r]; return m < 0 ? '—' : b.models[m]; }
   function fmtAxis(k, v, gap) {
@@ -219,6 +226,8 @@
   function populatePicker(){
     picker.replaceChildren();
     const groups = new Map();
+    const names = new Map();
+    D.benchmarks.forEach(b => names.set(b.name, (names.get(b.name) || 0) + 1));
     D.benchmarks.forEach((b,i) => {
       if(!groups.has(b.group)) {
         const group = h('optgroup');
@@ -226,7 +235,11 @@
         groups.set(b.group,group);
         picker.appendChild(group);
       }
-      const opt = h('option',null,b.name);
+      // A sparse run, a completed run and the published dataset can share a name.
+      const counts = b.submission_id && names.get(b.name) > 1
+        ? ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' + b.total_cells.toLocaleString('en-US') + ' cells'
+        : '';
+      const opt = h('option',null,b.name + counts);
       opt.value=i;
       groups.get(b.group).appendChild(opt);
     });
@@ -538,7 +551,9 @@
     else if (getComputedStyle(wr).getPropertyValue('--fit-orbit').trim()) hgt = Math.max(1, wr.clientHeight);
     else hgt = Math.round(Math.min(220, Math.max(170, w * 0.48)));
     var m = { l: big ? 58 : 52, r: 16, t: mode === '3d' ? 16 : 38, b: big ? 50 : 46 };
-    if (mode === '3d') m.l = 64;
+    // Short projections have no space above the data for the reset button.
+    // Reserve its width on the right so it cannot intercept a frontier point.
+    if (mode === '3d') { m.l = 64; m.r = 44; }
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
       width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: '-1',
@@ -651,7 +666,7 @@
   function showPointTip(i, tip, pointX, pointY, width, height) {
     var b = B(), c = b.configs[i], r = RANK().get(i);
     tip.replaceChildren();
-    tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(c[4]) : '')));
+    tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(b,c) : '')));
     tip.appendChild(h('div', 'r', questionCoverage(b, c)));
     b.roles.forEach(function (role, k) {
       var row = h('div', 'r'); row.appendChild(document.createTextNode(roleName(role) + ': '));
@@ -698,7 +713,7 @@
     box.appendChild(dl);
     var stats = h('div', 'stats'); stats.style.setProperty('--cols', b.latency ? 3 : 2);
     var items = [['Quality', fmtQ(c[2])], ['Cost / 1k queries', fmtCost(c[3])]];
-    if (b.latency) items.push(['Latency / query', fmtLat(c[4])]);
+    if (b.latency) items.push(['Latency / query', fmtLat(b,c)]);
     items.forEach(function (pr) {
       var s = h('div', 'stat'); s.appendChild(h('div', 'l', pr[0])); s.appendChild(h('div', 'n', pr[1])); stats.appendChild(s);
     });
@@ -732,7 +747,7 @@
     ord.forEach(function (i, k) {
       var c = b.configs[i], btn = h('button', 'fi'); btn.type = 'button'; btn.setAttribute('role', 'listitem'); btn.dataset.i = i;
       btn.appendChild(h('span', 'n', '#' + (k + 1))); btn.appendChild(h('span', 'q', fmtQ(c[2]))); btn.appendChild(h('span', 'c', fmtCost(c[3])));
-      btn.appendChild(h('span', 'l', mode === '3d' ? fmtLat(c[4]) : ''));
+      btn.appendChild(h('span', 'l', mode === '3d' ? fmtLat(b,c) : ''));
       btn.appendChild(h('span', 'm', b.roles.map(function (role, r) { return modelOf(b, c, r); }).join(' · ')));
       btn.addEventListener('click', function () { selectConfig(i, true); });
       list.appendChild(btn);
@@ -783,7 +798,7 @@
   function chooseBenchmark(i, m, fromHash) {
     views = [];
     $('.chart-body').hidden = $('.side').hidden = false;
-    showStatus(D.submitted_runs_unavailable ? 'Submitted runs could not be loaded. Reload to retry.' : '');
+    showStatus(feedMessage());
     bi = i; var b = B();
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
     if (order === 'latency' && !(mode === '3d')) order = 'cost';
@@ -845,9 +860,33 @@
       return response.json();
     });
   }
+  // A partial feed must not turn absent measurements into a free/fast option,
+  // or prevent other submitted runs and bundled benchmarks from loading.
+  function validRun(b) {
+    return b && typeof b.id === 'string' && b.id.startsWith('run-') &&
+      typeof b.name === 'string' && typeof b.group === 'string' && Number.isInteger(b.questions) &&
+      b.questions > 0 && Array.isArray(b.roles) && b.roles.length && b.roles.every(r => typeof r === 'string') &&
+      Array.isArray(b.models) && b.models.every(m => typeof m === 'string') &&
+      Array.isArray(b.configs) && b.configs.length &&
+      b.configs.every(c => Array.isArray(c) && Array.isArray(c[1]) && c[1].length === b.roles.length &&
+        c[1].every(i => Number.isInteger(i) && i >= -1 && i < b.models.length) &&
+        Number.isFinite(c[2]) && Number.isFinite(c[3]) && c[3] >= 0 &&
+        (!b.latency || (Number.isFinite(c[4]) && c[4] >= 0)) &&
+        (c[5] == null || (Number.isInteger(c[5]) && c[5] > 0 && c[5] <= b.questions))) &&
+      Array.isArray(b.frontier) && b.frontier.length &&
+      b.frontier.every(i => Number.isInteger(i) && i >= 0 && i < b.configs.length) &&
+      (!(b.submission_id || b.results_kind === 'estimate') ||
+        (Number.isInteger(b.evaluated_cells) && Number.isInteger(b.total_cells) && b.total_cells > 0));
+  }
+  let skippedRuns = false;
+  function feedMessage() {
+    if (D.submitted_runs_unavailable) return 'Submitted runs could not be loaded. Reload to retry.';
+    return skippedRuns ? 'Some submitted runs had incomplete data and were skipped.' : '';
+  }
   var feed = root.dataset.runsSrc;
   var feedPending = Boolean(feed), controller = null, feedTimer = null;
-  (window.agentOptExamples ? Promise.resolve(window.agentOptExamples) : loadJSON(root.dataset.src)).then(function (data) {
+  const embedded = document.getElementById('ao-measurements');
+  Promise.resolve().then(() => embedded ? JSON.parse(embedded.textContent) : loadJSON(root.dataset.src)).then(function (data) {
     if (dead) return;
     D = data; populatePicker();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
@@ -867,6 +906,13 @@
     });
     ro.observe($('#plot'));
     if (siteHeader) ro.observe(siteHeader);
+    // Keep Material's floating Back to top button off the chart and its controls.
+    if (document.querySelector('.md-top')) {
+      stageObserver = new IntersectionObserver(entries => {
+        if (!dead) root.classList.toggle('stage-visible', entries[0].isIntersecting);
+      });
+      stageObserver.observe($('.stage'));
+    }
     onHash = selectFromHash;
     window.addEventListener('hashchange', onHash);
     if (feed) {
@@ -876,7 +922,12 @@
         if (dead) return;
         if (!runs || !Array.isArray(runs.benchmarks)) throw new Error('Invalid Explorer feed');
         var ids = new Set(D.benchmarks.map(function (b) { return b.id; }));
-        var added = runs.benchmarks.filter(function (b) { return !ids.has(b.id); });
+        var added = runs.benchmarks.filter(function (b) {
+          if (!validRun(b)) { skippedRuns = true; return false; }
+          if (ids.has(b.id)) return false;
+          ids.add(b.id);
+          return true;
+        });
         if (added.length) {
           D.benchmarks = D.benchmarks.concat(added);
           populatePicker();
@@ -888,7 +939,7 @@
         if (dead) return;
         feedPending = false;
         if ($('.chart-body').hidden) selectFromHash(false);
-        else if (D.submitted_runs_unavailable) showStatus('Submitted runs could not be loaded. Reload to retry.');
+        else if (feedMessage()) showStatus(feedMessage());
       });
     }
   }).catch(function () {
@@ -901,6 +952,8 @@
       clearTimeout(feedTimer);
       if (controller) controller.abort();
       if (ro) ro.disconnect();
+      if (stageObserver) stageObserver.disconnect();
+      root.classList.remove("stage-visible");
       if (onHash) window.removeEventListener('hashchange', onHash);
     };
   }

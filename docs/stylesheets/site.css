@@ -100,9 +100,11 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 #fr-app .ao-small{cursor:pointer;font-size:14px;color:var(--violet);font-weight:600}
 #fr-app .ao-small:hover{text-decoration:underline}
 #fr-app .side{gap:14px}#fr-app .panel{padding:21px}
-#fr-app .role{grid-template-columns:minmax(70px,auto) minmax(0,1fr)}
+#fr-app :is(.role dt,.stat .n,.fi span,.orbit-caption,.cfg,.tip){overflow-wrap:anywhere;min-width:0}
+#fr-app .tip{max-width:min(260px,100%)}
+#fr-app .role{grid-template-columns:minmax(70px,35%) minmax(0,1fr)}
 #fr-app .role dd{text-align:right}
-#fr-app .fi,#fr-app .fi-h{grid-template-columns:38px 60px 70px 1fr}
+#fr-app .fi,#fr-app .fi-h{grid-template-columns:38px 60px 70px minmax(0,1fr)}
 #fr-app .ao-small{margin-top:15px;display:block}
 #fr-app h2{font-size:24px;letter-spacing:-.035em}
 #fr-app .viewbar button{font-weight:550}
@@ -132,7 +134,7 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 .ao-tabs{gap:18px;margin:12px 0}.ao-tabs button{font-size:15px}
 .ao-copybox,.ao-start .ao-copybox,.md-typeset .ao-chart-panel,#fr-app .panel{padding:15px}
 .md-typeset .ao-route p.ao-instruction{font-size:14px}
-#fr-app .fi,#fr-app .fi-h{grid-template-columns:25px 50px 65px 1fr;gap:6px}
+#fr-app .fi,#fr-app .fi-h{grid-template-columns:32px 50px 65px minmax(0,1fr);gap:6px}
 #fr-app .stats{gap:4px}#fr-app .stat .n{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}}
@@ -176,6 +178,7 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
   .md-nav--secondary .md-nav__link {line-height:1.45}
 }
 .md-top {top:auto!important;bottom:24px;left:auto;right:24px;margin:0;transform-origin:bottom right}
+.md-main:has(#fr-app.stage-visible) .md-top{visibility:hidden}
 .md-typeset .ao-docs-intro{max-width:820px;margin:0 0 30px}
 .md-typeset .ao-docs-intro h1{margin-top:0}
 .md-typeset .ao-docs-intro>p:first-of-type{font-size:18px;color:var(--muted);max-width:64ch}

@@ -24,6 +24,8 @@ for option in results.get_recommendations():
     print(option.combo, option.conservative_accuracy, option.conservative_cost_usd)
 ```
 
+Before starting paid calls, confirm the scorer's range. Gittins defaults to `score_bounds=(0, 1)`. For a percentage scorer returning values from 0 to 100, pass `score_bounds=(0, 100)` to the selector and keep the original scale.
+
 For an adapter example, see `examples/selection/local/custom_agent.py` in the source checkout. Keep the user's actual model assignments, allowed alternatives, dataset and scorer.
 
 ## Customization
@@ -125,12 +127,14 @@ Pass `parallel=True, max_concurrent=4` to `select_best` to allow concurrent agen
 - In multi mode, use `get_recommendations()` for the quality–cost set or `choose(max_cost_usd=...)` for a deployment choice. The set can be empty, and a constraint can leave no eligible choice.
 - `selection_cost` records search spending and `selection_wall_time_seconds` records elapsed time.
 
-For run metadata:
+For the multi-objective `auto` example above, save run metadata as follows.
 
 ```python
 from datetime import datetime, timezone
+from pathlib import Path
 import json
 
+Path("artifacts").mkdir(parents=True, exist_ok=True)
 with open("artifacts/run_metadata.json", "w", encoding="utf-8") as f:
     json.dump({
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),

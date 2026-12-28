@@ -26,6 +26,7 @@
 #fr-app .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
 #fr-app .full-view { position: absolute; top: 2px; right: 16px; width: 32px; height: 32px; z-index: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 50%; font-size: 21px; line-height: 1; cursor: pointer; }
 #fr-app .full-view:disabled { opacity: .45; cursor: default; }
+#fr-app .projections .full-view { right: 2px; }
 #fr-app .chart-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 #fr-app .benchmark-label { font-weight: 550; color: var(--text-2); }
 #fr-app #dataset-picker {

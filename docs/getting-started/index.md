@@ -75,7 +75,7 @@ Use Python 3.12 or later. Install the package and the provider SDK in your proje
 python -m pip install agentopt-py openai
 ```
 
-Follow the [complete Python example](quickstart.md) to define `MyAgent`, `dataset` and `eval_fn`. With those in scope, compare two models in each role. This code makes paid provider calls.
+Use [Quick Start steps 1–3](quickstart.md#step-1-define-your-agent) to define `MyAgent`, `dataset` and `eval_fn`. **Replace step 4** with the code below so you start just one search. It makes paid provider calls, keeps results local and sets a soft $1 evaluation limit. Calls already scheduled can take spending over that limit.
 
 ```python
 from agentopt import ModelSelector

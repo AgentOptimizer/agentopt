@@ -216,6 +216,12 @@ The winner maximizes `finite_mean - recommendation_beta × finite_std`, with low
 
 ### Multi-objective search and recommendations
 
+The default Gittins trade-off is quality versus deployment cost. In this checkout,
+pass `objective_mode="multi", report_latency=True` to `ModelSelector` to include
+latency as a third search objective. Use `results.choose(max_latency_seconds=...)`
+to constrain deployment latency when choosing among those recommendations.
+The two-axis description below applies when `report_latency=False`.
+
 Multi mode alternates between the CC-Gittins deployment and quality axes. Both directions share all observations. Warm observations determine the Gaussian plug-in calibration and expected continuation costs, which remain fixed. When both directions reach their numerical eta floors without an intervening observation, the selector keeps their current eta values and continues choosing unfinished configurations by Gittins index. Evaluation ends when a budget limits the next batch, the user stops the run, or all configurations complete the dataset.
 
 Both search axes target the mean over the supplied dataset. The index uses observed outcomes and posterior predictions for the remaining questions. The DP advances by the actual batch size, reaches zero benchmark uncertainty at completion, and prices a shorter final batch in proportion to its question count. This policy can change the evaluation order and the recommendation at a fixed budget. Multi-objective checkpoints from the earlier acquisition policy have a different identity. Automatic checkpointing starts a fresh run after the upgrade. Use a fresh explicit checkpoint path to keep an older run available.

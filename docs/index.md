@@ -116,7 +116,7 @@ The explorer shows complete benchmark measurements. To see estimated recommendat
 
 The [AgentOpt technical report](https://arxiv.org/abs/2612.17228) describes the system. Our algorithm paper, [*Which Model for Which Role? Cost-Efficient Pareto Recommendation for LLM Agentic Workflows*](https://arxiv.org/abs/2610.26676), introduces **Cost-Coupled Gittins (CC-Gittins)** for cost-efficient multi-objective model recommendation. See [how the algorithms work](concepts/algorithms.md).
 
-**Latency is also supported as an objective** through `lambda_latency` in [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights). The package's multi-objective API currently recommends quality–cost trade-offs. The paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) provides the algorithm and experiments, including three-objective quality–cost–latency Pareto search.
+**Latency** can be a third objective in the repository's [multi-objective Gittins search](api/selectors.md#multi-objective-search-and-recommendations). Set `report_latency=True` with `objective_mode="multi"`. For [single-objective selection](api/selectors.md#combined-objective-optional-costlatency-weights), use `lambda_latency` to penalize latency in the score. See the [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start) for experiments.
 
 <div class="ao-long" markdown>
 

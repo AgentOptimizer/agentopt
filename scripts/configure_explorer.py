@@ -31,6 +31,10 @@ def on_page_content(html, page, config, **kwargs):
         return html
     if page.file.src_uri != "benchmark-results/frontiers.md":
         return html
+    # serve-submissions overlays the bundled benchmarks at data.json on each
+    # request. Only embed a snapshot for file previews or a separate live feed.
+    if config.use_directory_urls and not os.environ.get("AGENTOPT_EXPLORER_FEED_URL"):
+        return html
     import json
     from pathlib import Path
     data = json.loads((Path(config.docs_dir) / "assets/frontiers/data.json").read_text(encoding="utf-8"))

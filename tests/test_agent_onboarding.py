@@ -8,10 +8,27 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.publish_agent_guides import on_post_build
+from scripts.configure_explorer import on_page_content, on_page_markdown
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / ".codex" / "skills" / "agentopt"
+
+
+@pytest.mark.parametrize("directory_urls, feed, embedded", [
+    (True, "", False),  # The local submission server overlays data.json on refresh.
+    (True, "http://127.0.0.1:8040/runs", True),
+    (False, "", True),  # A file:// preview cannot fetch data.json.
+])
+def test_explorer_data_source(monkeypatch, directory_urls, feed, embedded):
+    monkeypatch.setenv("AGENTOPT_EXPLORER_FEED_URL", feed)
+    page = SimpleNamespace(file=SimpleNamespace(src_uri="benchmark-results/frontiers.md"))
+    config = SimpleNamespace(docs_dir=ROOT / "docs", use_directory_urls=directory_urls)
+    source = (ROOT / "docs" / page.file.src_uri).read_text(encoding="utf-8")
+    html = on_page_content(on_page_markdown(source, page), page, config)
+    assert 'data-src="../../assets/frontiers/data.json"' in html
+    assert ('id="ao-measurements"' in html) == embedded
+    assert ('data-runs-src=' in html) == bool(feed)
 
 
 def test_build_includes_raw_agent_guides(tmp_path):

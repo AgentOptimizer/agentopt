@@ -47,7 +47,9 @@
   function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function sv(tag, attrs) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); return n; }
 
-  var status = h('p', 'hint');
+  var status = h('div', 'hint run-status');
+  const retryButton = h('button', 'run-retry', 'Retry');
+  retryButton.type = 'button';
   var coverageNote = h('p', 'coverage-note');
   coverageNote.hidden = true;
   $('#bmeta').after(coverageNote);
@@ -56,9 +58,14 @@
   root.prepend(status);
   var views = [];
 
-  function showStatus(message) {
+  function showStatus(message, retry) {
     status.textContent = message || '';
     status.hidden = !message;
+    if (!retry && D?.submitted_runs_unavailable && message) retry = () => location.reload();
+    if (retry) {
+      retryButton.onclick = retry;
+      status.appendChild(retryButton);
+    }
   }
 
   /* Each config row is [id, model index per role, quality, cost per 1k queries, latency (seconds, HotpotQA and MathQA only)]. */
@@ -222,16 +229,39 @@
 
   /* ---------- benchmark selection ---------- */
   const picker = $('#dataset-picker');
+  const placeholder = h('option', null, 'Choose another benchmark');
+  placeholder.value = '';
+  placeholder.disabled = placeholder.hidden = true;
   const receipt = $('.run-receipt');
   const copyRun = receipt.querySelector('button');
-  copyRun.onclick = () => window.copyAgentOpt(copyRun, location.origin + location.pathname + '#' + hashFor());
+  const copyLabel = copyRun.textContent;
+  function resetCopy() {
+    clearTimeout(copyRun.timer);
+    copyRun.copyVersion = (copyRun.copyVersion || 0) + 1;
+    copyRun.textContent = copyLabel;
+    receipt.querySelector('textarea')?.remove();
+  }
+  copyRun.onclick = () => window.copyAgentOpt(copyRun, location.origin + location.pathname + '#' + hashFor(true));
   picker.onchange = () => chooseBenchmark(Number(picker.value), mode);
 
+  const runLabels = new Map();
   function populatePicker(){
     picker.replaceChildren();
     const groups = new Map();
+    runLabels.clear();
     const names = new Map();
-    D.benchmarks.forEach(b => names.set(b.name, (names.get(b.name) || 0) + 1));
+    for (const b of D.benchmarks) {
+      if (!names.has(b.name)) names.set(b.name, []);
+      names.get(b.name).push(b);
+    }
+    // Keep the original benchmark name. Disambiguate repeats even with identical coverage.
+    for (const matches of names.values()) {
+      if (matches.length < 2) continue;
+      const runs = matches.filter(b => typeof b.submission_id === 'string');
+      let length = 8;
+      while (length < 36 && new Set(runs.map(b => b.submission_id.slice(0, length))).size < runs.length) length++;
+      for (const b of runs) runLabels.set(b.id, b.submission_id.slice(0, length));
+    }
     D.benchmarks.forEach((b,i) => {
       if(!groups.has(b.group)) {
         const group = h('optgroup');
@@ -239,11 +269,10 @@
         groups.set(b.group,group);
         picker.appendChild(group);
       }
-      // A sparse run, a completed run and the published dataset can share a name.
-      const counts = b.submission_id && names.get(b.name) > 1
-        ? ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' + b.total_cells.toLocaleString('en-US') + ' cells'
-        : '';
-      const opt = h('option',null,b.name + counts);
+      const shortId = runLabels.get(b.id);
+      const counts = shortId ? ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +
+        b.total_cells.toLocaleString('en-US') + ' cells' : '';
+      const opt = h('option', null, shortId ? shortId + ' · ' + b.name + counts : b.name);
       opt.value=i;
       groups.get(b.group).appendChild(opt);
     });
@@ -776,6 +805,7 @@
   /* ---------- state changes ---------- */
   function selectConfig(i, reveal) {
     sel = i;
+    if (B().submission_id) syncHash();
     setHover(-1, null);
     panels.forEach(function (p, k) {
       if (reveal && views[k] && !p.inside(p.P[i])) {
@@ -790,8 +820,17 @@
     drawSel();
     markList();
   }
-  function hashFor() { return slug(B().id) + (mode === '3d' ? '-3d' : ''); }
-  function syncHash() { try { history.replaceState(null, '', '#' + hashFor()); } catch (e) { /* ignore */ } }
+  function hashFor(withConfig) {
+    let fragment = slug(B().id) + (mode === '3d' ? '-3d' : '');
+    if (withConfig && B().submission_id) {
+      fragment += '?' + new URLSearchParams({config: B().configs[sel][0], sort: order});
+    }
+    return fragment;
+  }
+  function syncHash() {
+    resetCopy();
+    try { history.replaceState(null, '', '#' + hashFor(true)); } catch (e) { /* file preview */ }
+  }
   function updateViewbar() {
     var b = B();
     $('#viewbar').hidden = !b.latency; $('#nolat').hidden = !!b.latency;
@@ -800,6 +839,8 @@
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.sort === order)); });
   }
   function chooseBenchmark(i, m, fromHash) {
+    resetCopy();
+    placeholder.remove();
     views = [];
     $('.chart-body').hidden = $('.side').hidden = false;
     showStatus(feedMessage());
@@ -807,12 +848,19 @@
     stopRetry();
     receipt.hidden = !b.submission_id;
     if (!receipt.hidden) {
-      receipt.querySelector('span').textContent = b.evaluated_cells === b.total_cells
-        ? 'Submitted run · Full coverage' : 'Submitted run · Partial coverage';
+      const label = runLabels.get(b.id);
+      const coverage = b.evaluated_cells === b.total_cells ? 'Full coverage' : 'Partial coverage';
+      receipt.querySelector('span').textContent = (label ? 'Run ' + label : 'Submitted run') + ' · ' + coverage;
     }
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
-    if (order === 'latency' && !(mode === '3d')) order = 'cost';
+    if (fromHash && b.submission_id) order = fromHash.sort;
+    if (order === 'latency' && mode !== '3d') order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
+    if (fromHash && b.submission_id && fromHash.config !== null) {
+      const index = b.configs.findIndex(c => String(c[0]) === fromHash.config);
+      if (index >= 0) sel = index;
+      else showStatus('This configuration is unavailable. Showing the highest quality option in this run.');
+    }
     picker.value = bi;
     coverageNote.hidden = b.results_kind !== 'estimate';
     if (!coverageNote.hidden) {
@@ -828,7 +876,7 @@
     }
     updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();
-    if (mode === '3d' && (!fromHash || location.hash.endsWith('-3d'))) fitOrbitOnScreen();
+    if (mode === '3d') fitOrbitOnScreen();
   }
   function setMode(m) {
     if (m === mode || (m === '3d' && !B().latency)) return;
@@ -840,73 +888,86 @@
   function setOrder(o) {
     if (o === order) return;
     order = o; updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
+    if (B().submission_id) syncHash();
   }
   function parseHash() {
-    var hs = (location.hash || '').slice(1), m = '2d', k = -1;
+    let [hs, search] = location.hash.slice(1).split('?');
+    const params = new URLSearchParams(search);
+    const sort = params.get('sort');
+    let m = '2d', k = -1;
     if (/-3d$/.test(hs)) { m = '3d'; hs = hs.slice(0, -3); }
     D.benchmarks.forEach(function (b, i) { if (slug(b.id) === hs) k = i; });
-    return { i: k, m: m };
+    return { i: k, m: m, id: hs, config: params.get('config'),
+      sort: ['quality', 'latency'].includes(sort) ? sort : 'cost' };
   }
 
   // A direct link may be opened before the background upload reaches the feed.
-  let pendingHash = '', retryTimer, retryController;
+  let retryTimer, retryController;
   function stopRetry() {
-    pendingHash = '';
     clearTimeout(retryTimer);
     if (retryController) retryController.abort();
+    retryController = null;
   }
-  function waitForRun(hash) {
-    if (feedPending || (embedded && !feed) || pendingHash === hash ||
-        !/^#run-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(-3d)?$/.test(hash)) return;
-    stopRetry();
-    pendingHash = hash;
+  function waitForRun(id) {
+    if (feedPending || (embedded && !feed) ||
+        !/^run-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return;
+    const hash = location.hash;
     const delays = [2, 4, 8, 12, 16];
-    const active = () => !dead && location.hash === hash && pendingHash === hash;
-    function schedule() {
+    const active = () => !dead && location.hash === hash && $('.chart-body').hidden;
+    function schedule(failed) {
       if (!active()) return;
-      if (!delays.length) {
-        showStatus('Run unavailable. Check delivery and numerical sharing, then reload. A newer checkpoint may have replaced this run.');
-        return;
-      }
-      showStatus('Waiting for this result to appear in Pareto Explorer. Checking again automatically…');
-      retryTimer = setTimeout(async () => {
-        if (!active()) return;
-        const request = retryController = new AbortController();
-        const timer = setTimeout(() => request.abort(), 10000);
-        try {
-          const data = await loadJSON(feed || root.dataset.src, request.signal);
-          if (!active() || request.signal.aborted) return;
-          const run = data.benchmarks.find(b => validRun(b) && b.id === hash.slice(1).replace(/-3d$/, ''));
-          if (run) {
-            D.submitted_runs_unavailable = false;
-            D.benchmarks.push(run);
-            populatePicker();
-            selectFromHash(true);
-            return;
-          }
-        } catch (error) {
-          if (request !== retryController) return;
-        } finally { clearTimeout(timer); }
-        schedule();
-      }, delays.shift() * 1000);
+      const delay = delays.shift();
+      const message = failed
+        ? 'Submitted runs could not be loaded. Check your connection.'
+        : delay ? 'This result is not visible yet.'
+          : 'Run unavailable. Check numerical sharing or look for a newer checkpoint.';
+      showStatus(message + (delay ? ' Checking again automatically…' : ' No need to rerun the evaluation.'), check);
+      if (delay) retryTimer = setTimeout(check, delay * 1000);
     }
-    schedule();
+    async function check() {
+      if (!active()) return;
+      stopRetry();
+      showStatus('Checking for this result…');
+      const request = retryController = new AbortController();
+      const timer = setTimeout(() => request.abort(), 10000);
+      try {
+        const data = await loadJSON(feed || root.dataset.src, request.signal);
+        if (request !== retryController || !active()) return;
+        if (!Array.isArray(data?.benchmarks) || data.submitted_runs_unavailable) {
+          schedule(true);
+          return;
+        }
+        D.submitted_runs_unavailable = false;
+        const run = data.benchmarks.find(b => b?.id === id);
+        if (!run) return schedule(false);
+        if (!validRun(run)) {
+          showStatus('This result has incomplete chart data. Check the local evaluation files.', check);
+          return;
+        }
+        addRuns(data);
+        selectFromHash(true);
+      } catch {
+        if (request === retryController) schedule(true);
+      } finally { clearTimeout(timer); }
+    }
+    schedule(D.submitted_runs_unavailable);
   }
   function selectFromHash(initial) {
-    if (location.hash !== pendingHash) stopRetry();
+    stopRetry();
     var q = parseHash();
     if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
       // Keep the picker usable for a pending or unavailable shared run.
       $('.chart-body').hidden = $('.side').hidden = true;
-      picker.selectedIndex = -1;
+      if (!feedPending) picker.appendChild(placeholder);
+      picker.value = '';
       showStatus(feedPending ? 'Loading submitted runs…' : D.submitted_runs_unavailable
         ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
         : 'This submitted run is unavailable in this Explorer. Choose a benchmark.');
-      waitForRun(location.hash);
+      waitForRun(q.id);
       return;
     }
-    if (initial === true || $('.chart-body').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
-      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', true);
+    if (initial === true || $('.chart-body').hidden || q.i >= 0) {
+      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', q);
     }
   }
 
@@ -935,8 +996,22 @@
         (Number.isInteger(b.evaluated_cells) && Number.isInteger(b.total_cells) && b.total_cells > 0));
   }
   let skippedRuns = false;
+  function addRuns(runs) {
+    var ids = new Set(D.benchmarks.map(function (b) { return b.id; }));
+    var added = runs.benchmarks.filter(function (b) {
+      if (!validRun(b)) { skippedRuns = true; return false; }
+      if (ids.has(b.id)) return false;
+      ids.add(b.id);
+      return true;
+    });
+    if (added.length) {
+      D.benchmarks = D.benchmarks.concat(added);
+      populatePicker();
+    }
+  }
+
   function feedMessage() {
-    if (D.submitted_runs_unavailable) return 'Submitted runs could not be loaded. Reload to retry.';
+    if (D.submitted_runs_unavailable) return 'Submitted runs could not be loaded. Check your connection.';
     return skippedRuns ? 'Some submitted runs had incomplete data and were skipped.' : '';
   }
   var feed = root.dataset.runsSrc;
@@ -977,17 +1052,7 @@
       loadJSON(feed, controller.signal).then(function (runs) {
         if (dead) return;
         if (!runs || !Array.isArray(runs.benchmarks)) throw new Error('Invalid Explorer feed');
-        var ids = new Set(D.benchmarks.map(function (b) { return b.id; }));
-        var added = runs.benchmarks.filter(function (b) {
-          if (!validRun(b)) { skippedRuns = true; return false; }
-          if (ids.has(b.id)) return false;
-          ids.add(b.id);
-          return true;
-        });
-        if (added.length) {
-          D.benchmarks = D.benchmarks.concat(added);
-          populatePicker();
-        }
+        addRuns(runs);
       }).catch(function () {
         if (!dead) D.submitted_runs_unavailable = true;
       }).finally(function () {
@@ -1001,7 +1066,7 @@
   }).catch(function () {
     picker.disabled = true;
     picker.replaceChildren(h('option', null, 'Could not load the data'));
-    $('#plot').appendChild(h('p', 'err', 'The benchmark file (data.json) did not load. Reload the page to try again.'));
+    showStatus('The benchmark data could not be loaded. Check your connection.', () => location.reload());
   });
     return function () {
       dead = true;

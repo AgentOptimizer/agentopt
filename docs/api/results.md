@@ -2,7 +2,7 @@
 
 ## SelectionResults
 
-Returned by `selector.select_best()`. On the current source checkout, `submission_id` identifies a queued submission and `explorer_url` points to its chart when supported. Both default to `None` and are excluded from the serialized evaluation. [Check delivery](../data-sharing.md#check-delivery) before reporting success.
+Returned by `selector.select_best()`. For shared runs, the [submission ID](../data-sharing.md#check-delivery) is in the separate sharing file.
 
 The result holds every evaluated combination and the metadata needed to inspect, export, and compare them.
 
@@ -53,7 +53,7 @@ Gittins returns a `SelectionResults` subclass with these additional fields:
 | `direction_eta` | Current multiplier of each search direction. Single mode reports `[1.0]`; its separate `cost_scaling_factor` stays fixed. |
 | `choose(max_cost_usd=..., min_score=..., cost_weight=...)` | Select a candidate using conservative deployment criteria; returns a recommendation or `None` if infeasible. |
 
-With [three-objective Gittins in a compatible source checkout](selectors.md#latency-support), recommendations also expose `latency_seconds`, `latency_std_seconds` and `conservative_latency_seconds`. Only use `choose(max_latency_seconds=...)` when the selector was created with `report_latency=True`.
+For the PyPI release, use [quality and cost](selectors.md#latency-support) to choose a recommendation.
 
 `ModelResult.accuracy`, `price`, and `combined_objective` describe observed
 data. Recommendation `accuracy` and `cost_usd` predict the supplied dataset's

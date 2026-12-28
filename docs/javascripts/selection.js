@@ -7,13 +7,17 @@
   const guide = q('a[data-guide]');
   if (start && guide) start.textContent = guide.href;
   window.copyAgentOpt = async function(button, text) {
+    const version = button.copyVersion = (button.copyVersion || 0) + 1;
+    clearTimeout(button.timer);
     const label = button.querySelector('span') || button;
     const reset = label.dataset.original || label.textContent;
     label.dataset.original = reset;
     try {
       await navigator.clipboard.writeText(text);
+      if (button.copyVersion !== version) return;
       label.textContent = 'Copied!';
     } catch {
+      if (button.copyVersion !== version) return;
       const field = document.createElement('textarea');
       field.readOnly = true;
       field.setAttribute('aria-label', 'Copy this text');
@@ -26,7 +30,6 @@
       if (copied) { field.remove(); button.focus({preventScroll:true}); label.textContent = 'Copied!'; }
       else { label.textContent = 'Select text below'; field.onblur=()=>field.remove(); }
     }
-    clearTimeout(button.timer);
     button.timer = setTimeout(()=>label.textContent=reset,2400);
   };
   all('.ao-copy').forEach(button => button.onclick = () => {

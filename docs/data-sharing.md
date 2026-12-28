@@ -23,17 +23,17 @@ You control two independent choices. You can enable either, both or neither.
 
 For a plottable run on the team receiver, approve numerical sharing in chat. To do this from the [CLI sample](getting-started/index.md#cli), replace `--no-upload` with `--confirm-sharing --share-numerical-results --no-share-text`. In [Python](getting-started/quickstart.md), import `SharingOptions` from `agentopt` and replace `upload=False` with `upload=True, sharing=SharingOptions(numerical_results=True, questions_and_responses=False)`.
 
-## Check delivery
+## Find your result {#check-delivery}
 
-The current source checkout prints a link for eligible runs and a command with your submission ID. Python also returns `result.explorer_url` and `result.submission_id`. Run it on the same machine and user account. Older releases may lack this command.
+AgentOpt 0.2.0 saves a sharing file and queues the upload. Your coding agent uses that file to link to your chart. For a manual run with public numerical sharing enabled on the team receiver:
 
-```bash
-agentopt upload-status <submission_id> --wait
-```
+1. Find the path printed for this run. Python prints `Local submission:` with a path under `~/.agentopt/submissions/`. The CLI prints `Saved local submission to` and normally writes `submission.json` beside the output.
+2. Read the top-level `submission_id` locally. Keep the file private. It can also contain traces.
+3. Open [Pareto Explorer](benchmark-results/frontiers.md) and select your benchmark under **Submitted runs**. For a direct link, replace any existing URL fragment with `#run-` followed by the full submission ID. For duplicate names, match the short ID in the list.
 
-The command waits up to ten seconds. **Queued** or **retrying** means delivery is pending. **Stored** confirms a matching receipt. The public chart can take longer to appear. **Rejected** means the receiver refused the upload. **Unknown** means no local record is available. Keep your files and check again without repeating the evaluation.
+**Queued** means the upload is scheduled. A visible chart confirms the public result is available. If it is still pending or the feed is offline, use **Retry** on the same page. Keep your local files. You do not need another evaluation.
 
-The public Explorer needs numerical results and known costs. Private-only submissions have no public link. A custom receiver may use its own viewer. For a local test, start the receiver with `--explorer-site` to serve the chart. A resumed checkpoint can replace an older chart.
+The public Explorer needs numerical results and known costs. Private-only submissions have no public link. A custom receiver may use its own viewer. A resumed checkpoint can replace an older chart.
 
 ## How do I change my choice?
 

@@ -57,7 +57,7 @@ Find the best model combination for your workflow using your own benchmark.
 </li>
 <li>
 <h2>Open your results</h2>
-<p>If you approved numerical sharing, your agent returns a link to this run in Pareto Explorer when it can be plotted. Open it to compare quality, cost and coverage. Your agent also reports the recommendation and local file paths in chat.</p>
+<p>Your agent reports the recommended models and local files in chat. If you approved public numerical sharing and costs are available, it uses the submission ID to link directly to your run in Pareto Explorer. The page checks again if the chart is still pending.</p>
 <blockquote>Which setup costs the least while keeping accuracy within two percentage points of my current setup?</blockquote>
 <p class="ao-note">Your agent leaves deployment settings unchanged.</p>
 <details class="ao-behind">
@@ -93,22 +93,20 @@ Already have an agent? [Connect your workflow](your-benchmark.md#connect-your-ag
 
 ## Run the sample from a terminal
 
-Use Python 3.12+ in an isolated environment. From a fresh directory, install the repository checkout and inspect the command options.
+Use Python 3.12+ in an isolated environment. Install the same release as the Python guide.
 
 ```bash
-git clone https://github.com/AgentOptimizer/agentopt.git
-cd agentopt
-python -m pip install -e . openai
+python -m pip install "agentopt-py==0.2.0" openai
 agentopt-benchmark --help
 ```
 
-Set `OPENAI_API_KEY` locally. Use models your account supports. This paid sample checks a single role using exact match and the default single objective. It keeps results local and sets a $1 soft limit. Calls in flight can exceed it.
+Save [your labeled examples](your-benchmark.md#prepare-examples-and-a-scorer) as `my_benchmark.jsonl` in the working directory. Set `OPENAI_API_KEY` locally. Use models your account supports. This paid sample checks a single role using exact match and the default single objective. It keeps results local and sets a $1 soft limit. Calls in flight can exceed it.
 
 ```bash
-agentopt-benchmark --dataset examples/selection/benchmark_sample.jsonl --models gpt-4o-mini gpt-4.1-nano --max-search-cost-usd 1 --output results.json --no-upload --no-live-plot
+agentopt-benchmark --dataset my_benchmark.jsonl --models gpt-4o-mini gpt-4.1-nano --max-search-cost-usd 1 --output results.json --no-upload --no-live-plot
 ```
 
-[Prepare your own JSONL dataset](your-benchmark.md#prepare-examples-and-a-scorer) or use Python for multiple roles.
+Use [Python](quickstart.md) for multiple roles.
 
 </section>
 </div>
@@ -124,9 +122,9 @@ Use Python 3.12+ and configure model access locally. Keep API keys out of chat.
 
 ### Want an online chart?
 
-Approve public numerical results in chat. AgentOpt delivers them automatically after evaluation. Private traces are optional.
+AgentOpt 0.2.0 queues approved results automatically. Your coding agent builds the link. With Python or the CLI, use the ID in the saved sharing file.
 
-[Check delivery](../data-sharing.md#check-delivery)
+[Find your result](../data-sharing.md#check-delivery)
 
 ### No API key yet?
 

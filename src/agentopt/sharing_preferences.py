@@ -21,8 +21,7 @@ def _preference_path(port, endpoint, home=None):
 
 
 CLI_CHOICES = """Append one of these options to your command:
-  Public Explorer metrics only: --confirm-sharing --share-numerical-results --no-share-text
-  Private text only: --confirm-sharing --no-share-numerical-results --share-text
+  Explorer metrics only: --confirm-sharing --share-numerical-results --no-share-text
   Metrics and private text: --confirm-sharing --share-numerical-results --share-text
   Local evaluation only: --no-upload"""
 
@@ -40,7 +39,7 @@ def add_sharing_arguments(parser):
     consent.add_argument("--confirm-sharing", action="store_true",
                          help="Use the specified categories for this run. This flag alone grants no consent.")
     parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
-                        help="Share numerical metrics for the public Explorer frontier")
+                        help="Share numerical metrics for the Explorer frontier")
     parser.add_argument("--share-text", action=argparse.BooleanOptionalAction,
                         help="Privately share original questions, model inputs and outputs, workflow records, "
                              "final answers and failure details")
@@ -116,7 +115,7 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
     if prompt:
         try:
             metrics = _ask_yes_no("Share numerical metrics (score, latency, cost and token counts) "
-                                  "to display the frontier in the public Explorer with dataset, role and model names?", saved.numerical_results if saved else None)
+                                  "to display the frontier in the Explorer?", saved.numerical_results if saved else None)
             private = _ask_yes_no("Privately share original questions, model inputs and outputs, workflow records, "
                                   "final answers and failure details?", saved.questions_and_responses if saved else None)
         except (EOFError, OSError):

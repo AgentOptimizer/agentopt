@@ -30,12 +30,6 @@ def main(argv: Optional[List[str]] = None) -> None:
     from .proxy.daemon import register_serve_subparser
     from .submission_api import register_submission_subparser
 
-    from .submission_outbox import check_delivery
-
-    status = subparsers.add_parser("upload-status", help="Check a submission receipt on this machine")
-    status.add_argument("submission_id")
-    status.add_argument("--wait", action="store_true", help="Wait up to 10 seconds for delivery")
-    status.set_defaults(func=check_delivery)
     register_serve_subparser(subparsers)
     register_submission_subparser(subparsers)
 

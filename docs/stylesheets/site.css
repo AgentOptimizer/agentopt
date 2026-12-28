@@ -22,6 +22,15 @@ body{font-family:"Segoe UI Variable","Segoe UI",Arial,sans-serif;font-variant-nu
 .ao-git{font-size:15px;line-height:1.2;font-weight:600;margin-left:12px}
 .ao-git svg{width:20px;height:20px}
 .md-header.ao-top .md-search__form{border-radius:9px}
+/* A filtered header confines the fixed search overlay to the height of the header. */
+[data-md-toggle=search]:checked ~ .md-header.ao-top{backdrop-filter:none;-webkit-backdrop-filter:none}
+@media(min-width:60em){
+  [data-md-toggle=search]:checked ~ .ao-top .md-search{flex:0 1 234px;min-width:0}
+  [data-md-toggle=search]:checked ~ .ao-top .md-search__scrollwrap{width:100%}
+  [data-md-toggle=search]:checked ~ .ao-top .md-search__inner{
+    position:fixed;z-index:3;top:11px;right:max(20px,calc((100vw - 1264px)/2));width:min(688px,calc(100vw - 40px))
+  }
+}
 .ao-end{border-top:1px solid var(--rule);margin-top:32px}
 .ao-end .md-grid{padding:20px 23px;gap:12px;font-size:15px;color:var(--muted)}
 .ao-end .ao-logo{margin-right:auto;font-size:19px}

@@ -192,10 +192,6 @@ class SelectionResults(BaseModel):
         default=None, description="Total selection cost in USD.",
     )
 
-    # Delivery metadata is local to this invocation, outside the evaluation export.
-    submission_id: Optional[str] = Field(default=None, exclude=True)
-    explorer_url: Optional[str] = Field(default=None, exclude=True)
-
     _run_id: Optional[str] = PrivateAttr(default=None)
     _share_numbers: bool = PrivateAttr(default=False)
     _share_text: bool = PrivateAttr(default=False)

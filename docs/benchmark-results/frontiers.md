@@ -18,6 +18,8 @@ Compare model assignments on a published benchmark or a submitted run. [How to r
 
 ## How to read this
 
+For a submitted run, **Copy result link** keeps the selected configuration, chart mode and sort order. When names repeat, match the short ID to the start of the `submission_id` in your [sharing file](../data-sharing.md#check-delivery).
+
 <div class="ao-details" markdown>
 
 Each point represents one model assignment. Purple points form the Pareto frontier. In the two-axis view, look toward the upper left for higher quality at lower cost. Select a point or table row to see the models for each role.

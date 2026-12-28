@@ -358,8 +358,13 @@ def test_small_metrics_and_narrow_three_objective_plots():
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function("""() => {
                   const plot = document.querySelector('#plot');
+                  // Wait for ResizeObserver to redraw, not just for CSS to shrink the previous SVG.
                   return plot.scrollWidth <= plot.clientWidth && [...plot.querySelectorAll('.pw')].every(
-                    panel => panel.querySelector('svg.chart').getBoundingClientRect().width <= panel.clientWidth + 1);
+                    panel => {
+                      const svg = panel.querySelector('svg.chart');
+                      return Math.abs(svg.viewBox.baseVal.width - panel.clientWidth) <= 1 &&
+                             svg.getBoundingClientRect().width <= panel.clientWidth + 1;
+                    });
                 }""", timeout=3000)
                 assert page.locator(".projections .pw").evaluate_all("""panels =>
                     panels.length === 3 && panels.every(panel => {
@@ -500,5 +505,57 @@ def test_explorer_embedded_data_and_partial_feed():
             assert set(page.evaluate("window.copied")) == {"planner", "solver"}
             picker.select_option(label="MathQA")
             assert picker.input_value() == "1"
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_submitted_run_links_restore_selection_and_retry():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    paper = json.loads((docs / "assets/frontiers/data.json").read_bytes())["benchmarks"][0]
+    ids = ["12345678-1111-4222-8333-123456789abc", "12345678-2111-4222-8333-123456789abc"]
+    runs = [dict(paper, id="run-" + sid, name="Shared QA", group="Submitted runs", submission_id=sid,
+                 evaluated_cells=20000, total_cells=20000, results_kind="complete") for sid in ids]
+    url = "http://explorer.test/page#run-" + ids[0]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(5500)
+            page.route("http://explorer.test/page", lambda r: r.fulfill(
+                content_type="text/html", body='<div id="fr-app" data-runs-src="/runs"></div>'
+                '<script type="application/json" id="ao-measurements">' +
+                json.dumps({"benchmarks": [paper]}) + '</script>'))
+            page.route("http://explorer.test/runs", lambda r: r.fulfill(json={"benchmarks": runs}))
+            page.route("http://explorer.test/runs", lambda r: r.abort(), times=1)
+            page.goto(url)
+            page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {
+                value: {writeText: value => { window.copied = value; }}
+            })""")
+            page.add_script_tag(path=docs / "javascripts/selection.js")
+            page.add_script_tag(path=docs / "javascripts/frontiers.js")
+            page.get_by_text("Check your connection", exact=False).first.wait_for()
+            assert not page.locator("#sel").is_visible()
+            page.get_by_role("button", name="Retry").click()
+            copy = page.get_by_role("button", name="Copy result link")
+            copy.wait_for()
+            picker = page.locator("#dataset-picker")
+            labels = picker.locator("option").all_text_contents()
+            assert len(set(labels)) == len(labels) == 3
+            assert ids[0][:10] in labels[1] and ids[1][:10] in labels[2]
+            page.locator(".fi").first.click()
+            selected = page.locator(".fi[aria-current]").get_attribute("data-i")
+            page.locator('[data-sort="quality"]').click()
+            copy.click()
+            link = page.evaluate("window.copied")
+            assert link.startswith(url + "?config=") and "sort=quality" in link
+            picker.select_option("2")
+            assert copy.is_visible()
+            page.goto(link)
+            page.wait_for_function("() => document.querySelector('#dataset-picker').value === '1'")
+            assert page.locator(".fi[aria-current]").get_attribute("data-i") == selected
+            assert page.locator('[data-sort="quality"]').get_attribute("aria-pressed") == "true"
         finally:
             browser.close()

@@ -65,7 +65,7 @@ selection and a separate held-out set when reporting generalization performance.
 
 ## Try a complete terminal run
 
-Follow the [CLI setup](index.md#cli) to install the checkout and configure model access. From the repository root, replace the sample data with your own JSONL file. This calls the selected model providers.
+Follow the [CLI setup](index.md#cli) to install AgentOpt 0.2.0 and configure model access. Run the command in the folder containing your JSONL file. This calls the selected model providers.
 
 ```bash
 agentopt-benchmark --dataset my_benchmark.jsonl --models gpt-4o-mini gpt-4.1-nano --max-search-cost-usd 1 --output results.json --no-upload --no-live-plot

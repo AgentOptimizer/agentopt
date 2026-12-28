@@ -88,3 +88,16 @@ def test_inventory_detects_components_independently(tmp_path, has_data, has_scor
         [{"file": "workflow.py", "line": 2, "function": "eval_fn"}] if has_scorer else []
     )
     assert not hints["skipped"] and not hints["truncated"]
+
+
+def test_published_sharing_workflow_uses_the_export():
+    guide = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    docs = ROOT / "docs"
+    setup = (docs / "getting-started/index.md").read_text(encoding="utf-8")
+    sharing = (docs / "data-sharing.md").read_text(encoding="utf-8")
+    results = (docs / "api/results.md").read_text(encoding="utf-8")
+    for page in (guide, setup, sharing, results):
+        assert "upload-status" not in page and "explorer_url" not in page
+    assert "agentopt-py==0.2.0" in guide and "agentopt-py==0.2.0" in setup
+    for page in (guide, sharing):
+        assert "submission_id" in page and "#run-" in page

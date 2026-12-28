@@ -26,7 +26,7 @@ python scripts/validate_submission.py build-replay examples/selection/hotpotqa-u
 python scripts/validate_submission.py validate submission.json
 ```
 
-For automatic delivery, see [check delivery](data-sharing.md#check-delivery). After a confirmed upload, the client replaces the queued payload with a local receipt containing the receiver, submission ID and optional Explorer link. Local exports and traces remain on disk.
+Use the ID in the local sharing file to [find your run](data-sharing.md#check-delivery). A matching receipt removes the pending item. Local exports and traces remain on disk.
 
 ## Two consent options
 

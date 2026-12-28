@@ -27,7 +27,7 @@ from agentopt.model_selection.stop_reasons import (
     stop_reason_message as stop_reason_message,
 )
 from agentopt.sharing_preferences import add_sharing_arguments, cli_sharing
-from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, https_endpoint, show_delivery, team_endpoint
+from agentopt.submission_client import DEFAULT_PORT, PUBLIC_NOTICE, https_endpoint, team_endpoint
 from agentopt.submission_outbox import enqueue_submission, resume_pending
 from agentopt.workflow_trace import existing_output_directory
 
@@ -515,8 +515,6 @@ def main(argv=None):
                 path = path.with_name(f"{path.stem}.failed-{submission['submission_id']}.json")
 
             def save(document):
-                nonlocal submission
-                submission = document
                 save_json(path, document)
                 print(f"Saved local submission to {path}", flush=True)
 
@@ -528,7 +526,6 @@ def main(argv=None):
                                             checkpoint=getattr(selector, "checkpoint_path", None) is not None,
                                             save_local=save, previous_files=(path,) if restored_only else ())
                 print("Queued background upload." if queued else "Unchanged checkpoint; no new upload.", flush=True)
-                show_delivery(result, submission, args.submission_url or str(args.submission_port))
         except (OSError, ValueError, sqlite3.Error) as error:
             print(f"Results saved, but the sharing file or upload queue could not be written: {error}",
                   file=sys.stderr, flush=True)

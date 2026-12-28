@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from .submission_client import SubmissionUploadError, explorer_url, https_endpoint, upload_submission
+from .submission_client import SubmissionUploadError, https_endpoint, upload_submission
 from .submission_format import validate
 
 
@@ -127,8 +127,7 @@ def _deliver(db, row):
     key = (destination, sid)
     target = {"port": int(destination)} if destination.isdecimal() else {"endpoint": destination}
     try:
-        document = json.loads(payload)
-        upload_submission(document, **target)
+        upload_submission(json.loads(payload), **target)
     except SubmissionUploadError as exc:
         if exc.retryable:
             delay = min(300, 2 ** min(attempts + 1, 9))
@@ -140,50 +139,9 @@ def _deliver(db, row):
         rejection = str(exc)
     else:
         # Both a fresh receipt and an already-stored receipt confirm this exact ID.
-        link = explorer_url(document, destination)
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("""CREATE TABLE IF NOT EXISTS receipts (
-                destination TEXT NOT NULL, id TEXT NOT NULL, link TEXT,
-                PRIMARY KEY (destination, id))""")
-            db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?)", (*key, link))
-            db.execute("DELETE FROM pending WHERE destination=? AND id=?", key)
+        db.execute("DELETE FROM pending WHERE destination=? AND id=?", key)
         return
     db.execute("UPDATE pending SET rejection=? WHERE destination=? AND id=?", (rejection, *key))
-
-
-def delivery_status(sid):
-    """Read a consistent local snapshot. An absent queue entry is not a receipt."""
-    database = _database()
-    if database.is_file():
-        with closing(sqlite3.connect(database)) as db:
-            db.execute("BEGIN")
-            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            if "pending" in tables:
-                row = db.execute("SELECT rejection, attempts FROM pending WHERE id=?", (sid,)).fetchone()
-                if row:
-                    if row[0] is not None:
-                        return "rejected", None
-                    return ("retrying" if row[1] else "queued"), None
-            if "receipts" in tables:
-                row = db.execute("SELECT link FROM receipts WHERE id=?", (sid,)).fetchone()
-                if row:
-                    return "stored", row[0]
-    return "unknown", None
-
-
-def check_delivery(args):
-    deadline = time.monotonic() + (10 if args.wait else 0)
-    while True:
-        state, link = delivery_status(args.submission_id)
-        if state not in ("queued", "retrying") or time.monotonic() >= deadline:
-            break
-        time.sleep(0.25)
-    print(f"Upload status: {state}")
-    if link:
-        print(f"Pareto Explorer (allow time for the feed to update): {link}")
-    if state != "stored":
-        raise SystemExit(1 if state in ("queued", "retrying") else 2)
 
 
 def drain(database):

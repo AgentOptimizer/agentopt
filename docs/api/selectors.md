@@ -219,34 +219,9 @@ The winner maximizes `finite_mean - recommendation_beta × finite_std`, with low
 
 ### Latency support {#latency-support}
 
-Both the [0.2.0 PyPI release](https://pypi.org/project/agentopt-py/0.2.0/) and the source checkout support `lambda_latency` as a single-objective penalty. By default, multi-objective Gittins searches quality and cost. Use `results.choose(max_cost_usd=...)` for a deployment budget in USD per question.
+In [AgentOpt 0.2.0 on PyPI](https://pypi.org/project/agentopt-py/0.2.0/), multi-objective Gittins searches quality and cost. Use `results.choose(max_cost_usd=...)` for a deployment budget in USD per question. Single mode supports `lambda_latency` as a penalty. The [Explorer’s 3D view](../benchmark-results/frontiers.md) compares recorded latency when available.
 
-**Source checkout only.** The [implementation at 35aca94](https://github.com/AgentOptimizer/agentopt/blob/35aca94/src/agentopt/model_selection/gittins.py) adds an optional third search objective. Set `report_latency=True` with Gittins in multi mode. The PyPI 0.2.0 wheel rejects this argument. Both builds can report version 0.2.0. Check the installed API before running a paid evaluation.
-
-```python
-from inspect import signature
-from agentopt import GittinsModelSelector
-
-print("report_latency" in signature(GittinsModelSelector).parameters)
-```
-
-If this prints `True`, you can use the following with your own workflow, model candidates, scorer and data. It makes provider calls with a soft $1 evaluation limit.
-
-```python
-from agentopt import ModelSelector
-
-selector = ModelSelector(
-    agent=MyAgent, models=models, dataset=dataset, eval_fn=eval_fn,
-    objective_mode="multi", report_latency=True, upload=False,
-    max_search_cost_usd=1.0,
-)
-results = selector.select_best(parallel=False, show_ui=False)
-choice = results.choose(max_cost_usd=0.01, max_latency_seconds=3.0)
-if choice is not None:
-    print(choice.combo)
-```
-
-This example chooses the highest conservative score among recommendations meeting both limits. Latency is in seconds per question. The desktop Pareto view plots quality and cost. The [Explorer’s 3D view](../benchmark-results/frontiers.md) displays recorded measurements separately.
+The [development implementation](https://github.com/AgentOptimizer/agentopt/blob/35aca94/src/agentopt/model_selection/gittins.py) also supports latency as a third search objective. That option is outside the published 0.2.0 API.
 
 ### Multi-objective search and recommendations
 

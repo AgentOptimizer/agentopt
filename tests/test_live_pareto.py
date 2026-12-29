@@ -3,6 +3,7 @@
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -83,7 +84,8 @@ def test_interactive_shell_with_non_gui_backend_stays_headless(monkeypatch):
         assert not local_desktop_available()
 
 
-def test_script_inheriting_terminal_uses_desktop_backend(monkeypatch):
+@pytest.mark.parametrize("installed", [True, False])
+def test_script_inheriting_terminal_uses_desktop_backend(monkeypatch, installed):
     for key in ("CI", "SSH_TTY", "SSH_CONNECTION"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.delattr(sys, "ps1", raising=False)
@@ -91,7 +93,11 @@ def test_script_inheriting_terminal_uses_desktop_backend(monkeypatch):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr(matplotlib.cbook, "_get_running_interactive_framework", lambda: None)
     monkeypatch.setattr(matplotlib, "get_backend", lambda: "TkAgg")
-    assert local_desktop_available()
+    # Simulate the backend together with the display. Native Tk lifecycle
+    # coverage lives in test_live_pareto_tk.py.
+    backend = SimpleNamespace(FigureCanvas=SimpleNamespace(required_interactive_framework="tk"))
+    monkeypatch.setitem(sys.modules, "matplotlib.backends.backend_tkagg", backend if installed else None)
+    assert local_desktop_available() is installed
 
 
 @pytest.mark.parametrize("mode, desktop, options", [

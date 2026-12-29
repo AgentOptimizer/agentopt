@@ -649,12 +649,13 @@ def test_latency_uses_conservative_posterior_when_arms_are_partly_observed():
         assert r.conservative_latency_seconds >= r.latency_seconds
 
 
-def _timed_outcomes(delays, scores):
-    import time
+def _timed_outcomes(delays, scores, *, sleep=None):
+    if sleep is None:
+        from time import sleep
 
     def make(model):
         def run(question):
-            time.sleep(delays[model])
+            sleep(delays[model])
             return scores[model]
         return run
     return {m: make(m) for m in scores}
@@ -692,14 +693,28 @@ def test_multi_direction_visit_order(monkeypatch, report_latency, cycle):
     assert visits == [cycle[i % len(cycle)] for i in range(len(visits))]
 
 
-def test_latency_search_is_reproducible_for_the_same_seed():
+def test_latency_search_is_reproducible_for_the_same_seed(monkeypatch):
+    # A process-wide fake clock adds concurrent cells' delays together.
+    # Advance time in the same task as the two monotonic reads. A sync
+    # worker would update a copy of its caller's context instead.
+    from agentopt.model_selection import base
+
+    clock = contextvars.ContextVar("cell_time", default=0.0)
+    monkeypatch.setattr(base, "time", SimpleNamespace(monotonic=clock.get))
+
+    def advance(seconds):
+        clock.set(clock.get() + seconds)
+
     delays = {"cheap": 0.002, "middle": 0.0, "expensive": 0.001, "dominated": 0.003}
     scores = {"cheap": 0.6, "middle": 0.8, "expensive": 0.9, "dominated": 0.5}
 
     def run():
-        selector, _ = make_selector(count=6, outcomes=_timed_outcomes(delays, scores), report_latency=True,
+        selector, _ = make_selector(count=6, outcomes=_timed_outcomes(delays, scores, sleep=advance),
+                                    async_agent=True, report_latency=True,
                                     max_total_question_evaluations=16, seed=7)
-        result = selector.select_best()
+        result = selector.select_best(parallel=True, show_ui=False)
+        for combo, values in zip(selector._run_combos, selector._latencies, strict=True):
+            assert values and values == pytest.approx([delays[combo["solver"]]] * len(values))
         return result.total_evaluations, [r.combo["solver"] for r in result.recommendations]
 
     first, second = run(), run()

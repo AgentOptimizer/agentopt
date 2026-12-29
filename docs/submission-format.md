@@ -1,7 +1,8 @@
 # Results Submission Format
 
 For local runs, sharing choices and visibility, start with [Data sharing](data-sharing.md).
-This page defines the submission shared by the package, backend and website. Version **1.1** carries a sparse evaluation matrix. The builder and validator also support the **1.0** summary format described below.
+
+This page defines the submission shared by the package, backend and website. Version **1.3** adds reported token breakdowns to matrices. Without breakdowns, runs with harness metadata use **1.2** and model-only runs use **1.1** for matrices or **1.0** for summaries.
 
 ```
 Runner or Python SDK --> submission JSON --> receiver --> SQLite index / optional private HF bucket
@@ -9,7 +10,87 @@ Runner or Python SDK --> submission JSON --> receiver --> SQLite index / optiona
 
 A submission is built from the `results.json` that AgentOpt already writes (a dumped [`SelectionResults`](api/results.md)), plus a few facts the package cannot know on its own, such as the benchmark's name and the user's consent choices.
 
-## Reconstruct a matrix (1.1)
+## Identify a harness configuration (1.2)
+
+A numerical row or a private response may identify the harness for any
+subset of configured roles. The corresponding matrix entry uses `roles` in
+place of `config` and includes the same optional maps.
+
+```json
+{
+  "config": {"planner": "model-a", "solver": "glm-5.3"},
+  "harnesses": {"solver": "opencode"},
+  "harness_versions": {"solver": "2.2.7"},
+  "harness_config_ids": {"solver": "default"}
+}
+```
+
+Match the model mapping **and all three optional maps** when joining rows,
+checking duplicates or aggregating observations. Compare maps independently
+of key order. A version or configuration ID must refer to a role in
+`harnesses`. Use public, stable version and configuration IDs of up to 200
+characters with letters, digits and `._+-:`. Omit raw options and credentials.
+Display labels are optional. AgentOpt omits labels over 500 characters
+and preserves the structured maps. When any attempt has an unknown
+charge, `run.selection_cost_usd` is null. Aggregate token counts are
+omitted when measurements are incomplete.
+Numerical consent controls matrix inclusion. Private text-only submissions
+and split trace parts retain the identities of the responses they contain.
+
+A 1.2 receiver confirms `"schema_version": "1.2"` in its storage receipt.
+If the receiver rejects the format or omits this acknowledgment, keep the
+local file and retry with the same ID after upgrading the receiver. The
+client never strips identity fields for an older endpoint.
+
+## Token breakdowns (1.3)
+
+When sharing numerical results, the SDK sums reported token counters by
+actual model within each evaluated question and configuration. This works
+for model-only and harness runs. A datapoint can contain these fields.
+
+```json
+{
+  "index": 0,
+  "score": 1,
+  "latency_seconds": 0.8,
+  "deployment_cost_usd": 0.00019,
+  "input_tokens": {"solver-model": 166},
+  "output_tokens": {"solver-model": 12},
+  "token_details": {
+    "solver-model": {
+      "cache_read": 50, "cache_write": 15,
+      "cache_write_5m": 10, "cache_write_1h": 5,
+      "reasoning": 3
+    }
+  }
+}
+```
+
+Each counter is a nonnegative integer. Cache reads and writes are included
+in input tokens. Both retention periods count toward `cache_write`.
+Reasoning counts toward output tokens. `input_audio` and `output_audio`
+are subsets of the corresponding totals. Subsets can overlap. Never add
+them to the totals.
+
+The SQLite and Cloudflare receivers check that each supplied 1.3 row
+total equals the sum of its per-model counts across scored questions.
+They also check the mean latency and any supplied mean deployment cost.
+A mismatch receives HTTP 422 before storage. Failed attempts can increase
+search spend without adding scored questions to a row.
+
+An explicit zero is preserved. A missing field means no call reported it.
+When only some calls report a field, its sum covers those calls alone.
+If a call lacks token totals, the SDK omits that point's token maps.
+The numerical payload contains no raw calls. Private trace parts carry
+no numerical breakdown. The matrix manifest retains it, and the public
+Explorer feed omits it.
+
+Upgrade the receiver before enabling 1.3 uploads. The client checks for
+`"schema_version": "1.3"` in both new and duplicate storage receipts.
+If a receiver rejects the version, retry the original local file after
+the upgrade. The client keeps the details intact.
+
+## Reconstruct a matrix (1.1 through 1.3)
 
 The final selector result records the complete candidate and question axes. The builder includes them when numerical sharing and per-question records are enabled. Older results without axes use the 1.0 summary format; their observed rows alone cannot identify an entirely untested configuration.
 
@@ -34,7 +115,7 @@ The runner and SDK resolve two independent choices before starting evaluation fo
 
 | Option | Section it controls | What it contains |
 |:---|:---|:---|
-| Share numerical results | `numerical_results` | For each model assignment: the model for each workflow role, mean score, mean latency, token counts, cost, and optionally per-question scores. No question or response text. |
+| Share numerical results | `numerical_results` | Model assignments, mean score, mean latency, token counts, cost and available per-question scores and token breakdowns. No question or response text. |
 | Share questions and responses | `questions_and_responses` | The text of the benchmark questions, optional reference answers, and each assignment's responses. This is the sensitive one: questions can contain private or proprietary content. |
 
 Rules that follow from this:
@@ -182,7 +263,7 @@ Full examples are in [`examples/submission/`](https://github.com/AgentOptimizer/
 
 | Field | Required | Meaning |
 |:---|:---|:---|
-| `schema_version` | yes | `"1.0"` for summary submissions or `"1.1"` for matrix submissions. |
+| `schema_version` | yes | `"1.0"` for summary submissions, `"1.1"` for matrices, `"1.2"` for harness metadata or `"1.3"` for matrices with token breakdowns. |
 | `submission_id` | yes | Random lowercase UUID made by the client. The backend can use it to ignore a retried upload. It identifies the file, not the person. |
 | `created_at` | yes | UTC time, like `2026-11-29T22:00:00Z`. |
 | `agentopt_version` | no | Package version that produced the file. |
@@ -224,11 +305,11 @@ One entry per evaluated configuration.
 | `label` | no | `model_name`. |
 | `accuracy` | yes | `accuracy`: mean score over the evaluated questions. |
 | `latency_seconds` | yes | `latency_seconds`: mean per question, as measured by the package. |
-| `cost_usd_per_sample` | no | Computed at export time from `input_tokens` and `output_tokens` with the package's price table (`price` in the API). `null` when pricing is unknown. `results.json` does not store it. |
+| `cost_usd_per_sample` | no | Matrices use the mean deployment cost of observed datapoints, including applicable rates for token subsets. Summaries use the aggregate price calculation. Unknown cost is `null`. |
 | `input_tokens`, `output_tokens` | no | Token counts by model. |
 | `num_samples` | yes | Questions evaluated for this configuration. |
 | `is_best` | no | Whether the run marked it best. At most one. |
-| `datapoints` | no | Per-question `index`, `score`, `latency_seconds`, optional tokens. When present, `num_samples` must equal its length and `accuracy` must equal the mean score. |
+| `datapoints` | no | Per-question `index`, `score`, `latency_seconds`, token totals when available and per-model `token_details` in 1.3. When present, `num_samples` must equal its length and `accuracy` must equal the mean score. |
 
 ### `questions_and_responses`
 
@@ -298,7 +379,7 @@ FROM submissions;
 - Store `questions_and_responses` separately from `numerical_results`, with its own access and retention rules, because of the privacy difference.
 - The file has no user identifier or API key by design. Authentication, rate limiting, and deleting a user's data on request are backend decisions that this format does not cover.
 - Display only `numerical_results` by default. Showing question or response text publicly should be a separate decision.
-- Interpret 1.1 latencies according to `matrix.latency_metric`. For older summaries, consult the benchmark description before comparing latency across runs.
+- Interpret matrix latencies according to `matrix.latency_metric`. For older summaries, consult the benchmark description before comparing latency across runs.
 
 
 ## Preview stored runs in the local Pareto Explorer
@@ -322,9 +403,8 @@ curl -H "Content-Type: application/json" --data-binary @hotpotqa-full.json http:
 
 Refresh the page and select HotpotQA under **Submitted runs**. The numerical
 view appends eligible runs to the built paper benchmarks on each request.
-It includes version 1.1 full and sparse matrices with numerical sharing enabled and a
-known cost for every observed cell. Distinct role assignments use the submitted model
-mapping. Quality and latency are per-question averages, and deployment cost
+It includes version 1.1 through 1.3 full and sparse matrices with numerical sharing enabled and a
+known cost for every observed cell. Distinct assignments include the model mapping and any harness identity fields. Quality and latency are per-question averages, and deployment cost
 is USD per 1,000 queries. The chart identifies the latency definition and
 evaluated-cell coverage. Text records remain in the receiver's separate table.
 For sparse runs, each point averages only the questions measured for that assignment.

@@ -139,6 +139,28 @@ def test_rejects(mutate, expected):
     assert expected in problems(doc)
 
 
+@pytest.mark.parametrize("details", [
+    {"headers": {"Authorization": "Bearer private-value"}},
+    {"headers": {"X-API-Key": "private-value"}},
+    {"error": "Authorization: Bearer private-value"},
+    {"log": "hf_" + "a" * 34},
+    {"log": "github_pat_" + "a" * 82},
+    {"secret": "ASIA" + "X" * 16},
+])
+def test_private_payload_rejects_credentials_without_echoing_values(details):
+    doc = copy.deepcopy(FULL)
+    answer = doc["questions_and_responses"][0]["responses"][0]
+    answer["workflow_trace"] = [{"event": "retry", **details}]
+    errors = problems(doc)
+    assert "credential" in errors and "private-value" not in errors
+
+
+def test_rejects_unpaired_surrogate_before_upload():
+    doc = copy.deepcopy(FULL)
+    doc["questions_and_responses"][0]["question"] = "\ud800"
+    assert "valid UTF-8" in problems(doc)
+
+
 def test_cli_roundtrip(tmp_path, capsys):
     out = tmp_path / "s.json"
     assert vs.main(["build", str(EXAMPLES / "results.example.json"), "--name", "x", "--num-questions", "3", "--out", str(out)]) == 0

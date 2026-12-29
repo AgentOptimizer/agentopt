@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+from threading import Lock
 
 import pytest
 
@@ -23,6 +24,7 @@ class FixtureBedrock:
         self.ids = pilot.IDS
         self.selector_models = {pilot.IDS[m] for m in pilot.MODELS["selector"]}
         self.calls = []
+        self._lock = Lock()
 
     def converse(self, *, modelId, messages, inferenceConfig, system=None):
         from botocore.validate import validate_parameters
@@ -32,7 +34,9 @@ class FixtureBedrock:
         validate_parameters(payload, self.input_shape)
         assert modelId in self.ids.values() and inferenceConfig["maxTokens"] > 0
         assert all(m["role"] in ("user", "assistant") and m["content"][0]["text"] for m in messages)
-        self.calls.append(modelId)
+        with self._lock:
+            self.calls.append(modelId)
+            number = len(self.calls)
         if "ACCEPT" in str(messages):
             reply = "ACCEPT\nThe SQL executes."
         elif modelId in self.selector_models:
@@ -41,11 +45,20 @@ class FixtureBedrock:
             reply = "```sql\nSELECT 1\n```"
         response = {"usage": {"inputTokens": 40, "outputTokens": 15}, "stopReason": "end_turn",
                     "output": {"message": {"content": [{"text": reply}]}}}
-        number = len(self.calls)
         response["ResponseMetadata"] = {"RequestId": f"fixture-{number}"}
         if number != 2:
             response["metrics"] = {"latencyMs": 1000 * number}
         return response
+
+
+def test_scoring_hint_leaves_other_references_unchanged(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "examples" / "selection"))
+    import bird_bedrock_pilot as pilot
+
+    reference = SimpleNamespace(db_id="california_schools", sql="WITH cohort AS (SELECT random()) SELECT * FROM cohort")
+    assert pilot._scoring_reference(reference) is reference
 
 
 def test_bedrock_budget_survives_restart_and_missing_response(tmp_path, monkeypatch):
@@ -101,6 +114,9 @@ def test_real_workflow_stop_resume_and_reuse(tmp_path, monkeypatch):
         monkeypatch.setenv(k, str(tmp_path))
     paths = [Path(os.environ[n]) for n in names]
     rows, tools, version = pilot.prepare(*paths, pilot.QUESTION_IDS, pilot.IDS, "offline-fixture")
+    # Exercise the default concurrent selector with the original 30 s limit.
+    assert tools.limits.timeout_seconds == 30
+    original_sql = rows["40"][1].sql
     client = FixtureBedrock(pilot)
     archive = pilot.Observations(tmp_path / "observations.sqlite3")
     documents = []
@@ -112,7 +128,7 @@ def test_real_workflow_stop_resume_and_reuse(tmp_path, monkeypatch):
     def answer(prompt):
         prompts.append(prompt)
         return "y"
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("agentopt.sharing_preferences._has_terminal_input", lambda: True)
     monkeypatch.setattr("builtins.input", answer)
     from agentopt.sharing_preferences import choose_sharing
     choice = choose_sharing(endpoint=pilot.PILOT_SUBMISSION_URL, benchmark_name=pilot.NAME)
@@ -135,6 +151,7 @@ def test_real_workflow_stop_resume_and_reuse(tmp_path, monkeypatch):
     view.plt.close(view.figure)
     assert first.stop_reason == "user_stopped" and 0 < first.total_evaluations < 12
     assert run(rows, output).total_evaluations == 12
+    assert rows["40"][1].sql == original_sql
     completed_calls = len(client.calls)
     assert set(client.calls) == set(pilot.IDS.values())
     assert run(rows, output).total_evaluations == 12 and len(client.calls) == completed_calls
@@ -159,6 +176,7 @@ def test_real_workflow_stop_resume_and_reuse(tmp_path, monkeypatch):
             expected = None if 2 in numbers else sum(numbers)
             assert record["cumulative_llm_server_seconds"] == expected
     document = documents[1]
+    assert sum(len(item["responses"]) for item in document["questions_and_responses"]) == 12
     for item in document["questions_and_responses"]:
         for answer in item["responses"]:
             qid = document["matrix"]["question_ids"][item["datapoint_index"]]
@@ -232,7 +250,7 @@ def test_pilot_checks_consent_before_bedrock_and_uses_its_own_sender(tmp_path, m
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "examples" / "selection"))
     import bird_bedrock_pilot as pilot
 
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr("agentopt.sharing_preferences._has_terminal_input", lambda: False)
     for name in ("HOME", "USERPROFILE"):
         monkeypatch.setenv(name, str(tmp_path))
     for name in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"):
@@ -297,3 +315,22 @@ def test_pilot_local_export_and_later_remote_consent(tmp_path, monkeypatch):
     assert remote["consent"]["notice_version"] == pilot.PUBLIC_NOTICE
     assert remote["submission_id"] != local_doc["submission_id"]
     assert "Private pilot question" not in json.dumps(remote) and "questions_and_responses" not in remote
+
+
+def test_pilot_reuses_only_its_own_approved_text_policy(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "examples" / "selection"))
+    import bird_bedrock_pilot as pilot
+
+    rows = {"id": (SimpleNamespace(question="original question"), None)}
+    bind = lambda choice: pilot._pilot_sharing(choice, rows)
+    standard = bind(SharingOptions(True, True))
+    assert standard.question_text("id") == "original question"
+    assert standard.response_text({"sql": "SELECT 1"}) == "SELECT 1"
+    assert standard._checkpoint_text_policy == bind(SharingOptions(False, True))._checkpoint_text_policy
+    assert standard._checkpoint_text_policy not in (None, SharingOptions(True, True)._checkpoint_text_policy)
+    assert bind(SharingOptions(True, False))._checkpoint_text_policy is None
+    custom = bind(SharingOptions(True, True, question_text=lambda _: "filtered"))
+    assert custom.question_text("id") == "filtered"
+    assert custom._checkpoint_text_policy is None

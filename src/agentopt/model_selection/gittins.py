@@ -17,16 +17,18 @@ import logging
 import math
 import operator
 from pathlib import Path
-from typing import ClassVar
+from threading import Event
+from typing import Any, Callable, ClassVar
 from uuid import uuid4
 import warnings
 
 import numpy as np
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import Field, PrivateAttr
 
-from ..model_price import MODEL_PRICES, get_model_price
+from ..evaluation import _capture_receipts
+from ..model_price import MODEL_PRICES, token_charge, validate_model_prices
 from .axis_gittins_dp import AxisGittinsBoundaryCache
-from .base import BaseModelSelector, DatapointResult, ModelResult, SelectionResults, save_json
+from .base import HarnessMetadata, BaseModelSelector, DatapointResult, ModelResult, SelectionResults, save_json
 from .checkpoint import (AUTO_CHECKPOINT, CheckpointError, EvaluationCheckpoint,
                          default_checkpoint_path, fingerprint, workflow_identity)
 from .gittins_statistics import (
@@ -52,7 +54,7 @@ class _PartialBatchStopped(Exception):
         self.result = result
 
 
-class GittinsRecommendation(BaseModel):
+class GittinsRecommendation(HarnessMetadata):
     """A recommended configuration with finite-dataset Gaussian predictions.
 
     ``accuracy`` and ``cost_usd`` are predictions for the supplied dataset.
@@ -168,6 +170,56 @@ def _positive(value, name):
     return value
 
 
+def _validate_mode_flags(objective_mode, report_latency, stop_on_recommendation):
+    if not isinstance(report_latency, bool):
+        raise ValueError("report_latency must be a boolean")
+    if report_latency and objective_mode != "multi":
+        raise ValueError("report_latency requires multi mode")
+    if not isinstance(stop_on_recommendation, bool):
+        raise ValueError("stop_on_recommendation must be a boolean")
+    if objective_mode != "single" and stop_on_recommendation:
+        raise ValueError("stop_on_recommendation requires single mode")
+
+
+def _validate_policy_constants(prior_mean, recommendation_beta, stop_tolerance, eta_decay, bin_ratio):
+    if not math.isfinite(float(prior_mean)):
+        raise ValueError("prior_mean must be finite")
+    for name, value in (("recommendation_beta", recommendation_beta), ("stop_tolerance", stop_tolerance)):
+        if name == "recommendation_beta" and value is None:
+            continue
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"{name} must be finite and nonnegative")
+    if not 0 < float(eta_decay) < 1:
+        raise ValueError("eta_decay must lie in (0, 1)")
+    if bin_ratio is not None and _positive(bin_ratio, "effective_cost_bin_ratio") <= 1:
+        raise ValueError("effective_cost_bin_ratio must exceed one or be None")
+
+
+def _batch_size(batch_size, warm_start_batch_size):
+    if warm_start_batch_size is not None:
+        legacy_size = _integer(warm_start_batch_size, "warm_start_batch_size")
+        if batch_size is None:
+            batch_size = legacy_size
+        elif legacy_size != batch_size:
+            raise ValueError("warm_start_batch_size must match batch_size. Use warm_start_max_concurrent "
+                             "in select_best() to change warm-up concurrency.")
+    return _integer(DEFAULT_GITTINS_BATCH_SIZE if batch_size is None else batch_size, "batch_size")
+
+
+def _score_bounds(score_bounds):
+    low, high = map(float, score_bounds)
+    if not math.isfinite(low) or not math.isfinite(high) or high <= low:
+        raise ValueError("score_bounds must be finite with upper > lower")
+    return low, high
+
+
+def _observation_fraction(observation_budget_fraction):
+    fraction = float(observation_budget_fraction)
+    if not math.isfinite(fraction) or not 0 < fraction <= 1:
+        raise ValueError("observation_budget_fraction must lie in (0, 1]")
+    return fraction
+
+
 class GittinsModelSelector(BaseModelSelector):
     """Gittins with scalar or two-axis accuracy/cost objectives.
 
@@ -244,45 +296,25 @@ class GittinsModelSelector(BaseModelSelector):
         if objective_mode not in ("single", "multi"):
             raise ValueError("objective_mode must be 'single' or 'multi'")
         self.objective_mode = objective_mode
-        if not isinstance(report_latency, bool):
-            raise ValueError("report_latency must be a boolean")
-        if report_latency and objective_mode != "multi":
-            raise ValueError("report_latency requires multi mode")
+        _validate_mode_flags(objective_mode, report_latency, stop_on_recommendation)
         self.report_latency = report_latency
-        if not isinstance(stop_on_recommendation, bool):
-            raise ValueError("stop_on_recommendation must be a boolean")
-        if objective_mode != "single" and stop_on_recommendation:
-            raise ValueError("stop_on_recommendation requires single mode")
         self.stop_on_recommendation = stop_on_recommendation
+        _validate_policy_constants(prior_mean, recommendation_beta, stop_tolerance, eta_decay,
+                                   effective_cost_bin_ratio)
         if recommendation_beta is None:
             recommendation_beta = 0.0 if objective_mode == "single" else 1.0
         self.prior_mean = float(prior_mean)
-        if not math.isfinite(self.prior_mean):
-            raise ValueError("prior_mean must be finite")
         self.cost_scaling_factor = _positive(cost_scaling_factor, "cost_scaling_factor")
-        for name, value in (("lambda_cost", lambda_cost), ("lambda_latency", lambda_latency),
-                            ("recommendation_beta", recommendation_beta), ("stop_tolerance", stop_tolerance)):
-            if not math.isfinite(value) or value < 0:
-                raise ValueError(f"{name} must be finite and nonnegative")
         if objective_mode == "multi" and (lambda_cost or lambda_latency):
             raise ValueError("multi mode keeps accuracy and cost separate; lambda weights require single mode")
-        if warm_start_batch_size is not None:
-            legacy_size = _integer(warm_start_batch_size, "warm_start_batch_size")
-            if batch_size is None:
-                batch_size = legacy_size
-            elif legacy_size != batch_size:
-                raise ValueError("warm_start_batch_size must match batch_size. Use warm_start_max_concurrent "
-                                 "in select_best() to change warm-up concurrency.")
-        self.batch_size = _integer(DEFAULT_GITTINS_BATCH_SIZE if batch_size is None else batch_size, "batch_size")
+        self.batch_size = _batch_size(batch_size, warm_start_batch_size)
         self.warm_start_batch_size = self.batch_size  # Preserve the normalized checkpoint settings.
         self.grid_size = _integer(grid_size, "grid_size", 17)
         self.seed = _integer(seed, "seed", 0)
         self.min_samples = _integer(recommendation_min_samples, "recommendation_min_samples", 0)
         self.beta = float(recommendation_beta)
         self.stop_tolerance = float(stop_tolerance)
-        low, high = map(float, score_bounds)
-        if not math.isfinite(low) or not math.isfinite(high) or high <= low:
-            raise ValueError("score_bounds must be finite with upper > lower")
+        low, high = _score_bounds(score_bounds)
         self.score_bounds = (low, high)
         self.prior_variance = _positive(prior_variance, "prior_variance")
         self.score_noise_variance = _positive(score_noise_variance, "score_noise_variance")
@@ -290,21 +322,15 @@ class GittinsModelSelector(BaseModelSelector):
         self.cost_scale = _positive(search_cost_scale_eta, "search_cost_scale_eta")
         self.eta_initial = _positive(eta_initial, "eta_initial")
         self.eta_decay = float(eta_decay)
-        if not math.isfinite(self.eta_decay) or not 0 < self.eta_decay < 1:
-            raise ValueError("eta_decay must lie in (0, 1)")
         self.cost_bin_ratio = effective_cost_bin_ratio
-        if effective_cost_bin_ratio is not None and _positive(effective_cost_bin_ratio, "effective_cost_bin_ratio") <= 1:
-            raise ValueError("effective_cost_bin_ratio must exceed one or be None")
         self.cost_bin_anchor = _positive(effective_cost_bin_anchor, "effective_cost_bin_anchor")
-        fraction = float(observation_budget_fraction)
-        if not math.isfinite(fraction) or not 0 < fraction <= 1:
-            raise ValueError("observation_budget_fraction must lie in (0, 1]")
+        fraction = _observation_fraction(observation_budget_fraction)
         self.max_spend = None if max_search_cost_usd is None else _positive(max_search_cost_usd, "max_search_cost_usd")
         # Validate all budget dimensions before BaseModelSelector starts tracking.
         if dataset is None or models is None:
             raise TypeError("'models' and 'dataset' are required")
-        if not models or any(not candidates for candidates in models.values()):
-            raise ValueError("Every model node must have at least one candidate")
+        from ..harness import ModelHarnessPair, stable_candidate_label, validate_models
+        validate_models(models)
         self.warm_size = min(self.warm_start_batch_size, len(dataset))
         n_arms = math.prod(len(candidates) for candidates in models.values())
         self.cell_cap = math.ceil(fraction * n_arms * len(dataset))
@@ -318,9 +344,28 @@ class GittinsModelSelector(BaseModelSelector):
         self.restored_cells = 0
         inferred_workflow = None
         automatic = checkpoint_path is AUTO_CHECKPOINT
-        if automatic:
+        if checkpoint_path is not None:
+            # A read-only price table is a valid mapping, but may not support
+            # deepcopy or JSON serialization. Own both levels before hashing.
+            validate_model_prices(model_prices)
+            model_prices = _ordered_prices(model_prices)
+        if checkpoint_path is not None and any(
+            stable_candidate_label(candidate) is None for choices in models.values() for candidate in choices
+        ):
+            message = ("Checkpointing needs a stable candidate name. Supply a public model, model_name, "
+                       "id or name, or set checkpoint_path=None.")
+            if not automatic:
+                raise ValueError(message)
+            warnings.warn(message, RuntimeWarning, stacklevel=2)
+            checkpoint_path = None
+        elif automatic:
             if checkpoint_id is None:
                 try:
+                    # The dispatch wrapper cannot identify user code, settings or clients.
+                    # Keep live objects out of fingerprints and use the existing fresh-ID fallback.
+                    if any(isinstance(c, ModelHarnessPair) and c._adapter is not None
+                           for candidates in models.values() for c in candidates):
+                        raise ValueError("Supply checkpoint_id for a bound harness")
                     checkpoint_id = inferred_workflow = workflow_identity(agent, eval_fn)
                 except (ValueError, TypeError, RecursionError):
                     # A fresh ID prevents silently restoring another runtime configuration.
@@ -386,8 +431,12 @@ class GittinsModelSelector(BaseModelSelector):
             raise CheckpointError(f"Checkpoint setting '{name}' is immutable; create a new selector for changed settings")
         super().__setattr__(name, value)
 
-    def select_best(self, parallel=None, max_concurrent=None, *, show_ui=None, warm_start_max_concurrent=None,
-                    on_update=None, stop_event=None, _warm_resume=None):
+    def select_best(
+        self, parallel: bool | None = None, max_concurrent: int | None = None, *, show_ui: Any = None,
+        warm_start_max_concurrent: int | None = None,
+        on_update: Callable[[GittinsSelectionResults], bool | None] | None = None,
+        stop_event: Event | None = None, _warm_resume: Any = None,
+    ) -> GittinsSelectionResults:
         """Run once, optionally opening the multi-objective live view.
 
         Gittins defaults to batch_size rolling warm-up slots. Use parallel=False
@@ -428,6 +477,7 @@ class GittinsModelSelector(BaseModelSelector):
         self._warm_width = warm_width if parallel else 1
         self._warm_resume = warm_resume
         self._warm_inflight = 0
+        self._completed_cells = []
         self._run_dataset = self.dataset
         self._run_combos = self._all_combos()
         if self.checkpoint_path is not None:
@@ -490,24 +540,24 @@ class GittinsModelSelector(BaseModelSelector):
         # Charged calls only, accumulated before tracker archival.
         return float(self._spent + self._failed_spend)
 
-    def _token_charge(self, model, input_tokens, output_tokens):
-        rates = get_model_price(model, custom_prices=self._custom_prices)
-        if rates is None or any(not math.isfinite(rate) or rate < 0 for rate in rates):
-            raise ValueError(f"Cannot account for Gittins search cost for {model!r}; supply model_prices")
-        # Rates and budget limits are decimal USD. Preserve that value through
-        # aggregation and batch prediction; SDK results and saved cells use floats.
-        input_rate, output_rate = (Fraction(str(rate)) for rate in rates)
-        return (input_rate * input_tokens + output_rate * output_tokens) / 1_000_000
-
     def _record_charge(self, record):
-        return self._token_charge(record.model, record.prompt_tokens, record.completion_tokens)
+        if getattr(record, "cost_usd", None) is not None:
+            return Fraction(str(record.cost_usd))
+        amount = token_charge(record.model, record.prompt_tokens, record.completion_tokens,
+                              getattr(record, "token_details", {}), self._custom_prices)
+        if amount is None:
+            raise ValueError(f"Cannot account for Gittins search cost for {record.model!r}; supply model_prices")
+        return amount
+
+    def _attempt_id(self, arm, question):
+        return self._tracking_datapoint(f"{self._names[arm]}::gittins_{self._run_id}", question + 1)
 
     def _record_failed_attempt(self, arm, question):
-        attempt_id = self._tracking_datapoint(f"{self._names[arm]}::gittins_{self._run_id}", question + 1)
+        attempt_id = self._attempt_id(arm, question)
         charge = Fraction(0)
-        unmeasured = False
-        for record in self._tracker.get_records():
-            if record.data_id != attempt_id or record.cached:
+        unmeasured = attempt_id in self._unmetered
+        for record in self._cell_records(attempt_id):
+            if record.cached:
                 continue
             if getattr(record, "request_not_sent", False):
                 continue
@@ -518,7 +568,7 @@ class GittinsModelSelector(BaseModelSelector):
                     charge += self._record_charge(record)
                 except ValueError:
                     unmeasured = True
-        if charge or unmeasured:
+        if charge or unmeasured or self._journal is not None:
             self._save_attempt_charge(attempt_id, charge, unmeasured)
 
     def _save_attempt_charge(self, attempt_id, charge, unmeasured):
@@ -529,7 +579,8 @@ class GittinsModelSelector(BaseModelSelector):
 
     def _restored_cell(self, item):
         dp = DatapointResult.model_validate(item["datapoint"])
-        if self._sharing.questions_and_responses and "shared_text" in item:
+        policy = self._sharing._checkpoint_text_policy
+        if policy is not None and item.get("text_policy") == policy and "shared_text" in item:
             question, response = item["shared_text"]
             dp._shared_text = (question, response)
             dp._transcript = item.get("transcript", [])
@@ -538,7 +589,7 @@ class GittinsModelSelector(BaseModelSelector):
         return dp, item["cost"], item["charge"]
 
     def _update_spend(self):
-        records = self._tracker.get_records()
+        records = self._records()
         new_records = records[self._record_cursor:]
         self._record_cursor = len(records)
         for record in new_records:
@@ -546,35 +597,76 @@ class GittinsModelSelector(BaseModelSelector):
                 continue
             self._spent += self._record_charge(record)
 
+    async def _dispatch_cell(self, arm, question, agent, parallel, *, batch=None):
+        journal = self._journal
+        if journal is None:
+            return await self._evaluate_cell(arm, question, agent, parallel)
+        attempt_id = self._attempt_id(arm, question)
+        reported = Fraction(0)
+
+        def receipt(call):
+            nonlocal reported
+            if call.data_id != attempt_id:
+                return
+            if not call.unproxied and self._cell_records(attempt_id):
+                return  # A fallback report is ignored when the proxy saw the call.
+            try:
+                reported += self._record_charge(call)
+            except ValueError:
+                return  # Still unknown until final settlement.
+            journal.note_receipt(attempt_id, reported)
+
+        with _capture_receipts(receipt):
+            observation = await self._evaluate_cell(arm, question, agent, parallel)
+        if observation is not None:
+            try:
+                data = self._cell_data(observation)
+                if batch is None:
+                    journal.save_cell(question, data)
+                else:
+                    journal.save_cell_at(batch, question, data)
+            except BaseException:
+                # Keep measured proxy spend too if SQLite can still write.
+                # Otherwise the original unknown marker remains durable.
+                try:
+                    journal.note_receipt(attempt_id, observation[2])
+                except CheckpointError:
+                    pass
+                raise
+        return observation
+
     async def _evaluate_cell(self, arm, question, agent, parallel):
+        if self._journal is not None:
+            self._journal.start_attempt(self._attempt_id(arm, question), self._names[arm], question)
         try:
-            return await self._evaluate_new_cell(arm, question, agent, parallel)
-        except Exception:
+            observation = await self._evaluate_new_cell(arm, question, agent, parallel)
+            if observation is not None and self._journal is None:
+                self._completed_cells.append((arm, observation))
+            return observation
+        except (Exception, asyncio.CancelledError, KeyboardInterrupt, SystemExit):
             self._record_failed_attempt(arm, question)
             raise
 
     async def _evaluate_new_cell(self, arm, question, agent, parallel):
         label = f"{self._names[arm]}::gittins_{self._run_id}"
         tasks = [deepcopy(self._run_dataset[question]) if self._journal else self._run_dataset[question]]
-        if parallel or self._is_async_run:
-            outcome = await self._evaluate_agent_async(
-                agent, tasks, label, max_concurrent=1, dp_offset=question, combo=self._run_combos[arm],
-            )
-        else:
-            # A synchronous SDK may run its own event loop. Await one cell at
-            # a time while keeping its tracking context in the worker thread.
-            outcome = await asyncio.to_thread(
-                self._evaluate_agent, agent, tasks, label, dp_offset=question, combo=self._run_combos[arm],
-            )
+        # The scheduler controls parallelism. Each sync run uses the same
+        # cancellable worker and receipt deadline, even in a serial search.
+        outcome = await self._evaluate_agent_async(
+            agent, tasks, label, max_concurrent=1, dp_offset=question, combo=self._run_combos[arm],
+        )
         scores, latencies, dp_ids = outcome
         attempt_id = self._tracking_datapoint(label, question + 1)
-        records = [record for record in self._tracker.get_records()
-                   if record.data_id == attempt_id and not record.cached]
-        if self.max_spend is not None and any(getattr(r, "usage_unavailable", False) for r in records):
+        records = [record for record in self._cell_records(attempt_id) if not record.cached]
+        if self.max_spend is not None and (
+            attempt_id in self._unmetered or any(getattr(r, "usage_unavailable", False) for r in records)
+        ):
             self._record_failed_attempt(arm, question)
             return None
         if len(scores) != 1:
             raise RuntimeError(f"Evaluation failed for {self._names[arm]} at dataset index {question}")
+        if not self._cell_records(attempt_id):
+            raise ValueError("No LLM token usage was recorded; Gittins requires tracked evaluations")
         cost = self._per_sample_costs(dp_ids)[0]
         low, high = self.score_bounds
         if not math.isfinite(scores[0]) or not low <= scores[0] <= high:
@@ -584,7 +676,7 @@ class GittinsModelSelector(BaseModelSelector):
         if not math.isfinite(latencies[0]) or latencies[0] < 0:
             raise ValueError("Evaluation latency must be finite and nonnegative")
         dp = self._build_datapoint_results(scores, latencies, dp_ids)[0]
-        if not dp.input_tokens and not dp.output_tokens:
+        if not dp.input_tokens and not dp.output_tokens and not dp.calls:
             raise ValueError("No LLM token usage was recorded; Gittins requires tracked evaluations")
         dp.datapoint_index = question
         charge = float(sum(self._record_charge(record) for record in records
@@ -592,14 +684,17 @@ class GittinsModelSelector(BaseModelSelector):
                            and not self._charge_unknown(record)))
         # A provider SDK can retry a timed-out call inside an otherwise successful cell.
         if any(self._charge_unknown(record) for record in records):
-            self._save_attempt_charge(dp_ids[0], 0, True)
+            self._unmeasured_attempts += 1
+            if self._journal is not None:
+                self._journal.keep_unknown_on_commit(dp_ids[0])
         return dp, cost, charge
 
-    @staticmethod
-    def _cell_data(observation):
+    def _cell_data(self, observation):
         dp, cost, charge = observation
         cell = {"datapoint": dp.model_dump(mode="json"), "cost": cost, "charge": charge}
-        if dp._shared_text is not None:
+        policy = self._sharing._checkpoint_text_policy
+        if policy is not None and dp._shared_text is not None:
+            cell["text_policy"] = policy
             cell["shared_text"] = dp._shared_text
             if dp._workflow_trace:
                 cell["workflow_trace"] = dp._workflow_trace
@@ -619,21 +714,25 @@ class GittinsModelSelector(BaseModelSelector):
 
     async def _pull(self, arm, question_ids, parallel, max_concurrent, expected_charge=0):
         """Persist each successful cell before advancing the adaptive batch."""
-        saved = self._journal.begin_batch(self._names[arm], question_ids) if self._journal else {}
+        saved = {}
+        if self._journal:
+            batch = self._journal.begin_batch(self._names[arm], question_ids)
+            saved = {q: self._restored_cell(item) for q, item in batch.items()}
         if self._journal and self._journal.batch_index <= self._journal.saved_batches and len(saved) < len(question_ids):
             self._publish_partial_batch(arm, question_ids, saved, expected_charge)
         # Constructing an agent can itself initialize clients; avoid it entirely
         # when every cell in the batch already exists.
-        agent = self.agent(deepcopy(self._combos[arm]) if self._journal else self._combos[arm]) if len(saved) < len(question_ids) else None
+        agent = None
+        if len(saved) < len(question_ids):
+            combo = self._combos[arm]
+            agent = self._make_agent(combo, checkpointed=self._journal is not None)
+
         async def evaluate(question):
             if question in saved:
-                return self._restored_cell(saved[question])
+                return saved[question]
             if self._unknown_cost_stop():
                 return None
-            observation = await self._evaluate_cell(arm, question, agent, parallel)
-            if self._journal and observation is not None:
-                self._journal.save_cell(question, self._cell_data(observation))
-            return observation
+            return await self._dispatch_cell(arm, question, agent, parallel)
 
         if parallel:
             semaphore = asyncio.Semaphore(max_concurrent)
@@ -649,7 +748,9 @@ class GittinsModelSelector(BaseModelSelector):
         else:
             evaluated = [await evaluate(q) for q in question_ids]
         if any(observation is None for observation in evaluated):
-            completed = {q: self._cell_data(obs) for q, obs in zip(question_ids, evaluated) if obs is not None}
+            # Keep freshly authorized text in memory for this run, even when
+            # its custom extractors preclude replay from a checkpoint.
+            completed = {q: obs for q, obs in zip(question_ids, evaluated) if obs is not None}
             self._publish_partial_batch(arm, question_ids, completed, expected_charge, stop_reason="search_cost_unknown")
         before = self._spent
         for observation in evaluated:
@@ -665,7 +766,7 @@ class GittinsModelSelector(BaseModelSelector):
         for question in question_ids:
             if question not in saved:
                 continue
-            dp, cost, charge = self._restored_cell(saved[question])
+            dp, cost, charge = saved[question]
             self._datapoints[arm].append(dp)
             self._scores[arm].append(dp.score)
             self._costs[arm].append(cost)
@@ -830,12 +931,8 @@ class GittinsModelSelector(BaseModelSelector):
         async def evaluate(slot):
             arm, question = cell(slot)
             combo = self._combos[arm]
-            agent = self.agent(deepcopy(combo) if journal else combo)
-            observation = await self._evaluate_cell(arm, question, agent, width > 1)
-            if journal and observation is not None:
-                data = self._cell_data(observation)
-                journal.save_cell_at(slot + 1, question, data)
-            return observation
+            agent = self._make_agent(combo, checkpointed=journal is not None)
+            return await self._dispatch_cell(arm, question, agent, width > 1, batch=slot + 1)
 
         if historical == total and not missing:
             return None
@@ -922,7 +1019,7 @@ class GittinsModelSelector(BaseModelSelector):
         self._positions = np.zeros(n_arms, dtype=int)
         children = np.random.SeedSequence(self.seed).spawn(n_arms + 1)
         self._orders = [np.random.default_rng(child).permutation(n_questions).tolist() for child in children[1:]]
-        self._record_cursor = len(self._tracker.get_records())
+        self._record_cursor = len(self._records())
         self._spent, self._evaluations = 0, 0
         self._failed_spend = self._journal.failed_spend if self._journal else 0
         self._unmeasured_attempts = self._journal.unmeasured_attempts if self._journal else 0
@@ -1098,11 +1195,7 @@ class GittinsModelSelector(BaseModelSelector):
             dps = self._datapoints[arm]
             if not dps:
                 continue
-            input_tokens, output_tokens = {}, {}
-            for dp in dps:
-                for target, tokens in ((input_tokens, dp.input_tokens), (output_tokens, dp.output_tokens)):
-                    for model, count in tokens.items():
-                        target[model] = target.get(model, 0) + count
+            input_tokens, output_tokens = self._observation_tokens(dps)
             objective = None
             if calibrated and self.objective_mode == "single" and self._has_combined_objective:
                 low, high = self.score_bounds
@@ -1133,7 +1226,7 @@ class GittinsModelSelector(BaseModelSelector):
                     objective = float(low + (high - low) * scalar_mean[0])
                     conservative_objective = objective - self.beta * (high - low) * math.sqrt(scalar_var[0])
                 candidates.append(GittinsRecommendation(
-                    model_name=name, combo={node: self._candidate_label(model) for node, model in self._combos[arm].items()},
+                    model_name=name, **self._configuration_fields(self._combos[arm]),
                     observed_samples=observed_count, accuracy=float(accuracy), accuracy_std=float(score_std),
                     cost_usd=float(mean[1]), cost_std_usd=float(std[1]),
                     conservative_accuracy=float(accuracy - self.beta * score_std),

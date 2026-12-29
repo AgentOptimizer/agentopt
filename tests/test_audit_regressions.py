@@ -52,15 +52,17 @@ def partial_checkpoint(path, monkeypatch):
         original(self, q, data)
     with monkeypatch.context() as patch:
         patch.setattr(EvaluationCheckpoint, "save_cell", interrupt)
-        selector, _ = make_selector(checkpoint_path=path, checkpoint_id="audit")
+        selector, tracker = make_selector(checkpoint_path=path, checkpoint_id="audit")
         with pytest.raises(OSError):
             selector.select_best()
+    assert len(tracker.records) == 10
+    return tracker.records
 
 
 @pytest.mark.parametrize("pre_stopped", [True, False])
 def test_partial_restore_publishes_saved_cells_before_new_requests(tmp_path, monkeypatch, pre_stopped):
     path = tmp_path / "partial.db"
-    partial_checkpoint(path, monkeypatch)
+    interrupted = partial_checkpoint(path, monkeypatch)
     selector, tracker = make_selector(checkpoint_path=path, checkpoint_id="audit")
     stop = Event()
     if pre_stopped:
@@ -80,7 +82,13 @@ def test_partial_restore_publishes_saved_cells_before_new_requests(tmp_path, mon
     expected = baseline.select_best(on_update=lambda s: s.total_evaluations < 14)
     assert len(new.records) == 5
     assert completed.recommendations == expected.recommendations
-    assert completed.selection_cost == expected.selection_cost
+    # The tenth request reached the provider before the write failed. With
+    # no dollar cap the missing cell runs again. Count both receipts at the
+    # fixture's $1/MTok, but include the score only once.
+    assert completed.total_evaluations == expected.total_evaluations == 14
+    assert completed.unmeasured_failed_attempts == 1
+    assert completed.selection_cost == sum(r.prompt_tokens for r in interrupted + new.records) / 1e6
+    assert completed.selection_cost == pytest.approx(expected.selection_cost + new.records[0].prompt_tokens / 1e6)
 
 
 def test_changed_public_dataset_rejected(tmp_path):

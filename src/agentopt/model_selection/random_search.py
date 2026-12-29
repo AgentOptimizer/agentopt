@@ -9,7 +9,10 @@ from uuid import uuid4
 import numpy as np
 
 from .base import BaseModelSelector
-from .gittins import GittinsModelSelector, GittinsRecommendation, GittinsSelectionResults, _integer
+from .gittins import (
+    GittinsModelSelector, GittinsRecommendation, GittinsSelectionResults,
+    _integer, _observation_fraction, _score_bounds,
+)
 from .gittins_statistics import raw_pareto_front_indices
 
 
@@ -51,19 +54,14 @@ class RandomSearchModelSelector(GittinsModelSelector):
             raise ValueError("sampling must be 'configurations' or 'questions'")
         if models is None or dataset is None:
             raise TypeError("'models' and 'dataset' are required")
-        if not models or any(not candidates for candidates in models.values()) or not len(dataset):
+        from ..harness import validate_models
+        validate_models(models)
+        if not len(dataset):
             raise ValueError("models and dataset must be nonempty")
-        for name, value in (("lambda_cost", lambda_cost), ("lambda_latency", lambda_latency)):
-            if not math.isfinite(value) or value < 0:
-                raise ValueError(f"{name} must be finite and nonnegative")
         if objective_mode == "multi" and (lambda_cost or lambda_latency):
             raise ValueError("multi mode keeps accuracy and cost separate; lambda weights require single mode")
-        low, high = map(float, score_bounds)
-        if not math.isfinite(low) or not math.isfinite(high) or high <= low:
-            raise ValueError("score_bounds must be finite with upper > lower")
-        fraction = float(observation_budget_fraction)
-        if not math.isfinite(fraction) or not 0 < fraction <= 1:
-            raise ValueError("observation_budget_fraction must lie in (0, 1]")
+        low, high = _score_bounds(score_bounds)
+        fraction = _observation_fraction(observation_budget_fraction)
         n_arms = math.prod(len(candidates) for candidates in models.values())
         self.cell_cap = math.ceil(fraction * n_arms * len(dataset))
         if max_total_question_evaluations is not None:
@@ -97,7 +95,7 @@ class RandomSearchModelSelector(GittinsModelSelector):
         self._latencies = [[] for _ in range(n_arms)]
         self._datapoints = [[] for _ in range(n_arms)]
         self._positions = np.zeros(n_arms, dtype=int)
-        self._record_cursor = len(self._tracker.get_records())
+        self._record_cursor = len(self._records())
         self._spent, self._evaluations = 0, 0
         self._failed_spend = self._unmeasured_attempts = 0
         eligible = np.zeros(n_arms, dtype=int)
@@ -152,11 +150,7 @@ class RandomSearchModelSelector(GittinsModelSelector):
             dps = self._datapoints[arm]
             if not dps:
                 continue
-            input_tokens, output_tokens = {}, {}
-            for dp in dps:
-                for target, tokens in ((input_tokens, dp.input_tokens), (output_tokens, dp.output_tokens)):
-                    for model, count in tokens.items():
-                        target[model] = target.get(model, 0) + count
+            input_tokens, output_tokens = self._observation_tokens(dps)
             records.append(self._make_result(
                 model_name=name, combo=self._combos[arm], accuracy=float(np.mean(self._scores[arm])),
                 latency_seconds=float(np.mean(self._latencies[arm])),
@@ -170,7 +164,7 @@ class RandomSearchModelSelector(GittinsModelSelector):
             score, cost = float(np.mean(self._scores[arm][:n])), float(np.mean(self._costs[arm][:n]))
             objective = float(np.mean(objectives(arm, n))) if self.objective_mode == "single" else None
             candidates.append(GittinsRecommendation(
-                model_name=name, combo={node: self._candidate_label(model) for node, model in self._combos[arm].items()},
+                model_name=name, **self._configuration_fields(self._combos[arm]),
                 observed_samples=n, accuracy=score, accuracy_std=0.0, cost_usd=cost, cost_std_usd=0.0,
                 conservative_accuracy=score, conservative_cost_usd=cost,
                 objective=objective, conservative_objective=objective,

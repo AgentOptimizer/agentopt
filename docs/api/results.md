@@ -10,7 +10,7 @@ The result holds every evaluated combination and the metadata needed to inspect,
 |:---|:---|:---|
 | `print_summary()` | `None` | Print a ranked table with accuracy, latency, tokens, and price. When any result has `combined_objective` set, the table sorts by that value. |
 | `get_best(attribute=None)` | `ModelResult?` | The `is_best` combination. Pass `attribute` to scope the lookup to a single metric track. |
-| `get_best_combo()` | `Dict[str, str]?` | Best combination as `{"node": "model_name"}`. |
+| `get_best_combo()` | `Dict[str, str]?` | Model mapping for the single winner. Use `get_best()` to also read the harness, version and configuration ID. |
 | `get_by_attribute(attribute)` | `List[ModelResult]` | All results for a given attribute. |
 | `to_csv(path)` | `None` | Export every result to CSV. |
 | `export_config(path, api_key_env_vars=None)` | `None` | Export the best combination as a LiteLLM-style YAML config; `api_key_env_vars` overrides per-provider env-var names. |
@@ -27,7 +27,8 @@ Top-level fields are available on both live snapshots and the final result:
 | `stop_reason` | Current phase or final stopping reason. A user-requested stop reports `user_stopped`; adaptive methods report `search_cost_budget` at a dollar cap; UCB reports `evaluation_failed` when an entire acquisition batch produces no observation. |
 | `total_evaluations` | Successful configuration–question evaluations represented in the results. Failed evaluations may incur `selection_cost` without increasing this count. |
 | `selection_wall_time_seconds` | Elapsed selection time at the snapshot. |
-| `selection_cost` | New non-cached search spending in USD; `None` when pricing is unavailable. |
+| `selection_cost` | Known non-cached search spending in USD, or `None` when pricing is unavailable. With unmeasured attempts this is a lower bound. |
+| `unmeasured_failed_attempts` | Where supported, the number of attempts with an unknown charge, including successful retries with an earlier unmeasured request. |
 | `search_cost_overshoot_usd` | Actual spending above the optional soft dollar cap for Gittins, UCB, and Bayesian optimization; zero without a cap. |
 
 Pass `on_update` to `select_best()` to receive independent snapshots.
@@ -83,7 +84,8 @@ results.print_summary()
 
 best = results.get_best()
 if best is not None:
-    print(f"Best: {best.model_name}, accuracy={best.accuracy:.1%}, ${best.price:.6f}/sample")
+    price = "unavailable" if best.price is None else f"${best.price:.6f}/sample"
+    print(f"Best: {best.model_name}, accuracy={best.accuracy:.1%}, price={price}")
 
 results.to_csv("all_results.csv")
 if best is not None:
@@ -94,14 +96,19 @@ if best is not None:
 
 ## ModelResult
 
-One per evaluated combination.
+One per evaluated combination. Bayesian optimization can retain an attempted
+configuration with no successful observations. Such a row has zero samples
+and null accuracy and latency. It is excluded from recommendations, fitting,
+ranked summaries and numerical submissions.
 
 | Field | Type | Description |
 |:---|:---|:---|
 | `model_name` | `str` | Combination label, e.g. `"planner=gpt-4o + solver=gpt-4o-mini"`. |
-| `accuracy` | `float` | Mean eval score across evaluated datapoints. |
+| `combo` | `Dict[str, str]?` | Primary model by role. |
+| `harnesses`, `harness_versions`, `harness_config_ids` | `Dict[str, str]?` | Optional per-role [harness identity](../getting-started/model-harness.md). |
+| `accuracy` | `float?` | Mean eval score across evaluated datapoints. |
 | `combined_objective` | `float?` | Mean per-datapoint combined score when `lambda_cost` and/or `lambda_latency` were set on the selector; `None` otherwise. See [selectors.md — Combined objective](selectors.md#combined-objective-optional-costlatency-weights). |
-| `latency_seconds` | `float` | Mean latency per datapoint. |
+| `latency_seconds` | `float?` | Mean latency per datapoint. |
 | `input_tokens` | `Dict[str, int]` | Input tokens by model. |
 | `output_tokens` | `Dict[str, int]` | Output tokens by model. |
 | `attribute` | `str` | Metric track the result was scored under. |
@@ -112,10 +119,10 @@ Properties:
 
 | Property | Returns | |
 |:---|:---|:---|
-| `total_input_tokens` | `int` | Sum across models. |
-| `total_output_tokens` | `int` | Sum across models. |
+| `total_input_tokens` | `int?` | Sum across models when all counts are known. |
+| `total_output_tokens` | `int?` | Sum across models when all counts are known. |
 | `price` | `float?` | Per-sample USD cost, or `None` if pricing for any used model is unavailable. |
-| `num_samples` | `int` | `len(datapoint_results)`, with `1` as the fallback for failed combos. |
+| `num_samples` | `int` | Number of successful observations. A legacy aggregate without datapoint detail counts as one. |
 
 `str(result)` returns a one-line "name (accuracy: X%, latency: Ys, tokens: {…}, price: $…)" summary.
 
@@ -123,12 +130,16 @@ Properties:
 
 ## DatapointResult
 
-Per-datapoint detail inside `ModelResult.datapoint_results`.
+Per-datapoint detail inside `ModelResult.datapoint_results`. For type annotations,
+import `ModelCall` from `agentopt.evaluation`.
 
 | Field | Type | Description |
 |:---|:---|:---|
 | `datapoint_index` | `int` | Index in the dataset. |
 | `score` | `float` | Eval score. |
-| `latency_seconds` | `float` | Latency for this datapoint. |
+| `latency_seconds` | `float` | End-to-end Agent latency including the cache adjustment. |
+| `calls` | `List[ModelCall]` | Measured calls by actual model and role. Each entry includes source, cache status and available usage and timing. `cost_usd` holds an explicit charge. For token-priced calls, `call.price(model_prices)` computes the amount from your rates. |
+| `cumulative_model_latency_seconds` | `float?` | Sum of all measured call durations, available when every call has a duration. Overlapping calls contribute separately. |
+| `deployment_cost_usd` | `float?` | Cost of this datapoint including the deployment value of cache hits. |
 | `input_tokens` | `Dict[str, int]` | Input tokens by model. |
 | `output_tokens` | `Dict[str, int]` | Output tokens by model. |

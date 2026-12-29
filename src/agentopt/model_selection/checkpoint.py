@@ -13,13 +13,17 @@ import marshal
 import os
 import json
 import math
+import re
 from contextlib import contextmanager
-from types import CodeType, ModuleType
-
-from .base import DatapointResult
-from ..harness import ModelHarnessPair
 import sqlite3
 from pathlib import Path
+from threading import RLock
+from types import CodeType, ModuleType
+from uuid import UUID, uuid4
+
+from ..harness import ModelHarnessPair
+from ..submission_format import unique_fields
+from .base import DatapointResult
 
 
 class CheckpointError(ValueError):
@@ -30,6 +34,13 @@ class CheckpointInUseError(RuntimeError):
     """Another process currently owns the checkpoint."""
 
 
+def _finite_number(encoded):
+    number = float(encoded)
+    if not math.isfinite(number):
+        raise ValueError("non-finite checkpoint value")
+    return number
+
+
 def checkpoint_paths(path):
     database = Path(path).resolve()
     lock = Path(str(database) + ".lock")
@@ -37,7 +48,34 @@ def checkpoint_paths(path):
     for role, base in list(paths.items()):
         for suffix in ("-journal", "-wal", "-shm"):
             paths[role + suffix] = Path(str(base) + suffix)
+    paths["checkpoint probes"] = Path(str(database) + ".probes.json")
     return paths
+
+
+def acquire_checkpoint_lock(path):
+    lock = sqlite3.connect(path, timeout=0, isolation_level=None)
+    try:
+        lock.execute("BEGIN EXCLUSIVE")
+    except sqlite3.OperationalError as error:
+        lock.close()
+        raise CheckpointInUseError("This checkpoint is already in use by another run") from error
+    return lock
+
+
+def validate_checkpoint_path(path):
+    """Reject impossible destinations before a live probe without creating any files."""
+    try:
+        paths = checkpoint_paths(path)
+    except TypeError as exc:
+        raise TypeError("checkpoint_path must be a file path") from exc
+    for parent in paths["checkpoint"].parents:
+        if parent.exists():
+            if not parent.is_dir():
+                raise CheckpointError("The checkpoint path must be under a directory")
+            break
+    for role, target in paths.items():
+        if target.is_symlink() or (target.exists() and (not target.is_file() or target.stat().st_nlink > 1)):
+            raise CheckpointError(f"The {role} path must be a regular file without hard links")
 
 
 def require_distinct_paths(paths):
@@ -53,8 +91,8 @@ def fingerprint(payload):
     try:
         def typed(value):
             if type(value) is ModelHarnessPair:
-                # A pair is identified by its unique "<model> @ <harness>" label.
-                value = str.__str__(value)
+                # A plain string with the same label can run different agent code.
+                return ["ModelHarnessPair", str(value)]
             if type(value) is tuple:
                 return ["tuple", [typed(x) for x in value]]
             if type(value) is list:
@@ -208,19 +246,21 @@ class EvaluationCheckpoint:
         self.limits = self.saved_limits = limits
         self.identity_for_limits = identity_for_limits
         self.db = self.lock = None
+        self._writes = RLock()
+        self._scheduled = {}
+        self._dispatched = {}
+        self._unknown_on_commit = set()
 
     def __enter__(self):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             if self.path.exists() and self.path.stat().st_nlink > 1:
                 raise CheckpointError("Checkpoint hard links are not supported; use a single-link file")
-            self.lock = sqlite3.connect(self.paths["checkpoint lock"], timeout=0, isolation_level=None)
-            try:
-                self.lock.execute("BEGIN EXCLUSIVE")
-            except sqlite3.OperationalError as error:
-                raise CheckpointInUseError("This checkpoint is already in use by another run") from error
+            self.lock = acquire_checkpoint_lock(self.paths["checkpoint lock"])
             existed = self.path.exists()
-            self.db = sqlite3.connect(self.path, isolation_level=None)
+            # Manual receipts can arrive from harness workers. Serialize complete
+            # transactions, including callback updates, on this one connection.
+            self.db = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
             if self.path.stat().st_nlink > 1:
                 raise CheckpointError("Checkpoint hard links are not supported")
             if not existed:
@@ -240,22 +280,40 @@ class EvaluationCheckpoint:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             if version not in (4, 5) or not {"metadata", "batches", "cells"} <= tables:
                 raise CheckpointError(f"Invalid or legacy checkpoint schema in '{self.path}'; original retained. Use a new path.")
-            identity = self.db.execute("SELECT identity, cell_cap, max_spend FROM metadata WHERE id=1").fetchone()
-            if identity is None:
-                raise CheckpointError(f"Missing checkpoint identity in '{self.path}'; original retained")
-            self._check_identity(*identity)
+            if (version == 5) != ("failed_attempts" in tables):
+                raise CheckpointError("Checkpoint version disagrees with failed-attempt history")
+            metadata = self.db.execute("SELECT id, identity, cell_cap, max_spend FROM metadata").fetchmany(2)
+            if len(metadata) != 1 or metadata[0][0] != 1:
+                raise CheckpointError(f"Missing or ambiguous checkpoint identity in '{self.path}'; original retained")
+            self._check_identity(*metadata[0][1:])
+            self._lineage = None
+            if "submission_lineage" in tables:
+                rows = self.db.execute("SELECT id, uuid FROM submission_lineage").fetchmany(2)
+                try:
+                    if len(rows) != 1 or rows[0][0] != 1 or str(UUID(rows[0][1])) != rows[0][1]:
+                        raise ValueError
+                except (TypeError, ValueError, AttributeError):
+                    raise CheckpointError("Invalid checkpoint submission lineage") from None
+                self._lineage = rows[0][1]
             self.db.execute("PRAGMA synchronous = FULL")
             self.failed_spend = Fraction(0)
             self.unmeasured_attempts = 0
             if version == 5:
-                for amount, unknown in self.db.execute("SELECT charge, unmeasured FROM failed_attempts"):
+                if not self.db.execute("SELECT 1 FROM failed_attempts LIMIT 1").fetchone():
+                    raise CheckpointError("Missing checkpoint failed-attempt history")
+                for attempt, amount, unknown in self.db.execute("SELECT id, charge, unmeasured FROM failed_attempts"):
                     try:
-                        charge = Fraction(amount)
-                        if charge < 0 or unknown not in (0, 1):
+                        # Accept the writer's rational and older decimal forms.
+                        # Bound exponents before Fraction allocates powers of ten.
+                        if (not isinstance(attempt, str) or not attempt
+                                or not re.fullmatch(r"[0-9]+(?:/[0-9]+|(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?)", amount)):
                             raise ValueError
-                    except (TypeError, ValueError, ZeroDivisionError) as exc:
-                        raise CheckpointError("Invalid failed-attempt charge") from exc
-                    self.failed_spend += charge
+                        charge = Fraction(amount)
+                        self.failed_spend += charge
+                        if not math.isfinite(self.failed_spend) or unknown not in (0, 1):
+                            raise ValueError
+                    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+                        raise CheckpointError("Invalid failed-attempt charge") from None
                     self.unmeasured_attempts += unknown
             self.saved_cells = self.db.execute("SELECT COUNT(*) FROM cells").fetchone()[0]
             self.saved_batches = self.db.execute("SELECT COUNT(*) FROM batches").fetchone()[0]
@@ -268,11 +326,16 @@ class EvaluationCheckpoint:
             raise
 
     def submission_run_id(self):
-        from uuid import uuid4
-        # The checkpoint writer lock is held even for databases from older releases.
-        self.db.execute("CREATE TABLE IF NOT EXISTS submission_lineage (id INTEGER PRIMARY KEY, uuid TEXT NOT NULL)")
-        self.db.execute("INSERT OR IGNORE INTO submission_lineage VALUES (1, ?)", (str(uuid4()),))
-        return self.db.execute("SELECT uuid FROM submission_lineage WHERE id=1").fetchone()[0]
+        # A crash during migration must leave either the old journal or a
+        # complete lineage. Never silently replace an existing, damaged ID.
+        if self._lineage is None:
+            run_id = str(uuid4())
+            with self._operation("write submission lineage"), self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                self.db.execute("CREATE TABLE submission_lineage (id INTEGER PRIMARY KEY, uuid TEXT NOT NULL)")
+                self.db.execute("INSERT INTO submission_lineage VALUES (1, ?)", (run_id,))
+            self._lineage = run_id
+        return self._lineage
 
     def _check_identity(self, stored_identity, old_cells, old_spend):
         if type(old_cells) is not int or old_cells < 1 or (
@@ -295,15 +358,17 @@ class EvaluationCheckpoint:
         self.saved_limits = self.limits
 
     def __exit__(self, *_):
-        if self.db is not None:
-            self.db.close()
+        with self._writes:
+            if self.db is not None:
+                self.db.close()
         if self.lock is not None:
             self.lock.close()
 
     @contextmanager
     def _operation(self, action):
         try:
-            yield
+            with self._writes:
+                yield
         except (sqlite3.Error, OSError) as error:
             raise CheckpointError(
                 f"Cannot {action} checkpoint '{self.path}'. Existing saved cells are retained; "
@@ -312,6 +377,7 @@ class EvaluationCheckpoint:
 
     def validate(self, *, names, questions, score_bounds, prices, warm_cells=0):
         """Check the entire journal before any new evaluation is dispatched."""
+        from ..evaluation import call_totals
         from ..model_price import compute_price
         with self._operation("read"):
             batches = self.db.execute("SELECT id, arm, questions FROM batches ORDER BY id").fetchall()
@@ -337,11 +403,21 @@ class EvaluationCheckpoint:
                     raise ValueError("invalid or duplicate cell identity")
                 seen.add((arm, question))
                 counts[batch] = counts.get(batch, 0) + 1
-                item = json.loads(encoded)
+                item = json.loads(encoded, object_pairs_hook=unique_fields,
+                                  parse_float=_finite_number, parse_constant=_finite_number)
+                if "transcript" in item or "workflow_trace" in item:
+                    events, steps = item.get("workflow_trace", []), item.get("transcript", [])
+                    if ("shared_text" not in item or not isinstance(events, list) or not isinstance(steps, list)
+                            or any(not isinstance(e, dict) or not isinstance(e.get("event"), str) or not e["event"]
+                                   for e in events)
+                            or any(not isinstance(step, dict) or not {"role", "model", "output"} <= step.keys()
+                                   for step in steps)):
+                        raise ValueError("invalid shared trace")
                 if "shared_text" in item:
                     pair = item["shared_text"]
+                    trace = item.get("workflow_trace") or item.get("transcript")
                     if not (isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str)
-                            and (isinstance(pair[1], str) or (pair[1] is None and item.get("workflow_trace")))):
+                            and (isinstance(pair[1], str) or (pair[1] is None and trace))):
                         raise ValueError("invalid checkpoint question and response")
                 raw = item["datapoint"]
                 dp = DatapointResult.model_validate(raw)
@@ -352,12 +428,32 @@ class EvaluationCheckpoint:
                         raise ValueError("non-finite observation")
                 if item["cost"] < 0 or item["charge"] < 0 or dp.latency_seconds < 0 or not score_bounds[0] <= dp.score <= score_bounds[1]:
                     raise ValueError("observation outside valid bounds")
-                if not dp.input_tokens and not dp.output_tokens:
+                if not dp.input_tokens and not dp.output_tokens and not dp.calls:
                     raise ValueError("missing token usage")
                 for field in ("input_tokens", "output_tokens"):
                     if any(not isinstance(k, str) or type(v) is not int or v < 0 for k, v in raw[field].items()):
                         raise ValueError("invalid token usage")
                 cost = compute_price(dp.input_tokens, dp.output_tokens, custom_prices=prices)
+                if dp.calls:
+                    inputs, outputs, measured, charge = call_totals(dp.calls, prices)
+                    if any(c.source == "proxy" for c in dp.calls) and any(
+                        c.source == "manual" and not c.unproxied for c in dp.calls
+                    ):
+                        raise ValueError("conflicting measurement sources")
+                    # A failed proxy retry may leave an extra zero-only model in get_usage().
+                    def matches(total, reported):
+                        return total == reported or (
+                            dp.calls[0].source == "proxy" and
+                            all(reported.get(k) == v for k, v in total.items()) and
+                            not any(v for k, v in reported.items() if k not in total)
+                        )
+                    if not matches(inputs, dp.input_tokens) or not matches(outputs, dp.output_tokens):
+                        raise ValueError("reported tokens do not match totals")
+                    if charge is None or not math.isclose(charge, item["charge"], abs_tol=1e-12):
+                        raise ValueError("charge does not match reported calls")
+                    cost = measured
+                if dp.deployment_cost_usd is not None and not math.isclose(dp.deployment_cost_usd, item["cost"], abs_tol=1e-12):
+                    raise ValueError("inconsistent deployment cost")
                 if cost is None or not math.isclose(item["cost"], cost, rel_tol=1e-9, abs_tol=1e-12):
                     raise ValueError("cost does not match token usage")
                 if item["charge"] > item["cost"] + 1e-12:
@@ -370,8 +466,9 @@ class EvaluationCheckpoint:
             if any(counts.get(batch, 0) != len(ids) for batch, (_, ids) in manifests.items()
                    if batch < len(batches) and batch not in reserved):
                 raise ValueError("incomplete non-terminal batch")
-        except (ValueError, TypeError, KeyError, AttributeError) as error:
-            raise CheckpointError(f"Invalid checkpoint contents in '{self.path}': {error}. The original file is retained; use a valid checkpoint or a new path.") from error
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+            # Validation exceptions can include private text from a malformed cell.
+            raise CheckpointError(f"Invalid checkpoint contents in '{self.path}'. The original file is retained; use a valid checkpoint or a new path.") from None
 
         if self.saved_limits != self.limits and not batches:
             self._save_extended_limits()
@@ -387,8 +484,14 @@ class EvaluationCheckpoint:
                 self._save_extended_limits()
             if row is None:
                 self.db.execute("INSERT INTO batches VALUES (?, ?, ?)", (self.batch_index, arm, encoded))
-            return {question: json.loads(data) for question, data in self.db.execute(
+            saved = {question: json.loads(data) for question, data in self.db.execute(
                 "SELECT question, data FROM cells WHERE batch=?", (self.batch_index,))}
+            # Parallel warm-up can plan several batches before the first worker
+            # starts. Keep unstarted slots in memory, without a charge marker.
+            for question in questions:
+                if question not in saved:
+                    self._scheduled[arm, question] = self.batch_index
+            return saved
 
     def reserve_warm_cell(self, batch):
         # Old journals need no migration. Create the extension only for a
@@ -401,26 +504,81 @@ class EvaluationCheckpoint:
                 self._warm_table_ready = True
             self.db.execute("INSERT OR IGNORE INTO warm_inflight VALUES (?)", (batch,))
 
+    def start_attempt(self, attempt_id, arm, question):
+        """Only mark dispatched work. A reservation alone has not spent anything."""
+        batch = self._scheduled.pop((arm, question), None)
+        if batch is None:
+            raise CheckpointError("Checkpoint cell was not scheduled")
+        key = batch, question
+        with self._writes:
+            if key in self._dispatched or attempt_id in self._dispatched.values():
+                raise CheckpointError("Checkpoint cell already dispatched")
+            # Use the existing v5 ledger so earlier readers also stop at an
+            # unresolved charge after a hard exit. Each run has unique attempt IDs.
+            self.save_failed_attempt(attempt_id, 0, True)
+            self._dispatched[key] = attempt_id
+
+    def note_receipt(self, attempt_id, charge):
+        """Record a lower bound until the cell or its failure commits."""
+        with self._operation("record receipt"):
+            if attempt_id not in self._dispatched.values():
+                return  # A post-commit interruption must not bill a cell twice.
+            updated = self.db.execute(
+                "UPDATE failed_attempts SET charge=? WHERE id=? AND unmeasured=1",
+                (str(charge), attempt_id),
+            )
+            if not updated.rowcount:
+                raise CheckpointError("Missing pending checkpoint charge")
+
+    def keep_unknown_on_commit(self, attempt_id):
+        # A completed cell can include an unpriced retry. The known charge
+        # moves to cells while this separate unknown flag survives.
+        self._unknown_on_commit.add(attempt_id)
+
+    def _settle_attempt(self, attempt_id, charge, unmeasured):
+        if charge or unmeasured:
+            changed = self.db.execute("UPDATE failed_attempts SET charge=?,unmeasured=? WHERE id=?",
+                                      (str(charge), int(unmeasured), attempt_id))
+        else:
+            changed = self.db.execute("DELETE FROM failed_attempts WHERE id=?", (attempt_id,))
+            # An empty v5 table means damaged history to older readers.
+            if not self.db.execute("SELECT 1 FROM failed_attempts LIMIT 1").fetchone():
+                self.db.execute("DROP TABLE failed_attempts")
+                self.db.execute("PRAGMA user_version = 4")
+        if not changed.rowcount:
+            raise CheckpointError("Missing pending checkpoint charge")
+
     def save_failed_attempt(self, attempt_id, charge, unmeasured):
         """Commit a billed attempt without marking its question complete."""
         with self._operation("write failed-attempt charge"):
-            self.db.execute("BEGIN IMMEDIATE")
-            try:
-                self.db.execute("CREATE TABLE IF NOT EXISTS failed_attempts "
-                                "(id TEXT PRIMARY KEY, charge TEXT NOT NULL, unmeasured INTEGER NOT NULL)")
-                self.db.execute("INSERT INTO failed_attempts VALUES (?, ?, ?)",
-                                (attempt_id, str(charge), int(unmeasured)))
-                # Older readers cannot enforce budgets against this additional spend.
-                self.db.execute("PRAGMA user_version = 5")
-                self.db.commit()
-            except BaseException:
-                self.db.rollback()
-                raise
+            key = next((key for key, value in self._dispatched.items() if value == attempt_id), None)
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                if key is not None:
+                    self._settle_attempt(attempt_id, charge, unmeasured)
+                else:
+                    self.db.execute("CREATE TABLE IF NOT EXISTS failed_attempts "
+                                    "(id TEXT PRIMARY KEY, charge TEXT NOT NULL, unmeasured INTEGER NOT NULL)")
+                    self.db.execute("INSERT INTO failed_attempts VALUES (?, ?, ?)",
+                                    (attempt_id, str(charge), int(unmeasured)))
+                    # Older readers cannot enforce budgets against this additional spend.
+                    self.db.execute("PRAGMA user_version = 5")
+            if key is not None:
+                del self._dispatched[key]
 
     def save_cell(self, question, data):
         self.save_cell_at(self.batch_index, question, data)
 
     def save_cell_at(self, batch, question, data):
+        key = batch, question
         with self._operation("write"):
-            self.db.execute("INSERT INTO cells VALUES (?, ?, ?)",
-                            (batch, question, json.dumps(data, allow_nan=False)))
+            attempt_id = self._dispatched.get(key)
+            encoded = json.dumps(data, allow_nan=False)
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                self.db.execute("INSERT INTO cells VALUES (?, ?, ?)", (batch, question, encoded))
+                if attempt_id is not None:
+                    self._settle_attempt(attempt_id, 0, attempt_id in self._unknown_on_commit)
+            if attempt_id is not None:
+                del self._dispatched[key]
+                self._unknown_on_commit.discard(attempt_id)

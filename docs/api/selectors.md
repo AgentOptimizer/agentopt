@@ -18,15 +18,17 @@ print(results.get_best_combo())
 
 | Parameter | Meaning |
 |---|---|
-| `agent` | Class accepting a model dictionary in `__init__` and implementing `run(input_data)`. |
-| `models` | Node names mapped to nonempty candidate lists. |
-| `dataset` | Nonempty sequence of `(input_data, expected_answer)` pairs. |
+| `agent` | Your workflow class accepting a model dictionary in `__init__` and implementing `run(input_data)`. For [one role with bound harnesses](../getting-started/model-harness.md#run-your-own-harness), omit `agent` and the selector calls the supplied harness directly. |
+| `models` | Role names mapped to nonempty lists or tuples of candidates. Use `adapter_pair(model, harness)` for each candidate when omitting `agent`. |
+| `dataset` | Nonempty, integer-indexed sequence of reusable `(input_data, expected_answer)` pairs. Validation checks every row of ordinary lists and tuples and only the first row of other sequences, including lazy datasets. |
 | `eval_fn` | `(expected, actual) -> float`, higher is better. Gittins and random selectors validate against `score_bounds`. |
 | `method` | Algorithm name; default `"auto"` uses Gittins. |
 | `objective_mode` | `"single"` (default) or `"multi"`. Invalid method/mode combinations fail before tracking starts. |
 | `model_prices` | Custom prices in USD per million tokens: `{"model": {"input_price": x, "output_price": y}}`. |
 | `tracker` | Optional `LLMTracker`; otherwise one is created. Selection starts tracking when the search runs and stops it when the search ends. |
 | `lambda_cost`, `lambda_latency` | Optional deployment penalties for single mode, both default `0.0`. See below. |
+| `preflight` | [Candidate checks](../getting-started/model-harness.md#check-candidates-before-selection). A bound single-role harness defaults to local checks. An explicit Agent defaults to structural validation. |
+| `upload`, `sharing` | `upload=False` keeps the run local. With uploads enabled, `SharingOptions` controls numerical and private text sharing separately. |
 
 Use `upload=False` for local runs. Otherwise check the [sharing choices and saved preferences](../data-sharing.md) before starting an evaluation.
 
@@ -163,7 +165,7 @@ These deployment weights are separate from Gittins' **search-cost coefficient** 
 
 ## Gittins: single and multi objective
 
-Each configuration receives a seeded independent permutation of question indices and a uniform warm start. The live tracker supplies token attribution and pricing. Every evaluation must have tracked token usage and all recorded calls must have known nonnegative prices; supply `model_prices` for custom models. Evaluation or pricing failures abort selection and stop tracking.
+Each configuration receives a seeded independent permutation of question indices and a uniform warm start. Gittins needs a known nonnegative evaluation cost. The tracker collects provider usage. Supply `model_prices` for custom models. For a call outside proxy coverage, [report the actual cost or priced token counts](../getting-started/model-harness.md#missing-receipts-and-timeouts). An operation known to be free can report `cost_usd=0` without token counts.
 
 `parallel=True` runs up to `batch_size` questions concurrently within the selected adaptive batch (default four). An optional `max_concurrent` caps both warm-up and adaptive concurrency. Each configuration receives one warm-up batch. Warm-up defaults to `batch_size` rolling slots across configurations; set `warm_start_max_concurrent` in `select_best()` to change only this concurrency. Each completion frees a slot for another cell. Calibration and adaptive batches wait for the entire warm start. A dollar cap starts warm-up with one probe, then reserves estimated charges for in-flight cells; the actual total may exceed this soft limit. Async agents work in both modes.
 
@@ -174,7 +176,7 @@ Each configuration receives a seeded independent permutation of question indices
 | `objective_mode` | `"single"` | One scalar winner or a recommendation set. Multi defaults to quality and cost. See [latency support](#latency-support). |
 | `batch_size` | `4` | Questions per configuration in warm-up and per adaptive visit, limited to available questions. |
 | `checkpoint_path` | Automatic | Saves each successful cell in `.agentopt_cache/checkpoints/` under the working directory. Pass `None` to opt out. |
-| `checkpoint_id` | Derived from the workflow and scorer | Supply a stable version for external workflow settings or stateful callables. A custom checkpoint path requires an explicit ID. |
+| `checkpoint_id` | Derived from the workflow and scorer when possible | Supply a stable ID to resume a bound harness, external workflow or stateful callable. A bound harness without an explicit ID gets a fresh checkpoint and a warning. A custom checkpoint path requires an explicit ID. |
 | `warm_start_batch_size` | Alias for `batch_size` | Legacy constructor spelling. If both sizes are supplied, they must match. |
 | `observation_budget_fraction` | `1.0` | Maximum fraction of configuration–question cells, including warm start. |
 | `max_total_question_evaluations` | `None` | Absolute cell limit, combined with the fraction cap. |
@@ -239,11 +241,11 @@ results = ModelSelector(
     objective_mode="multi", max_search_cost_usd=10.0, upload=False,
 ).select_best()
 for candidate in results.get_recommendations():
-    print(candidate.combo, candidate.conservative_accuracy, candidate.conservative_cost_usd)
+    print(candidate.model_name, candidate.conservative_accuracy, candidate.conservative_cost_usd)
 chosen = results.choose(max_cost_usd=0.01)  # highest score within cost limit
 # Also supported: choose(min_score=0.85), choose(cost_weight=20.0)
 if chosen is not None:
-    print(chosen.combo)
+    print(chosen.model_name)
 ```
 
 `choose(cost_weight=w)` maximizes conservative score minus `w × raw_USD`. Infeasible preferences return `None`. The returned recommendation does not change `is_best`. Model-based estimates describe the supplied finite dataset; they do not guarantee joint coverage, performance on future questions, or the complete true frontier. The two-axis protocol and offline reproductions are described in [AgentOpt Research](https://github.com/AgentOptimizer/agentopt-research).

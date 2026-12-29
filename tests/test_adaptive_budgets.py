@@ -154,3 +154,42 @@ def test_ucb_failed_evaluations_still_consume_search_cap():
     assert final.selection_cost == pytest.approx(.001)
     assert final.search_cost_overshoot_usd == pytest.approx(.0005)
     assert tracker.stopped
+
+
+@pytest.mark.parametrize("method", ["ucb", "bayesian"])
+@pytest.mark.parametrize("token_rates", [False, True])
+def test_harness_decimal_charges_stop_at_exact_budget(method, token_rates, tmp_path):
+    from agentopt import ModelHarnessPair, current_evaluation
+    from agentopt.workflow_trace import existing_output_directory
+
+    if method == "bayesian":
+        pytest.importorskip("botorch")
+    attempts = []
+
+    class Agent:
+        def __init__(self, models):
+            self.model = models["solver"].model
+
+        def run(self, question):
+            attempts.append(question)
+            context = current_evaluation()
+            context.report_usage("first", model=self.model, cost_usd=.01)
+            if token_rates:
+                context.report_usage("second", model=self.model, prompt_tokens=60_000, completion_tokens=0,
+                                     token_details={"cache_read": 40_000})
+            else:
+                context.report_usage("second", model=self.model, cost_usd=.06)
+            return 1
+
+    selector = ModelSelector(
+        Agent, {"solver": [ModelHarnessPair("m", h) for h in ("a", "b", "c", "d")]},
+        lambda _, score: score, [("q", None)], method=method, sample_fraction=1,
+        tracker=RecordingTracker(), upload=False, max_search_cost_usd=.07,
+        model_prices={"m": {"input_price": 2, "output_price": 5, "cache_read_price": .5}},
+    )
+    with existing_output_directory(tmp_path):
+        result = selector.select_best(show_ui=False, parallel=False, max_concurrent=1)
+    assert attempts == ["q"]
+    assert result.selection_cost == .07
+    assert result.stop_reason == "search_cost_budget"
+    assert result.search_cost_overshoot_usd == 0

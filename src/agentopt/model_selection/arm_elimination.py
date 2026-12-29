@@ -213,9 +213,9 @@ class ArmEliminationModelSelector(BaseModelSelector):
                 *[_eval_batch(idx) for idx in sorted(active)], return_exceptions=True,
             )
 
-            for res in round_results:
+            for arm, res in zip(sorted(active), round_results):
                 if isinstance(res, Exception):
-                    logger.warning("Batch evaluation error: %s", res)
+                    logger.warning("Batch evaluation error: %s", self._failure_message(all_combos[arm], res))
                     continue
                 idx, scores, latencies, dp_ids = res
                 costs = self._observe_combo(scores, latencies, dp_ids)
@@ -326,18 +326,6 @@ class ArmEliminationModelSelector(BaseModelSelector):
                         combo_dp_ids[idx],
                         costs=combo_costs[idx],
                         combo=combo,
-                    )
-                )
-            else:
-                all_results.append(
-                    self._make_result(
-                        model_name=combo_name,
-                        accuracy=0.0,
-                        latency_seconds=0.0,
-                        input_tokens={},
-                        output_tokens={},
-                        attribute="combination",
-                        is_best=False,
                     )
                 )
 

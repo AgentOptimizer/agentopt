@@ -67,21 +67,11 @@ class BruteForceModelSelector(BaseModelSelector):
                     combo_name, scores, latencies, dp_ids, combo=combo,
                 )
                 print(f"  {result}")
-                all_results.append(result)
+                if result.datapoint_results:
+                    all_results.append(result)
 
             except Exception as e:
-                print(f"  [{combo_name}] failed: {e}")
-                all_results.append(
-                    self._make_result(
-                        model_name=combo_name,
-                        accuracy=0.0,
-                        latency_seconds=0.0,
-                        input_tokens={},
-                        output_tokens={},
-                        attribute="combination",
-                        is_best=False,
-                    )
-                )
+                print(f"  [{combo_name}] failed: {self._failure_message(combo, e)}")
 
         self._finalize_combined_objectives(all_results)
         best_info = self._find_best(all_results)
@@ -135,21 +125,11 @@ class BruteForceModelSelector(BaseModelSelector):
         for i, res in enumerate(combo_results):
             if isinstance(res, Exception):
                 combo_name = self._combo_name(all_combos[i])
-                print(f"  [{combo_name}] failed: {res}")
-                all_results.append(
-                    self._make_result(
-                        model_name=combo_name,
-                        accuracy=0.0,
-                        latency_seconds=0.0,
-                        input_tokens={},
-                        output_tokens={},
-                        attribute="combination",
-                        is_best=False,
-                    )
-                )
+                print(f"  [{combo_name}] failed: {self._failure_message(all_combos[i], res)}")
             else:
                 _, result = res
-                all_results.append(result)
+                if result.datapoint_results:
+                    all_results.append(result)
 
         self._finalize_combined_objectives(all_results)
         best_info = self._find_best(all_results)

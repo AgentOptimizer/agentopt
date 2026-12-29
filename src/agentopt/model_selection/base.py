@@ -9,23 +9,30 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
 from uuid import uuid4
 from abc import ABC, abstractmethod
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import partial
 from pathlib import Path
 from threading import Event, Lock
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 from agentopt.proxy import LLMTracker
+from agentopt.proxy.models import http_success
 from agentopt.proxy.output_text import assistant_text, model_inputs
 from agentopt.workflow_trace import _external_output, capture_workflow_trace, shared_failure_event
 
@@ -37,12 +44,30 @@ from ..base_models import (
     dataset_display_name,
     validate_dataset,
 )
-from ..harness import model_of
-from ..model_price import compute_price
+from ..evaluation import ModelCall, call_totals, evaluation_scope, proxy_calls, resolve_role
+from ..harness import (
+    HARNESS_FIELDS, ModelHarnessPair, candidate_label, configuration_fields, display_combo, model_of,
+    stable_candidate_label, validate_models,
+)
+from ..model_price import compute_price, token_charge, validate_model_prices
 
 logger = logging.getLogger(__name__)
 # A window can show completed cells before a full recommendation batch is ready.
 _initial_sample_observer = ContextVar("_initial_sample_observer", default=None)
+
+
+def validate_search_limits(lambda_cost, lambda_latency, max_search_cost_usd):
+    """Check candidate-independent settings before invoking any probe."""
+    for name, value in (("lambda_cost", lambda_cost), ("lambda_latency", lambda_latency)):
+        weight = float(value)
+        if not math.isfinite(weight) or weight < 0:
+            raise ValueError(f"{name} must be finite and nonnegative")
+    if max_search_cost_usd is not None:
+        limit = float(max_search_cost_usd)
+        if not math.isfinite(limit) or limit <= 0:
+            raise ValueError("max_search_cost_usd must be finite and positive")
+        return limit
+    return None
 
 
 def save_json(path, payload):
@@ -74,13 +99,30 @@ class SharingOptions:
         if type(self.numerical_results) is not bool or type(self.questions_and_responses) is not bool:
             raise TypeError("Sharing choices must be booleans")
 
+    @property
+    def _checkpoint_text_policy(self) -> Optional[str]:
+        # A callable can change behavior through globals or mutable closure
+        # state even when the same function object is reused across runs.
+        if self.questions_and_responses and self.question_text is None and self.response_text is None:
+            return "default-v1"
+        return None
+
 
 class DatapointResult(BaseModel):
     """Metrics for a single datapoint evaluation."""
 
     _shared_text: Optional[Tuple[str, Optional[str]]] = PrivateAttr(default=None)
-    _workflow_trace: list = PrivateAttr(default_factory=list)
-    _transcript: list = PrivateAttr(default_factory=list)
+    # Allocate private records only when the workflow actually captures text.
+    _workflow_trace: Optional[list] = PrivateAttr(default=None)
+    _transcript: Optional[list] = PrivateAttr(default=None)
+    calls: list[ModelCall] = Field(default_factory=list)
+
+    @property
+    def cumulative_model_latency_seconds(self):
+        if not self.calls or any(c.latency_seconds is None for c in self.calls):
+            return None
+        return math.fsum(c.latency_seconds for c in self.calls)
+
     datapoint_index: int
     score: float
     latency_seconds: float
@@ -91,13 +133,19 @@ class DatapointResult(BaseModel):
     output_tokens: Dict[str, int] = Field(default_factory=dict)
 
 
-class ModelResult(BaseModel):
+class HarnessMetadata(BaseModel):
+    harnesses: Optional[Dict[str, str]] = None
+    harness_versions: Optional[Dict[str, str]] = None
+    harness_config_ids: Optional[Dict[str, str]] = None
+
+
+class ModelResult(HarnessMetadata):
     """Result of evaluating a single model combination."""
 
     model_name: str
     combo: Optional[Dict[str, str]] = None
-    accuracy: float
-    latency_seconds: float
+    accuracy: Optional[float]
+    latency_seconds: Optional[float]
     input_tokens: Dict[str, int] = Field(default_factory=dict)
     output_tokens: Dict[str, int] = Field(default_factory=dict)
     attribute: str
@@ -111,24 +159,48 @@ class ModelResult(BaseModel):
             "None when no lambdas were configured."
         ),
     )
-    _custom_prices: Optional[Dict[str, Tuple[float, float]]] = PrivateAttr(default=None)
+    _custom_prices: Optional[Dict[str, Dict[str, float]]] = PrivateAttr(default=None)
+
+    @model_validator(mode="after")
+    def validate_observation(self):
+        if self.accuracy is None or self.latency_seconds is None:
+            if (self.accuracy is not None or self.latency_seconds is not None
+                    or self.is_best or self.datapoint_results or self.combined_objective is not None):
+                raise ValueError("An unobserved configuration cannot have metrics or be recommended")
+        return self
 
     @property
     def num_samples(self) -> int:
-        """Number of datapoints evaluated; falls back to 1 for failed combos."""
-        return len(self.datapoint_results) or 1
+        """Legacy aggregate-only rows count as one sample. Failed rows have none."""
+        return len(self.datapoint_results) or int(self.accuracy is not None)
 
     @property
-    def total_input_tokens(self) -> int:
+    def total_input_tokens(self) -> Optional[int]:
+        if not self.input_tokens or any(
+            not dp.input_tokens or any(c.prompt_tokens is None for c in dp.calls) for dp in self.datapoint_results
+        ):
+            return None
         return sum(self.input_tokens.values())
 
     @property
-    def total_output_tokens(self) -> int:
+    def total_output_tokens(self) -> Optional[int]:
+        if not self.output_tokens or any(
+            not dp.output_tokens or any(c.completion_tokens is None for c in dp.calls) for dp in self.datapoint_results
+        ):
+            return None
         return sum(self.output_tokens.values())
 
     @property
     def price(self) -> Optional[float]:
         """Per-sample cost in USD, or ``None`` if pricing is unavailable."""
+        if not self.num_samples:
+            return None
+        if self.datapoint_results and all(dp.deployment_cost_usd is not None for dp in self.datapoint_results):
+            return math.fsum(dp.deployment_cost_usd for dp in self.datapoint_results) / self.num_samples
+        if any(dp.calls or not (dp.input_tokens or dp.output_tokens) for dp in self.datapoint_results):
+            return None
+        if not self.input_tokens and not self.output_tokens:
+            return None
         total = compute_price(
             self.input_tokens, self.output_tokens, custom_prices=self._custom_prices
         )
@@ -137,12 +209,14 @@ class ModelResult(BaseModel):
         return total / self.num_samples
 
     def __str__(self) -> str:
+        if self.accuracy is None:
+            return f"{self.model_name} (no successful evaluations)"
         tok_parts = []
         for model in sorted(set(self.input_tokens) | set(self.output_tokens)):
             i = self.input_tokens.get(model, 0)
             o = self.output_tokens.get(model, 0)
             tok_parts.append(f"{model}: {i}/{o}")
-        tok_str = ", ".join(tok_parts) if tok_parts else "0/0"
+        tok_str = ", ".join(tok_parts) if tok_parts else "N/A"
         p = self.price
         price_str = f"${p:.6f}" if p is not None else "N/A"
         return (
@@ -153,7 +227,7 @@ class ModelResult(BaseModel):
         )
 
 
-class MatrixConfiguration(BaseModel):
+class MatrixConfiguration(HarnessMetadata):
     id: str
     roles: Dict[str, str]
 
@@ -166,14 +240,15 @@ class EvaluationMatrix(BaseModel):
     latency_metric: str
 
 
+async def _await_answer(answer):
+    # asyncio.run requires a coroutine on Python 3.12, even for other awaitables.
+    return await answer
+
+
 def _role_transcript(calls, config):
     steps = []
     for step in calls:
-        role = step["role"]
-        if role is None:
-            matches = [r for r, model in config.items() if model_of(model) == step["model"]]
-            if len(matches) == 1:
-                role = matches[0]
+        role = resolve_role(step["role"], step["model"], config)
         steps.append({**step, "role": role})
     return steps
 
@@ -218,7 +293,8 @@ class SelectionResults(BaseModel):
                     })
                     if record["question"] != question:
                         raise ValueError(f"Inconsistent shared question text at dataset index {dp.datapoint_index}")
-                    entry = {"config": row.combo, "response": response}
+                    entry = {"config": row.combo, "response": response,
+                             **row.model_dump(include=set(HARNESS_FIELDS), exclude_none=True)}
                     if dp._workflow_trace:
                         entry["workflow_trace"] = dp._workflow_trace
                     if dp._transcript:
@@ -233,8 +309,10 @@ class SelectionResults(BaseModel):
             records = [by_question[i] for i in sorted(by_question)]
             if captured < self.total_evaluations:
                 logger.warning("Captured text for %d of %d completed cells. Check text extractors "
-                               "and whether resumed cells were recorded with text sharing enabled.",
+                               "and whether resumed cells used compatible text sharing settings.",
                                captured, self.total_evaluations)
+            if not records and not self._share_numbers:
+                return None
         doc = build(self.model_dump(mode="json"), name=name, num_questions=len(self.matrix.question_ids),
                     share_numbers=self._share_numbers, text_records=records)
         if self._run_id is not None:
@@ -317,6 +395,14 @@ class SelectionResults(BaseModel):
                 return model_name
             return f"{_detect_provider(model_name)}/{model_name}"
 
+        def yaml_string(value: str) -> str:
+            # Keep ordinary provider names readable. JSON quoting is also
+            # valid YAML and protects aliases such as "on", "0123" and "x #2".
+            if (re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_./-]*", value)
+                    and value.lower() not in {"null", "yes", "no", "true", "false", "on", "off", "y", "n"}):
+                return value
+            return json.dumps(value, ensure_ascii=False)
+
         # Only the model is configured and priced; a harness is not a model.
         unique_models = {model_of(label) for label in best_combo.values()}
         lines = ["model_list:"]
@@ -324,15 +410,16 @@ class SelectionResults(BaseModel):
             full_name = _full_model_name(model)
             provider = _detect_provider(model)
             env_var = api_key_env_vars.get(provider, "API_KEY")
-            lines.append(f"  - model_name: {model}")
+            lines.append(f"  - model_name: {yaml_string(model)}")
             lines.append(f"    litellm_params:")
-            lines.append(f"      model: {full_name}")
-            lines.append(f"      api_key: os.environ/{env_var}")
+            lines.append(f"      model: {yaml_string(full_name)}")
+            lines.append(f"      api_key: {yaml_string('os.environ/' + env_var)}")
             lines.append("")
 
         lines.append("# Optimized model mapping (from agentopt):")
-        for node, model in best_combo.items():
-            lines.append(f"#   {node}: {model}")  # may be "<model> @ <harness>"
+        for node, label in (display_combo(self.get_best()) or best_combo).items():
+            # An older result loaded from JSON may predate printable names.
+            lines.extend(f"#   {line}" for line in f"{node}: {label}".splitlines())
         lines.append("")
 
         with open(output_path, "w", encoding="utf-8") as f:
@@ -410,7 +497,7 @@ class SelectionResults(BaseModel):
         agg_in = {m: vals[n] for m, vals in cum_in.items()}
         agg_out = {m: vals[n] for m, vals in cum_out.items()}
         total = compute_price(agg_in, agg_out, custom_prices=custom_prices)
-        price = total / n if total is not None else None
+        price = total / n if total is not None and (agg_in or agg_out) else None
         return acc, lat, price
 
     def __str__(self) -> str:
@@ -424,7 +511,9 @@ class SelectionResults(BaseModel):
                 r.is_best and not seen[r.model_name].is_best
             ):
                 seen[r.model_name] = r
-        unique = list(seen.values())
+        unique = [row for row in seen.values() if row.accuracy is not None]
+        if not unique:
+            return "No successful evaluations."
 
         # Determine layer boundaries from distinct num_samples values.
         sample_counts = sorted({r.num_samples for r in unique if r.datapoint_results})
@@ -471,6 +560,9 @@ class SelectionResults(BaseModel):
                 pfx = prefix_cache.get(id(r))
                 if pfx is not None:
                     acc, lat, price = self._metrics_at(pfx, n_samples, r._custom_prices)
+                    if any(dp.calls for dp in r.datapoint_results):
+                        costs = [dp.deployment_cost_usd for dp in r.datapoint_results[:n_samples]]
+                        price = None if None in costs else math.fsum(costs) / n_samples
                 else:
                     acc, lat, price = r.accuracy, r.latency_seconds, r.price
                 recomputed.append((r, acc, lat, price))
@@ -856,9 +948,9 @@ class BaseModelSelector(ABC):
     def __init__(
         self,
         agent: Any = None,
-        models: ModelsConfig = None,
-        eval_fn: EvalFn = None,
-        dataset: Dataset = None,
+        models: Optional[ModelsConfig] = None,
+        eval_fn: Optional[EvalFn] = None,
+        dataset: Optional[Dataset] = None,
         model_prices: Optional[Dict[str, Dict[str, float]]] = None,
         tracker: Optional[LLMTracker] = None,
         lambda_cost: float = 0.0,
@@ -900,8 +992,7 @@ class BaseModelSelector(ABC):
             raise TypeError("'agent' is required")
         if models is None or eval_fn is None or dataset is None:
             raise TypeError("'models', 'eval_fn', and 'dataset' are required")
-        if float(lambda_cost) < 0 or float(lambda_latency) < 0:
-            raise ValueError("lambda_cost and lambda_latency must be non-negative")
+        self._search_cost_limit = validate_search_limits(lambda_cost, lambda_latency, max_search_cost_usd)
 
         if sharing is not None and not isinstance(sharing, SharingOptions):
             raise TypeError("sharing must be SharingOptions or None")
@@ -911,30 +1002,22 @@ class BaseModelSelector(ABC):
         self._benchmark_name = dataset_display_name(dataset)
         self._configured_sharing = sharing
         self._sharing = sharing or SharingOptions()
+        self._manual = {}
+        self._measurements = {}
+        self._unmetered = set()
         self._pending_text = {}
         self._pending_traces = {}
         self._failed_answers = []
         validate_dataset(dataset)
-        self._search_cost_limit = None
-        if max_search_cost_usd is not None:
-            limit = float(max_search_cost_usd)
-            if not math.isfinite(limit) or limit <= 0:
-                raise ValueError("max_search_cost_usd must be finite and positive")
-            self._search_cost_limit = limit
+        validate_models(models)
 
-        self._custom_prices: Optional[Dict[str, Tuple[float, float]]] = (
-            {
-                name: (d["input_price"], d["output_price"])
-                for name, d in model_prices.items()
-            }
-            if model_prices
-            else None
-        )
+        validate_model_prices(model_prices)
+        self._custom_prices = {name: dict(rates) for name, rates in model_prices.items()} if model_prices else None
 
         self.agent = agent
         self.eval_fn = eval_fn
         self.dataset = dataset
-        self._models = models
+        self._models = {role: candidates[:] for role, candidates in models.items()}
         self._node_names = list(models.keys())
         self.model_prices = model_prices
         self.lambda_cost = float(lambda_cost)
@@ -954,6 +1037,7 @@ class BaseModelSelector(ABC):
         self._tracker = tracker
         self._stop_requested = Event()
         self._selection_lock = Lock()
+        self._sync_workers = None
         self._external_stop_event = None
         self._headless_scores = None
         self._on_update = None
@@ -976,24 +1060,8 @@ class BaseModelSelector(ABC):
         """Return all combinations as a list."""
         return list(self._generate_combos())
 
-    @staticmethod
-    def _candidate_label(candidate: ModelCandidate) -> str:
-        """Return a readable, mostly stable label for a model candidate."""
-        if isinstance(candidate, str):
-            return candidate
-
-        if isinstance(candidate, dict):
-            for key in ("model", "model_name", "id", "name"):
-                value = candidate.get(key)
-                if value is not None:
-                    return str(value)
-
-        for attr in ("model", "model_name", "id", "name"):
-            value = getattr(candidate, attr, None)
-            if value is not None:
-                return str(value)
-
-        return f"{type(candidate).__name__}@{id(candidate):x}"
+    _candidate_label = staticmethod(candidate_label)
+    _configuration_fields = staticmethod(configuration_fields)
 
     @staticmethod
     def _combo_name(combo: Dict[str, ModelCandidate]) -> str:
@@ -1005,6 +1073,16 @@ class BaseModelSelector(ABC):
     # ------------------------------------------------------------------
     # Evaluation
     # ------------------------------------------------------------------
+
+    def _make_agent(self, combo, *, checkpointed=False):
+        # Constructors may consume options with pop(). Keep the selector's public
+        # model identities intact while preserving opaque clients and adapters.
+        if checkpointed:
+            return self.agent(deepcopy(combo))
+        return self.agent({
+            role: spec.copy() if type(spec) is dict and stable_candidate_label(spec) is not None else spec
+            for role, spec in combo.items()
+        })
 
     def _invoke_agent(self, agent: Any, input_data: Any) -> Any:
         """Call agent.run(input_data)."""
@@ -1021,7 +1099,7 @@ class BaseModelSelector(ABC):
 
         Returns (scores, latencies, datapoint_ids).
         """
-        agent = self.agent(combo)
+        agent = self._make_agent(combo)
         return self._evaluate_agent(agent, evaluation_tasks, label, dp_offset=dp_offset, combo=combo)
 
     @staticmethod
@@ -1033,52 +1111,112 @@ class BaseModelSelector(ABC):
                 return None
         return value if isinstance(value, str) else None
 
-    def _tracked_calls(self, dp_id, offset):
+    def _records(self):
+        records = self._tracker.get_records()
+        if not self._manual:
+            return records
+        return [*records, *(call for calls in self._manual.copy().values() for call in calls)]
+
+    def _cell_records(self, dp_id):
+        records = proxy_calls(self._tracker, dp_id)
+        if dp_id in self._manual:
+            return [*records, *self._manual[dp_id]]
+        return records
+
+    def _usage_entry(self, record, role):
+        """Keep known charges even if the evaluation failed before scoring."""
+        amount = getattr(record, "cost_usd", None)
+        unknown = self._charge_unknown(record)
+        if record.cached or getattr(record, "request_not_sent", False):
+            amount = 0.0
+        elif not unknown and amount is None and record.prompt_tokens is not None:
+            amount = token_charge(record.model, record.prompt_tokens, record.completion_tokens,
+                                  getattr(record, "token_details", {}), self._custom_prices)
+        return {"model": record.model, "role": role, "status_code": getattr(record, "status_code", 200),
+                "charge_usd": float(amount) if amount is not None else None,
+                "prompt_tokens": None if unknown else record.prompt_tokens,
+                "completion_tokens": None if unknown else record.completion_tokens,
+                "token_details": getattr(record, "token_details", {})}
+
+    def _tracked_calls(self, dp_id, combo, *, paired):
         steps = []
-        for call in self._tracker.get_records()[offset:]:
-            if call.data_id != dp_id:
-                continue
+        measurements = []
+        attempts = []
+        config = configuration_fields(combo)["combo"]
+        for call in self._cell_records(dp_id):
             output = getattr(call, "output_text", None)
             if output is None:
                 output = assistant_text(getattr(call, "response_body", None)) or None
-            step = {"role": getattr(call, "agent_id", None), "model": call.model, "output": output}
+            role = resolve_role(getattr(call, "agent_id", None), call.model, config)
+            if paired:
+                attempts.append(self._usage_entry(call, role))
+            step = {"role": role, "model": call.model, "output": output}
+            if isinstance(call, ModelCall):
+                measurements.append(ModelCall.model_validate(call.model_dump()))
+            elif http_success(getattr(call, "status_code", 200)) or getattr(call, "usage_measured", False):
+                missing = getattr(call, "usage_unavailable", False)
+                measurements.append(ModelCall(model=call.model, role=role, source="proxy", cached=call.cached,
+                                              token_details=getattr(call, "token_details", {}),
+                                              status_code=getattr(call, "status_code", 200),
+                                              prompt_tokens=None if missing else call.prompt_tokens,
+                                              completion_tokens=None if missing else call.completion_tokens,
+                                              latency_seconds=getattr(call, "latency_seconds", None)))
             inputs = model_inputs(getattr(call, "request_body", None))
             if inputs:
                 step["input"] = inputs
             steps.append(step)
-        return steps
+        self._measurements[dp_id] = measurements
+        return steps, attempts
 
     @contextmanager
     def _capture_workflow(self, dp_id, label, question, input_data, combo, index):
         shared_events = [] if self._sharing.questions_and_responses else None
         failure = None
-        call_offset = len(self._tracker.get_records())
+        timed_out = False
+        paired = any(isinstance(v, ModelHarnessPair) for v in combo.values())
         with capture_workflow_trace(self._trace_directory, shared_events) as write:
             write({"event": "evaluation_started", "data_id": dp_id, "configuration": label,
                    "question": self._local_trace_value(question, input_data)})
             try:
                 yield write
             except BaseException as exc:
-                failure = {"event": "evaluation_failed", "error_type": type(exc).__name__, "message": str(exc)}
+                timed_out = isinstance(exc, (subprocess.TimeoutExpired, TimeoutError, asyncio.TimeoutError))
+                # A CLI exception can contain its command line, environment or raw configuration.
+                message = self._failure_message(combo, exc)
+                failure = {"event": "evaluation_failed", "error_type": type(exc).__name__, "message": message}
                 http_status = getattr(exc, "status_code", None)
                 if type(http_status) is int and 100 <= http_status <= 599:
                     failure["http_status"] = http_status
                 write(failure)
                 raise
             finally:
-                calls = self._tracked_calls(dp_id, call_offset)
+                calls, attempts = self._tracked_calls(dp_id, combo, paired=paired)
+                # A user harness can time out after dispatch without leaving a
+                # receipt. A missing ledger cannot establish a zero charge.
+                if paired and (not calls or timed_out):
+                    self._unmetered.add(dp_id)
                 write({"event": "tracked_model_calls", "calls": calls})
+                if paired:
+                    write({"event": "usage_ledger", "attempts": attempts,
+                           "known_charge_usd": math.fsum(a["charge_usd"] or 0 for a in attempts),
+                           "charge_incomplete": dp_id in self._unmetered or any(
+                               a["charge_usd"] is None for a in attempts)})
                 if shared_events is not None:
                     if failure is None:
                         self._pending_traces[dp_id] = (calls, shared_events)
                     else:
                         answered = self._pending_text.pop(dp_id, None)
-                        roles = {role: self._candidate_label(model) for role, model in combo.items()}
-                        entry = {"config": roles, "response": answered[1] if answered else None,
+                        entry = {**configuration_fields(combo, "config"), "response": answered[1] if answered else None,
                                  "workflow_trace": [*shared_events, shared_failure_event(failure, answered is not None)]}
                         if calls:
-                            entry["transcript"] = _role_transcript(calls, roles)
+                            entry["transcript"] = _role_transcript(calls, entry["config"])
                         self._failed_answers.append((index, question or f"Dataset index {index}", entry))
+
+    @staticmethod
+    def _failure_message(combo, exc):
+        if any(isinstance(value, ModelHarnessPair) for value in combo.values()):
+            return f"{type(exc).__name__} [harness details withheld]"
+        return str(exc)
 
     @staticmethod
     def _local_trace_value(selected, original):
@@ -1096,10 +1234,13 @@ class BaseModelSelector(ABC):
         if self._sharing.questions_and_responses:
             self._pending_text[dp_id] = (question, answer)
         score = float(self.eval_fn(expected, actual))
-        write({"event": "evaluation_scored", "score": score if math.isfinite(score) else str(score),
-               "latency_seconds": latency})
+        # UCB uses NaN for unseen cells. An invalid score must follow the
+        # failed-evaluation path before any policy can schedule it again.
+        if not math.isfinite(score):
+            raise ValueError("eval_fn score must be finite")
+        write({"event": "evaluation_scored", "score": score, "latency_seconds": latency})
         observer = _initial_sample_observer.get()
-        if observer is not None and math.isfinite(score):
+        if observer is not None:
             observer()
         return score
 
@@ -1107,6 +1248,13 @@ class BaseModelSelector(ABC):
         # A caller may reuse its tracker across selections with the same model and questions.
         prefix = f"{label}::run_{self._selection_record_offset}" if self._selection_record_offset else label
         return f"{prefix}::dp_{number}"
+
+    def _new_datapoint(self, label, number):
+        dp_id = self._tracking_datapoint(label, number)
+        if dp_id in self._measurements:
+            # UCB can schedule the same cell again after a failed attempt.
+            return self._tracking_datapoint(f"{label}::retry_{uuid4().hex}", number)
+        return dp_id
 
     def _evaluate_agent(
         self,
@@ -1127,27 +1275,31 @@ class BaseModelSelector(ABC):
         datapoint_ids: List[str] = []
         total = len(evaluation_tasks)
 
-        for i, (input_data, expected_answer) in enumerate(evaluation_tasks, 1):
+        # iter() also accepts lazy datasets exposing only integer indexing.
+        for i, (input_data, expected_answer) in enumerate(iter(evaluation_tasks), 1):
             if stop_before_cell is not None and stop_before_cell():
                 break
-            dp_id = self._tracking_datapoint(label, dp_offset + i)
+            dp_id = self._new_datapoint(label, dp_offset + i)
             try:
                 question = self._selected_text(input_data, self._sharing.question_text)
                 with self._capture_workflow(dp_id, label, question, input_data, combo, dp_offset + i - 1) as write:
-                    with self._tracker.track(data_id=dp_id, combo_id=label) as session:
+                    with evaluation_scope(self._tracker, dp_id, label, combo, self._manual,
+                                          workers=self._sync_workers, unmetered=self._unmetered) as context:
                         start_time = time.monotonic()
                         actual_result = self._invoke_agent(agent, input_data)
+                        if inspect.isawaitable(actual_result):
+                            actual_result = asyncio.run(_await_answer(actual_result))
                         wall_clock = time.monotonic() - start_time
                         # Add back time saved by cache hits so latency
                         # reflects what a real (uncached) run would cost.
                         cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
-                        latency = wall_clock + cached_latency
+                        latency = wall_clock + cached_latency + context.cached_latency()
                     score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency)
                 scores.append(score)
                 latencies.append(latency)
                 datapoint_ids.append(dp_id)
             except Exception as e:
-                logger.warning("[%s] sample %d/%d error: %s", label, i, total, e)
+                logger.warning("[%s] sample %d/%d error: %s", label, i, total, self._failure_message(combo, e))
 
         return scores, latencies, datapoint_ids
 
@@ -1163,7 +1315,7 @@ class BaseModelSelector(ABC):
 
         Returns (scores, latencies, datapoint_ids).
         """
-        agent = self.agent(combo)
+        agent = self._make_agent(combo)
         return await self._evaluate_agent_async(
             agent, evaluation_tasks, label, max_concurrent, dp_offset=dp_offset, combo=combo
         )
@@ -1183,46 +1335,43 @@ class BaseModelSelector(ABC):
 
         Returns (scores, latencies, datapoint_ids).
         """
-        import contextvars as _ctx
-
         semaphore = asyncio.Semaphore(max_concurrent)
         total = len(evaluation_tasks)
         results: List[Optional[dict]] = [None] * total
 
-        is_async = self._is_async_run
+        is_async = inspect.iscoroutinefunction(agent.run)
 
         async def _eval_single(idx: int, input_data: Any, expected_answer: Any) -> None:
-            dp_id = self._tracking_datapoint(label, dp_offset + idx + 1)
+            dp_id = self._new_datapoint(label, dp_offset + idx + 1)
             async with semaphore:
                 if stop_before_cell is not None and stop_before_cell():
                     return
                 try:
                     question = self._selected_text(input_data, self._sharing.question_text)
                     with self._capture_workflow(dp_id, label, question, input_data, combo, dp_offset + idx) as write:
-                        with self._tracker.track(data_id=dp_id, combo_id=label) as session:
+                        with evaluation_scope(self._tracker, dp_id, label, combo, self._manual,
+                                              workers=self._sync_workers, unmetered=self._unmetered) as context:
                             start_time = time.monotonic()
                             if is_async:
                                 actual_result = await self._invoke_agent(agent, input_data)
                             else:
-                                loop = asyncio.get_running_loop()
-                                ctx = _ctx.copy_context()
-                                actual_result = await loop.run_in_executor(
-                                    None, ctx.run, self._invoke_agent, agent, input_data
-                                )
+                                actual_result = await context._run_sync(self._invoke_agent, agent, input_data)
+                                if inspect.isawaitable(actual_result):
+                                    actual_result = await actual_result
                             wall_clock = time.monotonic() - start_time
                             # Add back time saved by cache hits so latency
                             # reflects what a real (uncached) run would cost.
                             cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
-                            latency = wall_clock + cached_latency
+                            latency = wall_clock + cached_latency + context.cached_latency()
                         score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency)
                     results[idx] = {"score": score, "latency": latency, "dp_id": dp_id}
                 except Exception as e:
                     logger.warning(
-                        "[%s] sample %d/%d error: %s", label, idx + 1, total, e
+                        "[%s] sample %d/%d error: %s", label, idx + 1, total, self._failure_message(combo, e)
                     )
 
         tasks = [
-            _eval_single(i, inp, exp) for i, (inp, exp) in enumerate(evaluation_tasks)
+            _eval_single(i, inp, exp) for i, (inp, exp) in enumerate(iter(evaluation_tasks))
         ]
         await asyncio.gather(*tasks)
 
@@ -1241,28 +1390,15 @@ class BaseModelSelector(ABC):
     # Token tracking via agentopt.proxy
     # ------------------------------------------------------------------
 
-    def _fetch_tokens(self, combo_id: str, *, allow_missing_usage=False) -> Tuple[Dict[str, int], Dict[str, int]]:
-        """Return (input_tokens, output_tokens) dicts for a combo."""
-        from ..proxy.usage import UsageExtractionError
-
-        if not self._selection_record_offset:
-            try:
-                return self._split_tokens(self._tracker.get_usage(combo_id=combo_id))
-            except UsageExtractionError:
-                if not allow_missing_usage:
-                    raise
-
-        usage = {}
-        for record in self._tracker.get_records()[self._selection_record_offset:]:
-            if record.combo_id != combo_id:
-                continue
-            if getattr(record, "usage_unavailable", False):
-                if not allow_missing_usage:
-                    raise UsageExtractionError(f"Token usage unavailable for {record.data_id}")
-                continue
-            inp, out = usage.get(record.model, (0, 0))
-            usage[record.model] = inp + record.prompt_tokens, out + record.completion_tokens
-        return self._split_tokens(usage)
+    @staticmethod
+    def _observation_tokens(points):
+        """Only scored cells contribute to a row. Search spend also includes failures."""
+        inputs, outputs = {}, {}
+        for point in points:
+            for target, tokens in ((inputs, point.input_tokens), (outputs, point.output_tokens)):
+                for model, count in tokens.items():
+                    target[model] = target.get(model, 0) + count
+        return inputs, outputs
 
     def _fetch_tokens_by_datapoint(
         self, datapoint_ids: List[str],
@@ -1270,6 +1406,9 @@ class BaseModelSelector(ABC):
         """Return per-datapoint token usage as ``{dp_id: (input_tokens, output_tokens)}``."""
         result: Dict[str, Tuple[Dict[str, int], Dict[str, int]]] = {}
         for dp_id in datapoint_ids:
+            if dp_id in self._manual:
+                result[dp_id] = call_totals(self._measurements[dp_id], self._custom_prices)[:2]
+                continue
             usage = self._tracker.get_usage(data_id=dp_id)
             result[dp_id] = self._split_tokens(usage)
         return result
@@ -1288,13 +1427,13 @@ class BaseModelSelector(ABC):
         if not dp_ids:
             return []
         by_dp = self._fetch_tokens_by_datapoint(dp_ids)
-        costs: List[Optional[float]] = []
-        for dp_id in dp_ids:
-            in_tok, out_tok = by_dp.get(dp_id, ({}, {}))
-            costs.append(
-                compute_price(in_tok, out_tok, custom_prices=self._custom_prices)
-            )
-        return costs
+        return [self._datapoint_cost(dp_id, *by_dp[dp_id]) for dp_id in dp_ids]
+
+    def _datapoint_cost(self, dp_id, inputs, outputs):
+        calls = self._measurements.get(dp_id)
+        if calls and (dp_id in self._manual or any(c.token_details for c in calls)):
+            return call_totals(calls, self._custom_prices)[2]
+        return compute_price(inputs, outputs, custom_prices=self._custom_prices) if inputs or outputs else None
 
     def _absorb_observations(
         self, latencies: List[float], costs: List[Optional[float]],
@@ -1386,7 +1525,7 @@ class BaseModelSelector(ABC):
     def _recover_costs(self, result: ModelResult) -> List[Optional[float]]:
         """Reconstruct per-sample costs for a finalized result from its dp tokens."""
         return [
-            compute_price(
+            dp.deployment_cost_usd if dp.calls or not (dp.input_tokens or dp.output_tokens) else compute_price(
                 dp.input_tokens,
                 dp.output_tokens,
                 custom_prices=result._custom_prices,
@@ -1431,8 +1570,8 @@ class BaseModelSelector(ABC):
 
     def _make_result(self, *, combo: Optional[Dict[str, ModelCandidate]] = None, **kwargs: Any) -> ModelResult:
         """Create a :class:`ModelResult` with instance-level custom prices."""
-        labels = None if combo is None else {node: self._candidate_label(model) for node, model in combo.items()}
-        result = ModelResult(combo=labels, **kwargs)
+        fields = configuration_fields(combo) if combo is not None else {}
+        result = ModelResult(**fields, **kwargs)
         result._custom_prices = self._custom_prices
         return result
 
@@ -1448,7 +1587,6 @@ class BaseModelSelector(ABC):
         combo: Optional[Dict[str, ModelCandidate]] = None,
         *,
         datapoint_indices: Optional[List[int]] = None,
-        allow_missing_usage: bool = False,
     ) -> ModelResult:
         """Build a :class:`ModelResult` and absorb the samples into the normalizer.
 
@@ -1460,13 +1598,13 @@ class BaseModelSelector(ABC):
         ``costs`` may be passed if the selector already cached per-sample costs
         during search; otherwise they are looked up from the tracker.
         """
-        input_tokens, output_tokens = self._fetch_tokens(combo_name, allow_missing_usage=allow_missing_usage)
         accuracy, _ = self._compute_stats(scores)
         avg_latency = sum(latencies) / len(latencies) if latencies else 0.0
         dp_results = (
             self._build_datapoint_results(scores, latencies, dp_ids, datapoint_indices=datapoint_indices)
             if dp_ids else []
         )
+        input_tokens, output_tokens = self._observation_tokens(dp_results)
         if costs is None:
             costs = self._observe_combo(scores, latencies, dp_ids)
         else:
@@ -1499,10 +1637,8 @@ class BaseModelSelector(ABC):
                                  if datapoint_indices is None else datapoint_indices[j]),
                 score=scores[j],
                 latency_seconds=latencies[j],
-                deployment_cost_usd=(
-                    compute_price(inp_tok, out_tok, custom_prices=self._custom_prices)
-                    if inp_tok or out_tok else None
-                ),
+                calls=self._measurements.get(dp_id, []),
+                deployment_cost_usd=self._datapoint_cost(dp_id, inp_tok, out_tok),
                 input_tokens=inp_tok,
                 output_tokens=out_tok,
             )
@@ -1541,6 +1677,8 @@ class BaseModelSelector(ABC):
         tol = 1e-9
 
         for r in results:
+            if r.accuracy is None:
+                continue
             primary = (
                 r.combined_objective
                 if has_combined and r.combined_objective is not None
@@ -1638,7 +1776,7 @@ class BaseModelSelector(ABC):
         )
 
     def _selection_cost_so_far(self) -> Optional[float]:
-        return self._cost_of_selection_records(self._tracker.get_records()[self._selection_record_offset:])
+        return self._cost_of_selection_records(self._records()[self._selection_record_offset:])
 
     @staticmethod
     def _charge_unknown(record) -> bool:
@@ -1647,24 +1785,39 @@ class BaseModelSelector(ABC):
         )
 
     def _live_unknown_charge_attempts(self) -> int:
-        records = self._tracker.get_records()
+        # Concurrent proxy sessions can move between active and archived
+        # storage. Offsets into that combined view can miss late charges.
+        self._unknown_charge_ids.update(self._unmetered)
         self._unknown_charge_ids.update(
-            r.data_id for r in records[self._unknown_record_cursor:] if self._charge_unknown(r)
+            r.data_id for r in self._records()[self._selection_record_offset:] if self._charge_unknown(r)
         )
-        self._unknown_record_cursor = len(records)
         return len(self._unknown_charge_ids)
 
     def _cost_of_selection_records(self, records) -> Optional[float]:
-        input_tokens: Dict[str, int] = {}
-        output_tokens: Dict[str, int] = {}
+        # Use the same exact rates as checkpointed search. Rounding each
+        # receipt to binary floats can make .01 + .06 fall below a .07 cap.
+        inputs, outputs, explicit = Counter(), Counter(), Counter()
+        details = defaultdict(Counter)
         for record in records:
-            if record.cached:
+            if record.cached or getattr(record, "request_not_sent", False):
                 continue
             if getattr(record, "usage_unavailable", False):
                 return None
-            input_tokens[record.model] = input_tokens.get(record.model, 0) + record.prompt_tokens
-            output_tokens[record.model] = output_tokens.get(record.model, 0) + record.completion_tokens
-        return compute_price(input_tokens, output_tokens, custom_prices=self._custom_prices)
+            if getattr(record, "cost_usd", None) is not None:
+                explicit[record.cost_usd] += 1
+                continue
+            inputs[record.model] += record.prompt_tokens
+            outputs[record.model] += record.completion_tokens
+            if getattr(record, "token_details", None):
+                details[record.model].update(record.token_details)
+
+        total = sum((Fraction(str(price)) * count for price, count in explicit.items()), Fraction())
+        for model, tokens in inputs.items():
+            charge = token_charge(model, tokens, outputs[model], details[model], self._custom_prices)
+            if charge is None:
+                return None
+            total += charge
+        return float(total)
 
     def _validate_budget_cost(self, cost: Optional[float]) -> None:
         if self._search_cost_limit is not None and (
@@ -1692,7 +1845,7 @@ class BaseModelSelector(ABC):
             configurations=[
                 MatrixConfiguration(
                     id=f"cfg-{i}",
-                    roles={role: self._candidate_label(candidate) for role, candidate in combo.items()},
+                    **configuration_fields(combo, "roles"),
                 )
                 for i, combo in enumerate(candidates if candidates is not None else self._generate_combos(), 1)
             ],
@@ -1749,7 +1902,9 @@ class BaseModelSelector(ABC):
             decision = self._on_update(snapshot.model_copy(deep=True))
             if not final and decision is False:
                 self.request_stop()
-        return snapshot.model_copy(deep=True)
+        # Intermediate updates stay internal. The callback and latest_results
+        # each receive a detached copy, as does the final select_best caller.
+        return snapshot.model_copy(deep=True) if final else snapshot
 
     def _resolve_run_sharing(self):
         from ..sharing_preferences import choose_sharing
@@ -1856,13 +2011,24 @@ class BaseModelSelector(ABC):
             tracker_start_attempted = True
             self._tracker.start()
             self._selection_record_offset = len(self._tracker.get_records())
-            self._unknown_record_cursor = self._selection_record_offset
             self._unknown_charge_ids = set()
+            # The event loop waits for all default-executor threads at shutdown.
+            # Own these workers so cancellation can leave a blocked call behind.
+            self._sync_workers = ThreadPoolExecutor(thread_name_prefix="agentopt-evaluation")
             try:
                 result = self._run_selection(parallel, max_concurrent, **run_options)
                 # Read the ledger before stop() archives tracker sessions.
                 final = self._publish_update(result, final=True)
             except Exception:
+                # Without a journal even successful siblings in an interrupted
+                # parallel batch may not have reached the last published snapshot.
+                completed = getattr(self, "_completed_cells", ())
+                if completed:
+                    partial = {"stop_reason": "evaluation_failed", "matrix": self._submission_matrix().model_dump(),
+                               "cells": [{"configuration_id": f"cfg-{arm + 1}", "charge": charge,
+                                          "datapoint": dp.model_dump(mode="json")}
+                                         for arm, (dp, _, charge) in completed]}
+                    save_json(trace_dir.parent / f"partial-{self._submission_run_id}.json", partial)
                 if share_remotely and self._failed_answers:
                     self._queue_sdk_result(self.failed_attempt_results(), endpoint)
                 raise
@@ -1889,6 +2055,9 @@ class BaseModelSelector(ABC):
             raise
         finally:
             try:
+                if self._sync_workers is not None:
+                    self._sync_workers.shutdown(wait=False, cancel_futures=True)
+                    self._sync_workers = None
                 if tracker_start_attempted:
                     self._tracker.stop()
             finally:
@@ -1896,6 +2065,9 @@ class BaseModelSelector(ABC):
                 self._on_update = None
                 self._external_stop_event = None
                 self._stop_requested.clear()
+                self._manual.clear()
+                self._measurements.clear()
+                self._unmetered.clear()
                 self._pending_text.clear()
                 self._pending_traces.clear()
                 self._selection_lock.release()

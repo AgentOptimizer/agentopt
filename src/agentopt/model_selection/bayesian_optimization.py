@@ -35,6 +35,14 @@ def _require_botorch() -> None:
         ) from e
 
 
+def _sampling_limits(batch_size, sample_fraction):
+    batch = max(1, int(batch_size))
+    fraction = float(sample_fraction)
+    if not 0 < fraction <= 1:
+        raise ValueError("sample_fraction must be in the range (0, 1].")
+    return batch, fraction
+
+
 class BayesianOptimizationModelSelector(BaseModelSelector):
     """Select models via Bayesian optimization.
 
@@ -70,10 +78,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             lambda_latency=lambda_latency,
             max_search_cost_usd=max_search_cost_usd, sharing=sharing,
         )
-        self.batch_size = max(1, int(batch_size))
-        if not 0 < float(sample_fraction) <= 1:
-            raise ValueError("sample_fraction must be in the range (0, 1].")
-        self.sample_fraction = float(sample_fraction)
+        self.batch_size, self.sample_fraction = _sampling_limits(batch_size, sample_fraction)
 
     # ------------------------------------------------------------------
     # Shared helpers
@@ -148,14 +153,15 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
     ) -> ModelResult:
         result = self._make_result(
             model_name=self._combo_name(combo), combo=combo,
-            accuracy=accuracy,
-            latency_seconds=latency,
+            accuracy=accuracy if dp_results else None,
+            latency_seconds=latency if dp_results else None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             attribute="combination",
             is_best=False,
             datapoint_results=dp_results,
         )
+        # Keep failed configurations visible locally, outside the GP and ranking.
         all_results.append(result)
         return result
 
@@ -229,25 +235,26 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
         return "search_cost_unknown" if self._unknown_cost_stop() else super()._search_budget_stop()
 
     def _selection_cost_so_far(self):
-        records = self._tracker.get_records()[self._selection_record_offset:]
+        records = self._records()[self._selection_record_offset:]
         return self._cost_of_selection_records(
             r for r in records if not self._charge_unknown(r) and not getattr(r, "request_not_sent", False)
         )
 
     def _bo_evaluation_result(self, combo_name, scores, latencies, dp_ids):
-        records = ([r for r in self._tracker.get_records()[self._selection_record_offset:] if r.combo_id == combo_name]
+        records = ([r for r in self._records()[self._selection_record_offset:] if r.combo_id == combo_name]
                    if self._search_cost_limit is not None else [])
         missing_usage = {r.data_id for r in records if getattr(r, "usage_unavailable", False)}
+        if self._search_cost_limit is not None:
+            missing_usage.update(self._unmetered)
         if missing_usage:
             valid = [(score, latency, dp_id) for score, latency, dp_id in zip(scores, latencies, dp_ids)
                      if dp_id not in missing_usage]
             scores, latencies, dp_ids = map(list, zip(*valid)) if valid else ([], [], [])
-        input_tokens, output_tokens = self._fetch_tokens(combo_name,
-                                                        allow_missing_usage=self._search_cost_limit is not None)
         self._observe_combo(scores, latencies, dp_ids)
         accuracy, _ = self._compute_stats(scores)
         latency = sum(latencies) / len(latencies) if latencies else 0.0
-        return accuracy, latency, input_tokens, output_tokens, self._bo_datapoints(scores, latencies, dp_ids)
+        points = self._bo_datapoints(scores, latencies, dp_ids)
+        return accuracy, latency, *self._observation_tokens(points), points
 
     def _bo_datapoints(self, scores, latencies, dp_ids):
         # The evaluation helpers retain the original one-based ID even when a
@@ -261,14 +268,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             return result.accuracy
         scores = [dp.score for dp in result.datapoint_results]
         lats = [dp.latency_seconds for dp in result.datapoint_results]
-        from ..model_price import compute_price
-
-        costs = [
-            compute_price(
-                dp.input_tokens, dp.output_tokens, custom_prices=self._custom_prices,
-            )
-            for dp in result.datapoint_results
-        ]
+        costs = self._recover_costs(result)
         obj = self._mean_objective(scores, lats, costs)
         return obj if obj is not None else result.accuracy
 
@@ -330,18 +330,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             print(f"  {label}{result}")
             return True
         except Exception as e:
-            logger.warning("[%s] [%s] failed: %s", label.strip(), combo_name, e)
-            all_results.append(
-                self._make_result(
-                    model_name=combo_name,
-                    accuracy=0.0,
-                    latency_seconds=0.0,
-                    input_tokens={},
-                    output_tokens={},
-                    attribute="combination",
-                    is_best=False,
-                )
-            )
+            logger.warning("[%s] [%s] failed: %s", label.strip(), combo_name, self._failure_message(combo_dict, e))
             return False
 
     # ------------------------------------------------------------------
@@ -388,7 +377,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             )
             combo_name = self._combo_name(combo_dict)
             scores, latencies, dp_ids = self._evaluate_agent(
-                self.agent(combo_dict), self.dataset, label=combo_name, combo=combo_dict,
+                self._make_agent(combo_dict), self.dataset, label=combo_name, combo=combo_dict,
                 stop_before_cell=self._unknown_cost_stop
             )
             return self._bo_evaluation_result(combo_name, scores, latencies, dp_ids)
@@ -536,7 +525,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             )
             combo_name = self._combo_name(combo_dict)
             scores, latencies, dp_ids = await self._evaluate_agent_async(
-                self.agent(combo_dict),
+                self._make_agent(combo_dict),
                 self.dataset,
                 label=combo_name,
                 max_concurrent=dp_concurrent,
@@ -601,18 +590,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
             try:
                 await eval_and_record(combo, label="")
             except Exception as e:
-                logger.warning("[init] [%s] failed: %s", combo_name, e)
-                all_results.append(
-                    self._make_result(
-                        model_name=combo_name,
-                        accuracy=0.0,
-                        latency_seconds=0.0,
-                        input_tokens={},
-                        output_tokens={},
-                        attribute="combination",
-                        is_best=False,
-                    )
-                )
+                logger.warning("[init] [%s] failed: %s", combo_name, self._failure_message(combo_dict, e))
             self._publish_update(self._bo_finalize(all_results))
 
         # 2) Bayesian optimization loop
@@ -636,7 +614,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
                 try:
                     await eval_and_record(combo, label="")
                 except Exception as e:
-                    logger.warning("[random] [%s] failed: %s", combo_name, e)
+                    logger.warning("[random] [%s] failed: %s", combo_name, self._failure_message(combo_dict, e))
                 self._publish_update(self._bo_finalize(all_results))
                 continue
 
@@ -692,7 +670,7 @@ class BayesianOptimizationModelSelector(BaseModelSelector):
                 )
                 combo_name = self._combo_name(combo_dict)
                 if isinstance(res, Exception):
-                    logger.warning("[BO] [%s] failed: %s", combo_name, res)
+                    logger.warning("[BO] [%s] failed: %s", combo_name, self._failure_message(combo_dict, res))
                     continue
                 accuracy, latency, input_tokens, output_tokens, dp_results = res
                 result = self._bo_record_result(

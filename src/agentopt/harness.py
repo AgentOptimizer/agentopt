@@ -13,7 +13,7 @@ harness name, so harness names never enter pricing.
 
 from __future__ import annotations
 
-from typing import Dict, Iterable, List, Mapping, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 SEPARATOR = " @ "
 
@@ -50,14 +50,21 @@ def model_harness_pairs(compatible: Mapping[str, Iterable[str]]) -> List[ModelHa
 
     Pairs are returned in the mapping's order, harness by harness. A model
     listed twice under one harness is kept once. Raises ``ValueError`` if a
-    harness has no models or the mapping is empty.
+    harness has no models or the mapping is empty. A single model name may be
+    given instead of a list: ``{"codex-cli": "gpt-4o"}``.
     """
     if not compatible:
         raise ValueError("compatible must map at least one harness to its models")
     pairs: List[ModelHarnessPair] = []
     seen = set()
     for harness, models in compatible.items():
-        models = list(models)
+        if isinstance(models, str):
+            models = [models]  # a single model name, not a list of characters
+        else:
+            try:
+                models = list(models)
+            except TypeError:
+                raise ValueError(f"models for harness {harness!r} must be a model name or a list of model names") from None
         if not models:
             raise ValueError(f"harness {harness!r} has no compatible models")
         for model in models:
@@ -76,9 +83,28 @@ def split_pair(label: str) -> Tuple[str, str]:
     return model, harness
 
 
-def pair_fields(combo: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
-    """Turn a result combination ``{role: "model @ harness"}`` into separate fields.
+def model_of(label: str) -> str:
+    """Return the model name of a candidate: the model part of a pair, or a plain model unchanged."""
+    if isinstance(label, ModelHarnessPair):
+        return label.model
+    text = str(label)
+    if SEPARATOR in text:
+        return split_pair(text)[0]
+    return text
+
+
+def pair_fields(combo: Mapping[str, str]) -> Dict[str, Dict[str, Optional[str]]]:
+    """Turn a result combination into separate model and harness fields.
 
     Returns ``{role: {"model": ..., "harness": ...}}`` for display or export.
+    Roles that use a plain model (no harness) get ``"harness": None``, so
+    workflows can mix plain models and model-harness pairs.
     """
-    return {role: dict(zip(("model", "harness"), split_pair(label))) for role, label in combo.items()}
+    fields: Dict[str, Dict[str, Optional[str]]] = {}
+    for role, label in combo.items():
+        if isinstance(label, ModelHarnessPair) or SEPARATOR in str(label):
+            model, harness = split_pair(label)
+            fields[role] = {"model": model, "harness": harness}
+        else:
+            fields[role] = {"model": str(label), "harness": None}
+    return fields

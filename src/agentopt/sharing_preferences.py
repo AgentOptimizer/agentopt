@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .model_selection.base import SharingOptions, save_json
 from .submission_client import PILOT_PREFERENCE_KEY, PILOT_SUBMISSION_URL
+from .submission_format import unique_fields
 
 
 def _preference_path(port, endpoint, home=None):
@@ -35,7 +36,8 @@ def add_sharing_arguments(parser):
     parser.formatter_class = argparse.RawDescriptionHelpFormatter
     parser.add_argument("--no-upload", action="store_true", help="Evaluate locally without prompting or uploading")
     consent = parser.add_mutually_exclusive_group()
-    consent.add_argument("--review-sharing", action="store_true", help="Review saved choices for this receiver")
+    consent.add_argument("--review-sharing", action="store_true",
+                         help="Review saved choices. Your answers override category flags for this run.")
     consent.add_argument("--confirm-sharing", action="store_true",
                          help="Use the specified categories for this run. This flag alone grants no consent.")
     parser.add_argument("--share-numerical-results", action=argparse.BooleanOptionalAction,
@@ -95,7 +97,7 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
         return SharingOptions(numbers is True, text is True)
     path = _preference_path(port, endpoint, home)
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
         saved = SharingOptions(doc["numerical_results"], doc["questions_and_responses"])
     except FileNotFoundError:
         saved = None
@@ -114,7 +116,7 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
     print("Evaluation traces are saved locally in the run folder for every sharing choice.", flush=True)
     if prompt:
         try:
-            metrics = _ask_yes_no("Share numerical metrics (score, latency, cost and token counts) "
+            metrics = _ask_yes_no("Share numerical metrics (score, latency, cost and token counts including available breakdowns) "
                                   "to display the frontier in the Explorer?", saved.numerical_results if saved else None)
             private = _ask_yes_no("Privately share original questions, model inputs and outputs, workflow records, "
                                   "final answers and failure details?", saved.questions_and_responses if saved else None)
@@ -126,6 +128,8 @@ def choose_sharing(*, port=None, endpoint=None, benchmark_name=None, numbers=Non
             save_json(path, {"numerical_results": metrics, "questions_and_responses": private})
         except OSError:
             print("Could not save sharing preferences. These choices apply to this run only.", file=sys.stderr)
+        # A review records a new decision, even if a wrapper supplied older flags.
+        return saved
 
     defaults = SharingOptions() if (confirmed and explicit) or saved is None else saved
     return SharingOptions(defaults.numerical_results if numbers is None else numbers,

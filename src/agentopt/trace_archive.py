@@ -1,13 +1,14 @@
 """Partition large private trace archives into receiver-sized JSON submissions."""
 import json
-from uuid import UUID, uuid5
+from .submission_format import trace_part_header, trace_part_id
 
 MAX_UPLOAD_BYTES = 32 * 1024 * 1024
 _TRACE_FIELDS = ("transcript", "workflow_trace")
 
 
-def _size(document):
-    return len(json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
+def encode_document(document):
+    """Use identical UTF-8 bytes for split decisions and HTTP delivery."""
+    return json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
 def _questions(cells):
@@ -20,7 +21,7 @@ def _questions(cells):
 
 def archive_documents(document):
     """Return private parts first, then the original-ID manifest for an idempotent retry."""
-    if _size(document) <= MAX_UPLOAD_BYTES:
+    if len(encode_document(document)) <= MAX_UPLOAD_BYTES:
         return [document]
     stripped = []
     cells = []
@@ -28,26 +29,19 @@ def archive_documents(document):
         answers = []
         for answer in q["responses"]:
             answers.append({k: v for k, v in answer.items() if k not in _TRACE_FIELDS})
-            if any(k in answer for k in _TRACE_FIELDS):
+            if any(answer.get(k) for k in _TRACE_FIELDS):
                 cells.append((q, {k: v for k, v in answer.items() if k != "score"}))
         stripped.append({**q, "responses": answers})
     if not cells:
         raise ValueError("Submission exceeds the receiver size limit without splittable traces")
 
-    parent = UUID(document["submission_id"])
-    common = {
-        "schema_version": "1.0", "benchmark": document["benchmark"], "created_at": document["created_at"],
-        "consent": {**document["consent"], "numerical_results": False},
-        "run": {k: document["run"][k] for k in ("results_kind", "total_configurations", "evaluated_cells")},
-    }
-    if "run_id" in document:
-        common["run_id"] = document["run_id"]
+    common = trace_part_header(document)
     parts = []
 
     def pack(group):
-        part = {**common, "submission_id": str(uuid5(parent, f"trace-part-{len(parts)}")),
+        part = {**common, "submission_id": trace_part_id(document["submission_id"], len(parts)),
                 "questions_and_responses": _questions(group)}
-        if _size(part) <= MAX_UPLOAD_BYTES:
+        if len(encode_document(part)) <= MAX_UPLOAD_BYTES:
             parts.append(part)
             return
         if len(group) > 1:
@@ -69,6 +63,6 @@ def archive_documents(document):
     pack(cells)
     manifest = {**document, "questions_and_responses": stripped,
                 "trace_parts": [part["submission_id"] for part in parts]}
-    if _size(manifest) > MAX_UPLOAD_BYTES:
+    if len(encode_document(manifest)) > MAX_UPLOAD_BYTES:
         raise ValueError("Submission still exceeds the receiver size limit after separating traces")
     return [*parts, manifest]

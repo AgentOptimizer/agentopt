@@ -15,9 +15,15 @@ Your model providers still receive inference requests. AgentOpt saves results an
 
 You control two independent choices. You can enable either, both or neither.
 
-**Numerical results** can appear in the public [Pareto Explorer](benchmark-results/frontiers.md). They include model assignments, scores, latency, costs, token counts and question identifiers. Check the benchmark name and identifiers for sensitive information.
+**Numerical results** can appear in the public [Pareto Explorer](benchmark-results/frontiers.md). They include model assignments, scores, latency, costs, token counts and question identifiers. The receiver also saves [available token breakdowns](submission-format.md#token-breakdowns-13) by question and model under the same numerical permission. These include cache, reasoning and audio counts. The public Explorer feed omits these details. Numerical sharing alone sends no raw requests or tool outputs. For [model and harness searches](submission-format.md#identify-a-harness-configuration-12), they can also include harness names, versions and configuration IDs. Check the benchmark name and identifiers for sensitive information.
 
 **Questions and responses** go to the configured receiver privately. They can include questions, reference answers, model inputs and outputs, workflow events, final answers and failure details. This text stays out of the public Explorer.
+
+The `question_text` and `response_text` functions select the question and final answer. Model transcripts and workflow events can still contain the original input or output. Keep text sharing off if those records contain sensitive material.
+
+When a checkpoint resumes, completed evaluations and costs are reused without repeating model calls. Earlier text and traces can be shared again only when both runs enabled text sharing and used the same built-in text extraction policy. Older checkpoints without a policy marker restore metrics only.
+
+With a custom text function, only newly evaluated cells and current failures contribute text. The checkpoint stores metrics for these cells and omits their text. If you share text alone and no text is available, AgentOpt skips the upload. Local logs and already queued submissions remain in place.
 
 ## Get a public result link
 
@@ -37,7 +43,7 @@ The public Explorer needs numerical results and known costs. Private-only submis
 
 ## How do I change my choice?
 
-By default the SDK and CLI use the team receiver. On the first interactive run with sharing enabled and no saved preferences, answer both prompts. Answer `n` twice to decline both. AgentOpt remembers the choices for that receiver. Use `--review-sharing` in a terminal to change them.
+By default the SDK and CLI use the team receiver. On the first interactive run with sharing enabled and no saved preferences, answer both prompts. Answer `n` twice to decline both. AgentOpt remembers the choices for that receiver. Use `--review-sharing` in a terminal to change them. Your review answers also apply to the current run, overriding any category flags supplied on that command.
 
 Without a terminal, supply explicit choices or use saved preferences. Otherwise the SDK raises `SharingChoiceRequired` before evaluation. The local settings above skip the prompts and prevent this run from starting uploads.
 

@@ -2,7 +2,7 @@
 import asyncio
 import copy
 import json
-import json
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -55,10 +55,9 @@ def test_aborted_sdk_run_shares_failures_only_in_private_archive(tmp_path, monke
     monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
     url = "https://team.example/v1/submissions"
 
-    def receive(endpoint, *, json, **kwargs):
+    def receive(endpoint, *, content, **kwargs):
         assert endpoint == url
-        from json import dumps
-        status, receipt = _receive(database, dumps(json).encode(), bucket)
+        status, receipt = _receive(database, content, bucket)
         return httpx.Response(status, json=receipt)
 
     monkeypatch.setattr(httpx, "post", receive)
@@ -113,11 +112,10 @@ def test_sdk_sends_once_per_export_and_reuses_checkpoint_lineage(tmp_path, monke
     monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", url)
     packets = []
 
-    def receive(endpoint, *, json, **kwargs):
+    def receive(endpoint, *, content, **kwargs):
         assert endpoint == url
-        packets.append(json)
-        from json import dumps
-        code, receipt = _receive(database, dumps(json).encode())
+        packets.append(json.loads(content))
+        code, receipt = _receive(database, content)
         return httpx.Response(code, json=receipt)
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
@@ -194,6 +192,56 @@ def test_refuses_public_bucket():
     with pytest.raises(ValueError, match="private"):
         SubmissionBucket("team/public", api=api)
 
+
+def test_private_index_rejects_missing_bucket_or_missing_objects_without_erasing_data(tmp_path):
+    database = tmp_path / "receiver.db"
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/original", api=hub)
+    create_app(database, bucket=bucket)
+    payload = (Path(__file__).resolve().parents[1] / "examples/submission/submission.example.json").read_bytes()
+    assert _receive(database, payload, bucket)[0] == 201
+    with pytest.raises(ValueError, match="original private bucket"):
+        create_app(database)
+    with pytest.raises(ValueError, match="different bucket"):
+        create_app(database, bucket=SubmissionBucket("team/other", api=hub))
+    archive, hub.objects = hub.objects, {}
+    with pytest.raises(ValueError, match="missing indexed submissions"):
+        create_app(database, bucket=bucket)
+    hub.objects = archive
+    create_app(database, bucket=bucket)
+    assert _receive(database, payload, bucket)[0] == 200
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM submission_text").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("private", [False, "false", None])
+def test_receiver_fails_closed_when_bucket_visibility_changes(tmp_path, monkeypatch, private):
+    hub = MemoryHub()
+    bucket = SubmissionBucket("team/test", api=hub)
+    database = tmp_path / "receiver.db"
+    _initialize(database)
+    payload = (Path(__file__).resolve().parents[1] / "examples/submission/submission.example.json").read_bytes()
+    with monkeypatch.context() as changed:
+        changed.setattr(hub, "bucket_info", lambda _: SimpleNamespace(private=private))
+        assert _receive(database, payload, bucket)[0] == 503
+    assert not hub.objects
+    with sqlite3.connect(database) as db:
+        assert not db.execute("SELECT * FROM submissions").fetchall()
+        assert not db.execute("SELECT * FROM submission_text").fetchall()
+
+    def lost_acknowledgement(bucket, *, add):
+        MemoryHub.batch_bucket_files(hub, bucket, add=add)
+        raise TimeoutError("private vendor details")
+
+    with monkeypatch.context() as changed:
+        changed.setattr(hub, "batch_bucket_files", lost_acknowledgement)
+        status, reply = _receive(database, payload, bucket)
+        assert status == 503 and "vendor details" not in str(reply)
+    assert _receive(database, payload, bucket)[0] == 201
+    assert _receive(database, payload, bucket)[0] == 200
+    assert len(hub.objects) == 1
+
+
 def test_workflow_trace_reaches_private_bucket_only(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     hub = MemoryHub()
@@ -213,6 +261,7 @@ def test_workflow_trace_reaches_private_bucket_only(tmp_path, monkeypatch):
 
 def test_large_trace_is_archived_in_order_and_retries_without_duplicate_files(tmp_path, monkeypatch):
     from agentopt.submission_client import upload_submission
+    from agentopt.trace_archive import archive_documents, encode_document
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr("agentopt.trace_archive.MAX_UPLOAD_BYTES", 12000)
@@ -225,12 +274,21 @@ def test_large_trace_is_archived_in_order_and_retries_without_duplicate_files(tm
     document["consent"]["notice_version"] = PUBLIC_NOTICE
     events = [{"event": "execution", "feedback": ("row" * 1000) + str(i)} for i in range(12)]
     document["questions_and_responses"][0]["responses"][0]["workflow_trace"] = events
+    *parts, manifest = archive_documents(document)
+    assert len(parts) > 1
+    assert _receive(database, encode_document(manifest), bucket)[0] == 422
+    assert not hub.objects
+    for part in reversed(parts):
+        assert _receive(database, encode_document(part), bucket)[0] == 201
+    for broken in (dict(manifest, trace_parts=manifest["trace_parts"][::-1]),
+                   dict(manifest, submission_id=str(uuid4()))):
+        assert _receive(database, encode_document(broken), bucket)[0] == 422
+    assert len(hub.objects) == len(parts)
+    assert not read_explorer_runs(database, public=True)
 
-    def receive(url, *, json, **kwargs):
-        from json import dumps
-        payload = dumps(json, ensure_ascii=False, separators=(",", ":")).encode()
-        assert len(payload) <= 12000
-        code, receipt = _receive(database, payload, bucket=bucket)
+    def receive(url, *, content, **kwargs):
+        assert len(content) <= 12000
+        code, receipt = _receive(database, content, bucket=bucket)
         return httpx.Response(code, json=receipt)
 
     monkeypatch.setattr(httpx, "post", receive)
@@ -249,6 +307,11 @@ def test_large_trace_is_archived_in_order_and_retries_without_duplicate_files(tm
                         recovered.extend(response.get("workflow_trace", []))
     assert recovered == events
     assert len(read_explorer_runs(database, public=True)) == 1
+    # Rebuild from a listing where the manifest arrives before all its parts.
+    hub.objects = dict(reversed(hub.objects.items()))
+    rebuilt = tmp_path / "rebuilt.db"
+    create_app(rebuilt, bucket=bucket)
+    assert read_explorer_runs(rebuilt, public=True) == read_explorer_runs(database, public=True)
 
 
 def test_missing_consent_and_local_runs_leave_existing_outbox_intact(tmp_path, monkeypatch):

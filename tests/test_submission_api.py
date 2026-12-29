@@ -73,6 +73,48 @@ def test_retry_and_conflict_after_restart(tmp_path):
     assert texts[doc["submission_id"]] == doc["questions_and_responses"]
 
 
+def test_wire_limit_is_inclusive_and_counts_utf8_bytes(tmp_path, monkeypatch):
+    from agentopt import submission_api, trace_archive
+    from agentopt.submission_client import upload_submission
+
+    doc = example("submission.example.json")
+    answer = doc["questions_and_responses"][0]["responses"][0]
+    answer["workflow_trace"] = [{"event": "sample", "content": "模型" * 1024}]
+    encoded = trace_archive.encode_document(doc)
+    assert len(encoded) > len(encoded.decode())
+    monkeypatch.setattr(submission_api, "MAX_BODY_BYTES", len(encoded))
+    monkeypatch.setattr(trace_archive, "MAX_UPLOAD_BYTES", len(encoded))
+    database = tmp_path / "submissions.db"
+
+    async def requests():
+        async with TestClient(TestServer(create_app(database))) as client:
+            receipt = await asyncio.to_thread(upload_submission, doc, port=client.port)
+            assert receipt["status"] == "stored"
+            over = await client.post(ENDPOINT, data=encoded + b" ", headers={"Content-Type": "application/json"})
+            assert over.status == 413
+            answer["workflow_trace"][0]["content"] += "a"
+            assert len(trace_archive.archive_documents(doc)) == 2
+            # Never send a truncated private record if a single event is too large.
+            answer["workflow_trace"][0]["content"] += "b" * len(encoded)
+            with pytest.raises(ValueError, match="One trace event"):
+                await asyncio.to_thread(upload_submission, doc, port=client.port)
+
+    asyncio.run(requests())
+    assert len(stored(database)[0]) == 1
+
+
+def test_ambiguous_receipt_is_not_a_success(monkeypatch):
+    import httpx
+    from agentopt.submission_client import SubmissionUploadError, upload_submission
+
+    doc = example("submission.example.json")
+    bad = '{"status":"rejected","status":"stored","submission_id":' + json.dumps(doc["submission_id"]) + '}'
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: httpx.Response(201, content=bad))
+    with pytest.raises(SubmissionUploadError, match="Invalid receipt") as exc:
+        upload_submission(doc, port=8765)
+    assert exc.value.retryable
+
+
 def test_rejected_uploads_leave_database_empty(tmp_path):
     database = tmp_path / "submissions.db"
 

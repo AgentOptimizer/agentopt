@@ -29,6 +29,23 @@ summaries during upload and publishes eligible, consented snapshots through
 Cell fingerprints allow the index to keep independent or incomparable runs and
 hide superseded checkpoints.
 
+For split uploads, send each private trace part before its manifest. The
+receiver checks the existing receipt index and the ordered UUIDs derived
+from the parent submission ID. A missing, reordered or unrelated part
+returns HTTP 422 without reserving a new manifest ID. Resending all parts
+and then the manifest is safe after interruption. Existing receipts keep
+their previous IDs. This check requires no database migration.
+
+## Token breakdowns and rollout
+
+Stage this Worker with the matching package validator and projection from
+`prepare.py` before rolling out clients that send schema 1.3. Both new
+and duplicate storage receipts echo the submitted 1.2 or 1.3 version.
+The private archive keeps the per-question counters for a numerical
+submission. The Explorer feed omits these counters. A mismatch between
+row summaries and their 1.3 observations returns HTTP 422 before an ID
+is reserved. The corrected payload can still use the same ID.
+
 ## Local test
 
 Use a local Wrangler 4 executable and an environment with AgentOpt's test
@@ -60,7 +77,13 @@ A live installation requires the following server-side settings:
 Configure the verified HTTPS upload endpoint in AgentOpt and the numeric endpoint
 as the website's `AGENTOPT_EXPLORER_FEED_URL`. The ordinary Worker only forwards
 the HTTP stream. Validation, archiving and projection use the Durable Object's
-separate CPU budget. The private bucket holds the original JSON. The Free plan's
+separate CPU budget. The private bucket holds the original JSON. For a new
+multipart manifest the receiver reads each private part, verifies its existing
+receipt digest, and checks the run, question, answer and candidate identity.
+Older UUID filenames are supported without a database migration or re-upload.
+Temporary archive failures return HTTP 503 so the client can retry. Replaying
+a completed manifest reuses the stored receipt without downloading the parts.
+Allow for these additional reads when sizing the pilot. The Free plan's
 Durable Object storage and daily request, duration, and SQLite usage limits also apply.
 Local tests exercise functionality; a hosted pilot must verify account quotas and usage.
 

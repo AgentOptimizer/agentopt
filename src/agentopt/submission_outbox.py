@@ -11,7 +11,7 @@ import sys
 import time
 
 from .submission_client import SubmissionUploadError, https_endpoint, upload_submission
-from .submission_format import validate
+from .submission_format import unique_fields, validate
 
 
 def _database():
@@ -31,11 +31,11 @@ def _previous_export(doc, digest, paths):
     # Replaying that same envelope lets even an older receiver acknowledge it idempotently.
     for path in paths:
         try:
-            old = json.loads(path.read_bytes())
+            old = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
             if (old["run_id"] == doc["run_id"] and old["run"]["evaluated_cells"] == doc["run"]["evaluated_cells"]
                     and _snapshot_digest(old) == digest and not validate(old)):
                 return old
-        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
             continue
     return doc
 
@@ -56,7 +56,13 @@ def _checkpoint_envelope(db, destination, doc, digest, previous_files):
         if inserted.rowcount:
             return doc, True  # The caller inserts the pending delivery in this transaction.
         row = db.execute(lookup, key).fetchone()
-    return {**doc, **json.loads(row[0])}, False
+    header = json.loads(row[0], object_pairs_hook=unique_fields)
+    if not isinstance(header, dict) or header.keys() != {"submission_id", "created_at", "run"}:
+        raise ValueError("Invalid checkpoint export header")
+    restored = {**doc, **header}
+    if validate(restored) or _snapshot_digest(restored) != digest:
+        raise ValueError("Invalid checkpoint export header")
+    return restored, False
 
 
 def enqueue_submission(doc, *, endpoint=None, port=None, checkpoint=False, save_local=None, previous_files=()):
@@ -82,9 +88,6 @@ def enqueue_submission(doc, *, endpoint=None, port=None, checkpoint=False, save_
                 rejection TEXT, PRIMARY KEY (destination, id))""")
             if digest is not None:
                 doc, queued = _checkpoint_envelope(db, destination, doc, digest, previous_files)
-            if save_local is not None:
-                save_attempted = True
-                save_local(doc)
             if queued:
                 key = (destination, doc["submission_id"])
                 payload = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
@@ -92,6 +95,11 @@ def enqueue_submission(doc, *, endpoint=None, port=None, checkpoint=False, save_
                            "ON CONFLICT(destination,id) DO NOTHING", (*key, payload))
                 if db.execute("SELECT payload FROM pending WHERE destination=? AND id=?", key).fetchone()[0] != payload:
                     raise ValueError("Conflicting queued content for this submission ID")
+            # Never overwrite a recoverable local export with conflicting data.
+            # A failed local save rolls back the outbox and checkpoint entry.
+            if save_local is not None:
+                save_attempted = True
+                save_local(doc)
     except (OSError, sqlite3.Error):
         if save_local is not None and not save_attempted:
             save_local(doc)  # Keep the recoverable local export even if the outbox is unavailable.
@@ -125,9 +133,12 @@ def resume_pending():
 def _deliver(db, row):
     destination, sid, payload, attempts = row
     key = (destination, sid)
-    target = {"port": int(destination)} if destination.isdecimal() else {"endpoint": destination}
     try:
-        upload_submission(json.loads(payload), **target)
+        document = json.loads(payload, object_pairs_hook=unique_fields)
+        if not isinstance(document, dict) or document.get("submission_id") != sid:
+            raise ValueError("Queued submission ID differs from its payload")
+        target = {"port": int(destination)} if destination.isdecimal() else {"endpoint": destination}
+        upload_submission(document, **target)
     except SubmissionUploadError as exc:
         if exc.retryable:
             delay = min(300, 2 ** min(attempts + 1, 9))
@@ -137,6 +148,8 @@ def _deliver(db, row):
         rejection = str(exc)
     except ValueError as exc:
         rejection = str(exc)
+    except (OverflowError, RecursionError):
+        rejection = "Queued submission exceeds representable field limits"
     else:
         # Both a fresh receipt and an already-stored receipt confirm this exact ID.
         db.execute("DELETE FROM pending WHERE destination=? AND id=?", key)

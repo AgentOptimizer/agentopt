@@ -8,7 +8,6 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import threading
 import time
 from uuid import uuid4
@@ -24,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.skipif(not os.getenv("AGENTOPT_TEST_WRANGLER"), reason="Set path to local Wrangler to exercise workerd")
-def test_cloudflare_private_archive_and_public_feed(tmp_path, monkeypatch):
+def test_cloudflare_private_archive_and_public_feed(tmp_path, tmp_path_factory, monkeypatch):
     objects = {}
     writes = []
     private = True
@@ -79,8 +78,23 @@ def test_cloudflare_private_archive_and_public_feed(tmp_path, monkeypatch):
         legacy_digest = sha256(legacy_body).hexdigest()
         legacy_path = f"/test/submissions/{legacy_id}.json"
         objects[legacy_path] = legacy_body
+        # One receipt predates archive_names. Its private file must be usable
+        # when only the parent manifest is still pending after an upgrade.
+        from agentopt import trace_archive
+        from tests.test_harness_submissions import detailed_submission
+        split = detailed_submission(text=True)
+        split["questions_and_responses"][0]["responses"][0]["workflow_trace"] = [
+            {"event": "attempt", "message": "x" * 1800} for _ in range(6)]
+        with monkeypatch.context() as patch:
+            patch.setattr(trace_archive, "MAX_UPLOAD_BYTES", 5300)
+            old_part, *parts, manifest = trace_archive.archive_documents(split)
+        old_body = json.dumps(old_part, sort_keys=True, separators=(",", ":")).encode()
+        old_id = old_part["submission_id"]
+        old_path = f"/test/submissions/{old_id}.json"
         with (stage / "index_schema.py").open("a") as schema:
             seed = f"INSERT OR IGNORE INTO runs(id,digest,cells,visible) VALUES('{legacy_id}','{legacy_digest}',0,0);"
+            seed += ("INSERT OR IGNORE INTO runs(id,digest,cells,visible,ready) "
+                     f"VALUES('{old_id}','{sha256(old_body).hexdigest()}',0,0,1);")
             schema.write(f"SCHEMA += {seed!r}\n")
         # Replace network transport only. Production privacy, signing, and object
         # paths still execute in workerd; all calls go to the local fake Hub.
@@ -101,7 +115,10 @@ async def fetch(url, **kwargs):
         env = dict(os.environ, WRANGLER_SEND_METRICS="false", CI="1")
         cli = [os.environ["AGENTOPT_TEST_WRANGLER"]]
         reservation.close()
-        with TemporaryDirectory(prefix="ao-cf-") as state, (tmp_path / "workerd.log").open("w") as log:
+        # Keep SQLite outside Wrangler's watched project. Let pytest reclaim it
+        # after workerd's child processes release the WAL and SHM handles on Windows.
+        state = tmp_path_factory.mktemp("workerd")
+        with (tmp_path / "workerd.log").open("w") as log:
             worker = subprocess.Popen([*cli, "dev", "--local", "--persist-to", state, "--ip", "127.0.0.1", "--port", str(port)],
                                       cwd=tmp_path, env=env, stdout=log, stderr=log)
             try:
@@ -177,6 +194,78 @@ async def fetch(url, **kwargs):
                     assert by_id[full["submission_id"]]["evaluated_cells"] == 20000
                     assert by_id[full["submission_id"]]["frontier"]
                     assert len(objects) == 5 and len(writes) == 4
+
+                    # Exercise SDK collection and 1.2 delivery, including two versions
+                    # and two configs of one harness. Route only to the local worker.
+                    from tests.test_harness_submissions import harness_selector
+                    enqueue = submission_outbox.enqueue_submission
+                    destination = "https://team.invalid/v1/submissions"
+
+                    def local_delivery(doc, *, endpoint, **kwargs):
+                        assert endpoint == destination
+                        return enqueue(doc, port=port, **kwargs)
+
+                    monkeypatch.setattr(submission_outbox, "enqueue_submission", local_delivery)
+                    selector = harness_selector(True, True, upload=True, submission_url=destination)
+                    selector.select_best(show_ui=False)
+                    folder = tmp_path / ".agentopt"
+                    assert list((folder / "runs").glob("*/results.json"))
+                    assert list((folder / "runs").glob("*/traces/*.jsonl"))
+                    saved, = (folder / "submissions").glob("*.json")
+                    packet = json.loads(saved.read_bytes())
+                    assert packet["schema_version"] == "1.2"
+                    assert "private answer" in saved.read_text(encoding="utf8")
+                    with closing(sqlite3.connect(submission_outbox._database())) as db:
+                        for _ in range(120):
+                            pending = db.execute("SELECT rejection FROM pending").fetchall()
+                            if not pending:
+                                break
+                            assert pending == [(None,)]
+                            time.sleep(.25)
+                        else:
+                            pytest.fail("Harness run remains pending")
+                    assert packet in [json.loads(body) for body in objects.values()]
+                    feed = client.get("/v1/explorer/runs").json()["benchmarks"]
+                    run, = (r for r in feed if r["submission_id"] == packet["submission_id"])
+                    assert run["configuration_axis"] == packet["matrix"]["configurations"]
+                    assert len(run["configs"]) == run["evaluated_cells"] == 3
+                    assert "private" not in json.dumps(run)
+
+                    # A 1.3 archive keeps the per-model counts out of the public projection.
+                    detail = detailed_submission()
+                    detail["consent"]["notice_version"] = "team-explorer-v1"
+                    invalid = json.loads(json.dumps(detail))
+                    invalid["numerical_results"][0]["input_tokens"]["main"] += 1
+                    assert client.post(path, json=invalid).status_code == 422
+                    for expected_status in (201, 200):
+                        response = client.post(path, json=detail)
+                        assert response.status_code == expected_status
+                        assert response.json()["schema_version"] == "1.3"
+                    assert detail in [json.loads(body) for body in objects.values()]
+                    feed = client.get("/v1/explorer/runs").json()["benchmarks"]
+                    run, = (r for r in feed if r["submission_id"] == detail["submission_id"])
+                    assert run["configuration_axis"] == detail["matrix"]["configurations"]
+                    assert "token_details" not in json.dumps(run)
+
+                    # A manifest must reference its own previously stored parts,
+                    # in order. An early rejection must not reserve the parent ID.
+                    assert parts and client.post(path, json=manifest).status_code == 422
+                    for part in reversed(parts):
+                        assert client.post(path, json=part).status_code == 201
+                    wrong_order = dict(manifest, trace_parts=manifest["trace_parts"][::-1])
+                    assert client.post(path, json=wrong_order).status_code == 422
+                    assert client.post(path, json=dict(manifest, submission_id=str(uuid4()))).status_code == 422
+                    assert client.post(path, json=manifest).status_code == 503
+                    objects[old_path] = old_body + b" "
+                    assert client.post(path, json=manifest).status_code == 503
+                    objects[old_path] = old_body
+                    changed = copy.deepcopy(manifest)
+                    changed["questions_and_responses"][0]["responses"][0]["response"] = "another answer"
+                    assert client.post(path, json=changed).status_code == 422
+                    assert client.post(path, json=dict(manifest, run_id=str(uuid4()))).status_code == 422
+                    assert client.post(path, json=manifest).status_code == 201
+                    private = False  # A lost receipt requires no additional archive access.
+                    assert client.post(path, json=manifest).status_code == 200
             finally:
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/PID", str(worker.pid), "/T", "/F"], capture_output=True)

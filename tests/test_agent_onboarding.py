@@ -1,5 +1,6 @@
 """Offline checks for the one-prompt onboarding bundle."""
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -42,8 +43,38 @@ def test_sharing_link_in_setup_works_in_both_builds():
 def test_build_includes_raw_agent_guides(tmp_path):
     config = SimpleNamespace(config_file_path=ROOT / "mkdocs.yml", site_dir=tmp_path)
     on_post_build(config)
-    for name in ("start.md", "SKILL.md", "references/selection.md", "scripts/inspect_project.py"):
+    for name in ("start.md", "SKILL.md", "references/selection.md", "scripts/inspect_project.py",
+                 "scripts/check_result.py"):
         assert (tmp_path / name).read_bytes() == (SKILL / name).read_bytes()
+
+
+@pytest.mark.parametrize("site", ["pilot", "team"])
+def test_public_result_check_is_read_only_and_receiver_specific(monkeypatch, site):
+    import httpx
+
+    check = runpy.run_path(str(SKILL / "scripts/check_result.py"))["check_result"]
+    sid = "12345678-1111-4222-8333-123456789abc"
+    host = "agentopt-submissions-test" if site == "pilot" else "agentopt-submissions"
+    expected = f"https://{host}.agentopt-lab.workers.dev/v1/explorer/runs"
+    replies = [
+        (403, {}), (200, {"submitted_runs_unavailable": True, "benchmarks": []}),
+        (200, {"benchmarks": [{"id": "run-" + sid + "0"}]}),
+        (200, {"benchmarks": [{"id": "run-" + sid}]}),
+    ]
+
+    def get(url, **options):
+        assert url == expected and not options["follow_redirects"]
+        status, body = replies.pop(0)
+        return httpx.Response(status, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    with pytest.raises(ValueError):
+        check("bad-id", site)
+    for status in ["unverified", "unverified", "pending", "visible"]:
+        result = check(sid, site)
+        assert result["status"] == status
+        assert result["url"].endswith("benchmark-results/frontiers/#run-" + sid)
+        assert ("agentopt-explorer-pilot." in result["url"]) == (site == "pilot")
 
 
 def test_inventory_is_read_only_and_omits_content(tmp_path):

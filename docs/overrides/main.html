@@ -1,4 +1,18 @@
 {% extends "base.html" %}
+{% block extrahead %}
+{{ super() }}
+{% if config.extra.ao_pilot %}
+<meta name="robots" content="noindex,nofollow">
+{% if page and page.is_homepage %}
+<script>
+  // Older test links opened the Explorer at the root.
+  if (/^#(run-|hotpotqa|mathqa|scope-|bird-|restaurant-|bing-|stack-)/.test(location.hash)) {
+    location.replace('/benchmark-results/frontiers/' + location.hash);
+  }
+</script>
+{% endif %}
+{% endif %}
+{% endblock %}
 {% block footer %}
 {% if page and page.is_homepage %}
 <footer class="ao-end"><div class="md-grid">

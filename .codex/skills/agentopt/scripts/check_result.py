@@ -6,21 +6,17 @@ from uuid import UUID
 import httpx
 
 
-SITES = {
-    "team": ("https://agentoptimizer.github.io/agentopt/", "agentopt-submissions"),
-    "pilot": ("https://agentopt-explorer-pilot.agentopt-lab.workers.dev/", "agentopt-submissions-test"),
-}
+SITE = "https://agentoptimizer.github.io/agentopt/"
+FEED = "https://agentopt-submissions.agentopt-lab.workers.dev/v1/explorer/runs"
 
 
-def check_result(submission_id, site):
+def check_result(submission_id):
     if str(UUID(submission_id)) != submission_id:
         raise ValueError("Expected a canonical lowercase submission UUID")
-    base, receiver = SITES[site]
     run = "run-" + submission_id
-    url = base + "benchmark-results/frontiers/#" + run
-    feed = f"https://{receiver}.agentopt-lab.workers.dev/v1/explorer/runs"
+    url = SITE + "benchmark-results/frontiers/#" + run
     try:
-        response = httpx.get(feed, timeout=10, follow_redirects=False)
+        response = httpx.get(FEED, timeout=10, follow_redirects=False)
         response.raise_for_status()
         data = response.json()
     except httpx.HTTPStatusError as error:
@@ -36,7 +32,6 @@ def check_result(submission_id, site):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--site", required=True, choices=SITES)
     parser.add_argument("submission_id")
     args = parser.parse_args()
-    print(json.dumps(check_result(args.submission_id, args.site)))
+    print(json.dumps(check_result(args.submission_id)))

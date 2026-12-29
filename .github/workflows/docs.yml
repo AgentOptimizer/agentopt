@@ -22,4 +22,5 @@ jobs:
 
       - run: mkdocs gh-deploy --force
         env:
+          AGENTOPT_SITE: production
           AGENTOPT_EXPLORER_FEED_URL: https://agentopt-submissions.agentopt-lab.workers.dev/v1/explorer/runs

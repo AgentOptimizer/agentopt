@@ -4,8 +4,12 @@ from html import escape
 from urllib.parse import urlsplit
 
 
-def on_page_markdown(markdown, page, **kwargs):
-    url = os.environ.get("AGENTOPT_EXPLORER_FEED_URL", "")
+def explorer_feed(config):
+    return getattr(config, "extra", {}).get("ao_feed", os.environ.get("AGENTOPT_EXPLORER_FEED_URL", ""))
+
+
+def on_page_markdown(markdown, page, config=None, **kwargs):
+    url = explorer_feed(config)
     if page.file.src_uri != "benchmark-results/frontiers.md" or not url:
         return markdown
     parts = urlsplit(url)
@@ -34,7 +38,7 @@ def on_page_content(html, page, config, **kwargs):
         return html
     # serve-submissions overlays the bundled benchmarks at data.json on each
     # request. Only embed a snapshot for file previews or a separate live feed.
-    if config.use_directory_urls and not os.environ.get("AGENTOPT_EXPLORER_FEED_URL"):
+    if config.use_directory_urls and not explorer_feed(config):
         return html
     import json
     from pathlib import Path

@@ -97,8 +97,8 @@ When you're evaluating multiple model combinations, you need to know which LLM c
 
 The design uses two attribution mechanisms, one per interception path:
 
-- **In-process** — a `ContextVar[ActiveSession]` holds the current session. Python's `ContextVar` propagates per-task / per-thread automatically, so concurrent `tracker.track()` blocks each see their own active session without mutating any shared state.
-- **Subprocess** — **one TCP port per session**. Each `tracker.track()` eagerly spins up a dedicated mitmproxy `DumpMaster` on its own ephemeral port. The subprocess gets `HTTPS_PROXY=http://127.0.0.1:{port}` via a `subprocess.Popen.__init__` monkey-patch that reads the active session from the same `ContextVar`, so the kernel routes the child's traffic to that master, which holds an addon bound to that session.
+- **In-process** — a `ContextVar[ActiveSession]` holds the current session. Async tasks and `asyncio.to_thread` inherit the context, so concurrent `tracker.track()` blocks each see their own active session without mutating any shared state.
+- **Subprocess** — **one TCP port per session**. Each `tracker.track()` eagerly spins up a dedicated mitmproxy `DumpMaster` on its own ephemeral port. The subprocess gets `HTTP_PROXY` and `HTTPS_PROXY` for its session, lowercase aliases, CA paths and `NODE_USE_ENV_PROXY=1` via a `subprocess.Popen.__init__` monkey-patch that reads the active session from the same `ContextVar`, so the kernel routes the child's traffic to that master, which holds an addon bound to that session.
 
 ### ContextVar propagation limits
 
@@ -117,7 +117,31 @@ The subprocess patch injects `HTTPS_PROXY` + the merged CA bundle paths (`SSL_CE
 - `Popen(cmd)` / `Popen(cmd, env=None)` (inherit `os.environ`): `{**os.environ, **session_env}` — the session wins over any `HTTPS_PROXY` the parent shell happened to set.
 - `Popen(cmd, env={...})` (caller wrote an explicit env): `{**session_env, **user_env}` — caller's keys win on conflicts. Setting `env={"HTTPS_PROXY": "http://custom:8080"}` inside `track()` is respected; setting `env={"PATH": ...}` still gets tracking because the user didn't write the session keys.
 
-This is a design choice, not a forced constraint. Alternatives we rejected:
+### Local model addresses in child environments
+
+Some clients always connect directly to loopback, even with an empty
+`NO_PROXY`. For [recognized local model URLs](../getting-started/model-harness.md#automatic-tracking),
+the subprocess hook opens a reverse listener bound to `127.0.0.1` on
+demand. Each session reuses one listener per origin. The child inherits
+the temporary address, including the original URL path and query. The
+parent environment and other URLs stay unchanged. A different explicit
+child proxy disables the rewrite. Hosts outside loopback still use the
+regular proxy path.
+
+Both listeners use the same recorder, router and cache. If the client
+also forwards the request through the regular proxy, the outer hop
+passes through and the reverse listener records the request once under
+the original URL. Closing the session also closes its reverse listeners.
+For HTTPS, upstream certificate verification stays enabled.
+
+On Windows, AgentOpt reuses recently idle proxy threads to limit native
+memory growth from TLS setup. Each session still has its own event loop,
+certificate store, context and ports. Up to 16 idle threads can wait for
+another session for 60 seconds. This does not limit active sessions.
+
+### Session isolation
+
+Other approaches considered include
 
 - **Single shared mitmproxy with dynamic multi-port mode list**: lower per-session overhead but depends on mitmproxy's runtime mode-update behavior, which isn't part of the documented public API.
 - **Header-based attribution**: the in-process path could add an `X-AgentOpt-Session` header, but subprocesses don't know to do that — they're opaque clients we can only configure via env vars. Port-as-identity is the natural answer for the subprocess case.
@@ -186,6 +210,32 @@ Control plane:
 | `POST`   | `/providers`                       | register a custom LLM provider |
 | `GET`    | `/ca`                              | mitmproxy CA cert (also returned in `POST /sessions`) |
 
+Each Python `LLMTracker` opens sessions and reads its ledger under
+`/trackers/{tracker_id}`. This prefix applies to `/health`, `POST /sessions`,
+`/records`, `/usage` and `/cached_latency`. Two selectors using separate
+trackers can reuse the same datapoint, combination and role labels safely.
+The response cache remains shared under the [usual cache rules](../concepts/caching.md).
+Upgrade the daemon with the SDK. Startup checks the scoped health endpoint
+before sending model requests and stops if the daemon lacks support.
+
+For loopback gateways, the SDK bypasses environment proxies on the control
+connection. Each active tracker holds one open `GET /trackers/{tracker_id}/lease`
+response. If its process exits without cleaning up, the daemon detects the
+disconnect and closes the proxy ports associated with that connection.
+For local model URLs, the SDK requests a port from
+`POST /trackers/{tracker_id}/sessions/{session_id}/local-listener`.
+The daemon checks the live lease and accepts only a loopback origin.
+Paths, queries and API credentials stay out of this control message.
+Upgrade the SDK and daemon together before using this feature.
+A quiet CLI can stay open indefinitely. Other trackers keep their own ports,
+and the daemon retains recorded calls until it exits. Restart the tracker
+after a lost control connection. Clients using the original unprefixed
+`POST /sessions` must still close each session with `DELETE /sessions/{session_id}`.
+
+The unprefixed endpoints in the table remain available for local diagnostics.
+Their queries span every tracker. A tracker ID separates accounting and
+provides no access control. Only run this daemon in a trusted local environment.
+
 The daemon refuses to bind a non-loopback host without `--allow-remote`, which is reserved for a future revision that ships authentication. Until then, refusing fast is safer than accidentally exposing an unauthenticated proxy on the network.
 
 ### How the in-process httpx patch routes in daemon mode
@@ -224,7 +274,7 @@ Here's everything that happens end-to-end when you run an evaluation:
 
 **Shutdown**: `tracker.stop()` restores the original `httpx.Client.send`, stops any remaining masters, and flushes the cache. Record queries remain valid after `stop()`; `tracker.close()` does the final teardown (releases the remote backend's long-lived HTTP client). `LLMTracker` is a context manager — `with LLMTracker() as t:` calls `stop()` (not `close()`) on exit so `tracker.print_summary()` immediately after the block still works.
 
-In daemon mode the same calls dispatch over HTTP: `start()` health-checks the daemon, `track()` POSTs `/sessions`, `stop()` closes any lingering sessions, `close()` releases the control-plane client.
+In daemon mode, `start()` checks the daemon and opens the local tracker connection on loopback. `track()` posts to the tracker's scoped sessions endpoint. `stop()` releases the connection and closes remaining sessions. `close()` releases the control-plane client.
 
 ## Session lifecycle
 
@@ -302,7 +352,7 @@ The interception machinery, split between the in-process httpx wrapper, the per-
 - **`recording.py`** — `Recorder`.  The single function that turns (session, request body, response body, latency, status) into a `CallRecord` and dispatches to `SessionManager`.  Owns the warn-once-per-host set for token-extraction failures.  Both the httpx wrapper and the addon use the same instance.
 - **`providers.py`** — `Provider` dataclass and `ProviderRegistry`.  Per-`LocalBackend` catalog of LLM hostnames and path patterns.
 - **`usage.py`** — pure token-extraction for OpenAI / Anthropic / Gemini response shapes (JSON object, JSON array, SSE).  Raises `UsageExtractionError` with a structured diagnostic on miss; never reports zero tokens silently.
-- **`cache.py`** — `ResponseCache`.  In-memory dict, optionally persisted to SQLite via a daemon flush thread.  Keys include the full URL, routed request body, stream mode and selected provider headers.
+- **`cache.py`** — `ResponseCache`.  In-memory dict, optionally persisted to SQLite via a daemon flush thread.  Keys include the full URL, routed request body, stream mode, harness identity when present and request headers under the [cache isolation rules](../concepts/caching.md#account-isolation-and-storage).
 - **`session.py`** — `SessionManager`.  Active and archived sessions; `add_record` checks both so a slow upstream that finishes after `end_session` doesn't drop its record.
 
 ### `agentopt.proxy.LLMTracker` (the public surface)
@@ -377,19 +427,23 @@ Every layer of complexity is forced by a real constraint, not a design choice:
 4. **One DumpMaster per session** — keeps the lifecycle simple and avoids depending on mitmproxy's undocumented runtime mode-update behavior.  Tradeoff: ~100-300ms startup and ~30MB RSS per concurrent session.
 5. **Docker uses sidecar proxy** — the proxy runs inside the container.  Self-contained, no host networking dependency.
 
+Generation path checks exclude helper requests such as
+`/v1/messages/count_tokens`, `/v1/responses/input_tokens` and Gemini
+`:countTokens`. Query parameters cannot trigger model tracking. Register
+the generation path for a custom endpoint with `tracker.register_provider`.
+
 ## Implementation notes
 
-The one non-obvious correctness invariant we still own:
-
-- **Token-usage extraction must not silently report zero.**  A successful (HTTP 200) call whose usage we can't parse is a real proxy gap, not a 0-token call.  `usage.py` raises `UsageExtractionError` with a diagnostic naming exactly which keys it searched and which were present; `Recorder` attaches that to `CallRecord.error` and uses a `<parse-failed>` sentinel for the model name so the failure surfaces in result summaries.
+- **Missing usage on an HTTP 2xx response leaves the charge unknown.** This includes a `202 Accepted` response that acknowledges work without reporting tokens. `Recorder` attaches the diagnostic to `CallRecord.error` and warns once per host. The diagnostic omits response excerpts and URL query parameters. The recorder keeps the request model when known and uses `<parse-failed>` otherwise.
+- **Only complete HTTP 200 responses with usable receipts qualify for replay.** A provider error in a Gemini array, a damaged SSE frame or an unfinished sibling in a multi-choice stream prevents caching. AgentOpt still records any valid final usage received.
 - **Late records must not be dropped.**  A blocking upstream request can finish *after* the session's `track()` scope exits.  `SessionManager.add_record` looks up both active and ended sessions so the late record lands in the archive instead of being lost.
+- **Streaming receipts.** The session proxy forwards chunks as they arrive and retains a copy while a response is in flight. For a fixed-length response, it accounts for the final wire bytes before handing them to the client. The end-of-message hook checks for an existing record to avoid counting it twice.
 
-(The previous CONNECT-prelude-buffering and strict-Content-Length invariants are now mitmproxy's problem, not ours.)
+## Coverage limits
 
-## Open questions
-
-1. **CA certificate compatibility**: do any Python LLM SDKs override `SSL_CERT_FILE` or pin certificates?  Need to test against `openai`, `anthropic`, `google-generativeai`, `boto3`.
-
-2. **Agents that bypass `HTTPS_PROXY`**: some SDK versions may hardcode direct connections.  Mitigation: maintain a compatibility matrix per SDK version.
-
-3. **Real-time streaming forwarding**: SSE / `Transfer-Encoding: chunked` responses are *parsed* correctly today (the SSE token-extractor handles Anthropic's split `message_start` / `message_delta` usage events and Gemini's `usageMetadata`), but the proxy currently buffers the full upstream response before sending it back to the client — so the client doesn't see chunks land in real time.  For evaluation workflows this is fine (you read the final result anyway).  For interactive use you'd want chunk-by-chunk forwarding while still accumulating SSE frames for token extraction.
+A pinned certificate or custom trust store can prevent a client from
+using the session CA. SDKs running inside the tracked Python process
+can use the supported in-process hooks. A CLI still needs to honor its
+proxy settings or use a [recognized local model URL](#local-model-addresses-in-child-environments).
+A service making calls on another machine may expose only its own summary.
+Verify counts against provider receipts before using the totals as a budget.

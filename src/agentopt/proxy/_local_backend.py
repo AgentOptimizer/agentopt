@@ -24,6 +24,7 @@ from .interceptor import (
     LocalHandler,
     _active_session_var,
     install_redirect,
+    child_environment,
     install_subprocess_redirect,
     uninstall_redirect,
     uninstall_subprocess_redirect,
@@ -52,7 +53,7 @@ class LocalBackend(_Backend):
         cache_dir: Optional[Union[str, Path]] = _DEFAULT_CACHE_DIR,
     ) -> None:
         self._active = False
-        self._response_cache = ResponseCache(cache_dir=cache_dir) if cache else None
+        self._response_cache = ResponseCache(cache_dir=cache_dir, autostart=False) if cache else None
         self._session_manager = SessionManager()
         self._registry = ProviderRegistry()
         self._recorder = Recorder(self._session_manager)
@@ -75,6 +76,8 @@ class LocalBackend(_Backend):
                 return
             if self._masters:
                 raise RuntimeError("Retry stop() to close remaining sessions before restart")
+            if self._response_cache is not None:
+                self._response_cache.start()
             install_redirect()
             install_subprocess_redirect()
             self._active = True
@@ -123,6 +126,8 @@ class LocalBackend(_Backend):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
         router: Optional["Router"] = None,
+        cache_scope: Optional[str] = None,
+        tracker_id: Optional[str] = None,
     ) -> Tuple[SessionInfo, int]:
         """Create a session + start its ``SessionMaster``.  No ContextVar.
 
@@ -142,6 +147,7 @@ class LocalBackend(_Backend):
         try:
             session = self._session_manager.create_session(
                 data_id=data_id, combo_id=combo_id, agent_id=agent_id,
+                cache_scope=cache_scope, tracker_id=tracker_id,
             )
             master = SessionMaster(
                 session=session,
@@ -177,6 +183,10 @@ class LocalBackend(_Backend):
                 self._lifecycle.notify_all()
         return session, port
 
+    def local_listener(self, session_id: str, origin: str) -> int:
+        with self._masters_lock:
+            return self._masters[session_id].local_listener(origin)
+
     def close_session(self, session_id: str) -> None:
         """Stop the session's ``SessionMaster`` and archive its records."""
         with self._masters_lock:
@@ -197,6 +207,7 @@ class LocalBackend(_Backend):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
         router: Optional["Router"] = None,
+        cache_scope: Optional[str] = None,
     ) -> Iterator[SessionInfo]:
         """Create a tracking session with its own mitmproxy port.
 
@@ -210,6 +221,7 @@ class LocalBackend(_Backend):
         """
         session, port = self.open_session(
             data_id=data_id, combo_id=combo_id, agent_id=agent_id, router=router,
+            cache_scope=cache_scope,
         )
         handler = LocalHandler(
             session=session,
@@ -222,6 +234,7 @@ class LocalBackend(_Backend):
             port=port,
             path_patterns=self._registry.path_patterns,
             handler=handler,
+            local_listener=lambda origin: self.local_listener(session.session_id, origin),
         )
         token = _active_session_var.set(active)
 
@@ -229,6 +242,7 @@ class LocalBackend(_Backend):
             yield session
         finally:
             _active_session_var.reset(token)
+            handler.aiohttp.close()
             self.close_session(session.session_id)
 
     def get_session_env(self, session: SessionInfo) -> Dict[str, str]:
@@ -240,12 +254,7 @@ class LocalBackend(_Backend):
             "is the session inside its track() scope?"
         )
         bundle = _ensure_ca_bundle()
-        return {
-            "HTTPS_PROXY": f"http://127.0.0.1:{master.port}",
-            "SSL_CERT_FILE": bundle,
-            "REQUESTS_CA_BUNDLE": bundle,
-            "NODE_EXTRA_CA_CERTS": bundle,
-        }
+        return child_environment(f"http://127.0.0.1:{master.port}", bundle)
 
     # -- provider registry -------------------------------------------
 
@@ -277,19 +286,20 @@ class LocalBackend(_Backend):
 
     # -- record queries ----------------------------------------------
 
-    def _all_records(self) -> List[CallRecord]:
+    def _all_records(self, *, tracker_id: Optional[str] = None) -> List[CallRecord]:
         """Gather records from both the local archive and live sessions."""
-        return self._session_manager.get_all_records()
+        return self._session_manager.get_all_records(tracker_id=tracker_id)
 
     def get_records(
         self,
         data_id: Optional[str] = None,
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
+        *, tracker_id: Optional[str] = None,
     ) -> List[CallRecord]:
         """Return ``CallRecord`` list, filtered by any combination of IDs."""
         result = []
-        for r in self._all_records():
+        for r in self._all_records(tracker_id=tracker_id):
             if data_id is not None and r.data_id != data_id:
                 continue
             if combo_id is not None and r.combo_id != combo_id:
@@ -304,10 +314,11 @@ class LocalBackend(_Backend):
         data_id: Optional[str] = None,
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
+        *, tracker_id: Optional[str] = None,
     ) -> Dict[str, Tuple[int, int]]:
         """Return aggregated ``{model: (input_tokens, output_tokens)}``."""
         records = self.get_records(
-            data_id=data_id, combo_id=combo_id, agent_id=agent_id
+            data_id=data_id, combo_id=combo_id, agent_id=agent_id, tracker_id=tracker_id
         )
         totals: Dict[str, List[int]] = {}
         for r in records:
@@ -327,10 +338,11 @@ class LocalBackend(_Backend):
         data_id: Optional[str] = None,
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
+        *, tracker_id: Optional[str] = None,
     ) -> float:
         """Return total latency (seconds) from cached responses."""
         records = self.get_records(
-            data_id=data_id, combo_id=combo_id, agent_id=agent_id
+            data_id=data_id, combo_id=combo_id, agent_id=agent_id, tracker_id=tracker_id
         )
         return sum(r.latency_seconds for r in records if r.cached)
 

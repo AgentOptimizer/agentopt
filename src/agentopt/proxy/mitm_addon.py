@@ -28,15 +28,16 @@ import time
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from mitmproxy import http, tls
+from mitmproxy.proxy.mode_specs import ReverseMode
 
+from ._loopback import LoopbackRoutes
 from .cache import CacheEntry, ResponseCache, _make_cache_key
 from .providers import ProviderRegistry
 from .recording import Recorder
 from .session import SessionInfo
 from .usage import (
     decode_json_body,
-    has_include_usage,
-    is_openai_compatible_url,
+    ensure_openai_include_usage,
     is_streaming_request,
 )
 
@@ -70,6 +71,7 @@ class AgentoptAddon:
     ) -> None:
         self._session = session
         self._registry = registry
+        self.routes = LoopbackRoutes()
         self._recorder = recorder
         self._cache = cache
         self._router = router
@@ -87,12 +89,21 @@ class AgentoptAddon:
         the bytes encrypted, exactly like the old
         ``ProxyServer._connect_passthrough``.
         """
+        # A direct TLS connection to a session reverse listener already has a
+        # fixed upstream. The outer CONNECT, if any, must remain a tunnel.
+        if self.routes.ports and isinstance(data.context.client.proxy_mode, ReverseMode):
+            return
+        address = data.context.server.address
+        if address and address[0] == "127.0.0.1" and address[1] in self.routes.ports:
+            data.ignore_connection = True
+            return
         sni = data.client_hello.sni
         if not sni:
-            # No SNI — modern TLS basically always has it; if it doesn't
-            # we can't make a host-based decision, so play it safe and
-            # let it pass.
-            data.ignore_connection = True
+            # IP literals normally have no SNI. Only use the original CONNECT
+            # address for an explicitly registered TLS endpoint, never a
+            # resolved peer IP shared with unrelated services.
+            if not self._registry.registered_tls_ip(data.context.server.address):
+                data.ignore_connection = True
             return
         if not self._registry.should_intercept(sni):
             data.ignore_connection = True
@@ -102,6 +113,22 @@ class AgentoptAddon:
     # ------------------------------------------------------------------
 
     def request(self, flow: http.HTTPFlow) -> None:
+        # Do not meter, rewrite or cache unrelated child HTTP traffic.
+        if flow.request.method != "POST":
+            return
+        # Clients which honor HTTP_PROXY may go through both listeners.
+        # Meter and cache only at the inner one, under the original URL.
+        if flow.request.host == "127.0.0.1" and flow.request.port in self.routes.ports:
+            return
+        path = flow.request.path.partition("?")[0].rstrip("/")
+        if not self._registry.detect(path):
+            # CONNECT also covers provider-specific model paths that do not
+            # participate in automatic target resolution (Bedrock and Azure).
+            if flow.request.scheme != "https" or not path.endswith((
+                "/invoke", "/invoke-with-response-stream", "/converse", "/converse-stream",
+                "/responses", "/completions", "/messages", "/fim/completions",
+            )):
+                return
         json_body = decode_json_body(flow.request.content)
         flow.metadata[_T0_KEY] = time.perf_counter()
 
@@ -114,7 +141,7 @@ class AgentoptAddon:
         # (OpenHarness's `oh` does this whenever any tool is attached, as a
         # Kimi/Moonshot compat hack) strip it from the request, which
         # otherwise leaves the proxy unable to count tokens.
-        if _ensure_openai_include_usage(json_body, flow.request.pretty_url):
+        if ensure_openai_include_usage(json_body, flow.request.pretty_url):
             body_mutated = True
 
         if body_mutated:
@@ -126,7 +153,12 @@ class AgentoptAddon:
         if self._cache is None or flow.request.method != "POST" or not json_body:
             return
 
-        cache_key = _make_cache_key(json_body, flow.request.pretty_url, flow.request.headers)
+        cache_key = _make_cache_key(
+            json_body, flow.request.pretty_url, flow.request.headers, self._session.cache_scope,
+        )
+        if cache_key is None:
+            return
+        flow.metadata["agentopt.cache_key"] = cache_key
         entry = self._cache.get(cache_key)
         if entry is None:
             return
@@ -158,8 +190,56 @@ class AgentoptAddon:
     # Response — record + cache
     # ------------------------------------------------------------------
 
-    def response(self, flow: http.HTTPFlow) -> None:
+    def responseheaders(self, flow: http.HTTPFlow) -> None:
+        """Keep the bytes seen before a provider response disconnects.
+
+        mitmproxy normally populates response.content only at end-of-message.
+        Tee JSON and SSE so the error hook can still recover final receipts.
+        """
+        if (_T0_KEY not in flow.metadata or flow.metadata.get("agentopt.cached")
+                or flow.response is None or flow.response.stream):
+            return
+        headers = flow.response.headers
+        try:
+            fixed_length = None if "transfer-encoding" in headers else int(headers["content-length"])
+        except (KeyError, ValueError):
+            fixed_length = None
+        if fixed_length == 0:
+            return  # Let mitmproxy run the response hook before sending headers.
+        received = bytearray()
+        flow.metadata["agentopt.streamed"] = received
+
+        def capture(chunk: bytes) -> bytes:
+            received.extend(chunk)
+            # A client can return as soon as Content-Length bytes arrive,
+            # before the proxy schedules its normal end-of-message hook.
+            # Count wire bytes (before decompression) and settle exactly once.
+            if chunk and len(received) == fixed_length and not flow.metadata.get("agentopt.accounted"):
+                self._record_response(flow)
+            return chunk
+
+        flow.response.stream = capture
+
+    @staticmethod
+    def _response_bytes(flow: http.HTTPFlow) -> Optional[bytes]:
         if flow.response is None:
+            return None
+        received = flow.metadata.pop("agentopt.streamed", None)
+        if received:
+            flow.response.raw_content = bytes(received)
+            received.clear()
+        try:
+            return flow.response.content
+        except ValueError:
+            # Incomplete compressed frames are not a valid receipt.
+            return None
+
+    def response(self, flow: http.HTTPFlow) -> None:
+        if not flow.metadata.get("agentopt.accounted"):
+            self._record_response(flow)
+
+    def _record_response(self, flow: http.HTTPFlow) -> None:
+        if _T0_KEY not in flow.metadata or flow.response is None:
             return  # shouldn't happen, but be defensive
 
         json_body = decode_json_body(flow.request.content)
@@ -174,12 +254,9 @@ class AgentoptAddon:
             latency = (time.perf_counter() - t0) if t0 is not None else 0.0
 
         status = flow.response.status_code
-        body_bytes = flow.response.content if flow.response.content else b""
-        record_error: Optional[str] = None
-        if status != 200:
-            record_error = f"HTTP {status}"
-
-        usage_measured = self._recorder.record(
+        body_bytes = self._response_bytes(flow) or b""
+        flow.metadata["agentopt.accounted"] = True
+        cacheable = self._recorder.record(
             self._session,
             json_body,
             body_bytes,
@@ -188,13 +265,13 @@ class AgentoptAddon:
             cached=cached,
             is_streaming=is_streaming,
             status_code=status,
-            error=record_error,
         )
 
         # Cache successful 200s on the miss path.
-        if not cached and status == 200 and usage_measured and self._cache is not None and json_body:
+        cache_key = flow.metadata.get("agentopt.cache_key")
+        if not cached and status == 200 and cacheable and self._cache is not None and cache_key is not None:
             self._cache.put(
-                _make_cache_key(json_body, flow.request.pretty_url, flow.request.headers),
+                cache_key,
                 CacheEntry(
                     response_bytes=body_bytes,
                     response_headers=dict(flow.response.headers),
@@ -213,20 +290,19 @@ class AgentoptAddon:
         fails before producing a complete HTTP response.  We still want
         the failed attempt in the ledger.
         """
-        if flow.response is not None:
-            # An HTTP error is already a complete response — `response`
-            # handled it.  This hook fires for transport-level errors.
+        if _T0_KEY not in flow.metadata or flow.metadata.get("agentopt.accounted"):
             return
         json_body = decode_json_body(flow.request.content)
         request_url = flow.request.pretty_url
         t0 = flow.metadata.get(_T0_KEY)
         latency = (time.perf_counter() - t0) if t0 is not None else 0.0
         err = flow.error.msg if flow.error else "upstream error"
+        flow.metadata["agentopt.accounted"] = True
 
         self._recorder.record(
             self._session,
             json_body,
-            None,
+            self._response_bytes(flow),
             request_url,
             latency,
             cached=False,
@@ -246,23 +322,3 @@ def _safe_response_headers(headers: Dict[str, str]) -> Dict[str, str]:
     return {
         k: v for k, v in headers.items() if k.lower() not in _RESPONSE_HEADERS_STRIP
     }
-
-
-def _ensure_openai_include_usage(json_body: Dict[str, Any], request_url: str) -> bool:
-    """Inject ``stream_options.include_usage=True`` for OpenAI-compatible streams.
-
-    Returns True if the body was mutated.  No-op for non-streaming
-    requests, non-OpenAI-compatible URLs, or bodies that already opted in.
-    """
-    if not is_openai_compatible_url(request_url):
-        return False
-    if json_body.get("stream") is not True:
-        return False
-    if has_include_usage(json_body):
-        return False
-    opts = json_body.get("stream_options")
-    if isinstance(opts, dict):
-        opts["include_usage"] = True
-    else:
-        json_body["stream_options"] = {"include_usage": True}
-    return True

@@ -19,6 +19,7 @@ mainly as a stable read-only API for tests and external callers.
 from __future__ import annotations
 
 import fnmatch
+from ipaddress import ip_address
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Optional, Set, Tuple
 from urllib.parse import urlparse
@@ -54,7 +55,9 @@ _BUILTIN_PROVIDERS: Tuple[Provider, ...] = (
     Provider(
         name="openai",
         base_url="https://api.openai.com",
-        path_patterns=("/v1/chat/completions", "/chat/completions", "/v1/responses",),
+        path_patterns=("/v1/chat/completions", "/chat/completions", "/v1/responses",
+                       "/openai/responses", "/v1/responses/compact", "/openai/responses/compact",
+                       "/v1/completions"),
     ),
     Provider(
         name="anthropic",
@@ -65,6 +68,11 @@ _BUILTIN_PROVIDERS: Tuple[Provider, ...] = (
         name="google",
         base_url="https://generativelanguage.googleapis.com",
         path_patterns=("/v1beta/models", "/v1/models"),
+    ),
+    Provider(
+        name="google-vertex",
+        base_url="https://aiplatform.googleapis.com",
+        path_patterns=("/publishers/google/models/",),
     ),
     Provider(
         name="gemini-cli-oauth",
@@ -92,6 +100,26 @@ _INTERCEPT_PATTERNS: Tuple[str, ...] = (
     "bedrock-runtime.*.amazonaws.com",
     "*.openai.azure.com",
 )
+
+
+def matches_llm_path(path, patterns):
+    """Match generation endpoints, excluding auxiliary requests on the same host."""
+    path = path.partition("?")[0].rstrip("/")
+    for pattern in patterns:
+        if pattern in ("/v1/messages", "/v1/responses", "/openai/responses",
+                       "/v1/responses/compact", "/openai/responses/compact", "/v1/chat/completions",
+                       "/chat/completions", "/v1/completions"):
+            if path.endswith(pattern):
+                return True
+        elif pattern == "/publishers/google/models/":
+            if pattern in path and path.endswith((":generateContent", ":streamGenerateContent")):
+                return True
+        elif pattern in ("/v1beta/models", "/v1/models"):
+            if pattern in path and not path.endswith(":countTokens"):
+                return True
+        elif pattern in path:
+            return True
+    return False
 
 
 class ProviderRegistry:
@@ -136,9 +164,8 @@ class ProviderRegistry:
     def detect(self, path: str) -> Optional[Provider]:
         """First provider whose path pattern is a substring of *path*."""
         for provider in self.providers.values():
-            for pattern in provider.path_patterns:
-                if pattern in path:
-                    return provider
+            if matches_llm_path(path, provider.path_patterns):
+                return provider
         return None
 
     def resolve_target(self, path: str, headers: Dict[str, str],) -> Tuple[str, str]:
@@ -163,6 +190,25 @@ class ProviderRegistry:
             "Either set the X-AgentOpt-Target header (in-process) or "
             "register the provider via register_provider()."
         )
+
+    def registered_tls_ip(self, address: Optional[Tuple[str, int]]) -> bool:
+        """Match only the explicit HTTPS IP and port of a registered endpoint."""
+        if not address:
+            return False
+        host, port = address
+        try:
+            ip_address(host)
+        except ValueError:
+            return False
+        for provider in self.providers.values():
+            url = urlparse(provider.base_url)
+            if url.scheme == "https" and url.hostname == host:
+                try:
+                    if (url.port if url.port is not None else 443) == port:
+                        return True
+                except ValueError:
+                    continue
+        return False
 
     def should_intercept(self, hostname: str) -> bool:
         """True if CONNECT traffic to *hostname* should be TLS-terminated."""
@@ -192,9 +238,8 @@ def detect_provider(
     """Match a path against the built-in providers (or a custom dict)."""
     catalog = providers if providers is not None else DEFAULT_PROVIDERS
     for provider in catalog.values():
-        for pattern in provider.path_patterns:
-            if pattern in path:
-                return provider
+        if matches_llm_path(path, provider.path_patterns):
+            return provider
     return None
 
 

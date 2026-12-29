@@ -20,6 +20,10 @@ class SessionInfo:
     records: List[CallRecord] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    cache_scope: Optional[str] = None
+    proxy_ca_pem: Optional[str] = field(default=None, repr=False)
+    # Ownership of daemon records is independent of response cache identity.
+    tracker_id: Optional[str] = field(default=None, repr=False)
 
     def add_record(self, record: CallRecord) -> None:
         with self._lock:
@@ -47,6 +51,8 @@ class SessionManager:
         data_id: Optional[str] = None,
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
+        cache_scope: Optional[str] = None,
+        tracker_id: Optional[str] = None,
     ) -> SessionInfo:
         """Create and register a new session. Returns the ``SessionInfo``."""
         session_id = f"sess_{uuid4().hex[:12]}"
@@ -55,6 +61,8 @@ class SessionManager:
             data_id=data_id,
             combo_id=combo_id,
             agent_id=agent_id,
+            cache_scope=cache_scope,
+            tracker_id=tracker_id,
         )
         with self._lock:
             self._active[session_id] = session
@@ -92,7 +100,7 @@ class SessionManager:
             if session is not None:
                 session.add_record(record)
 
-    def get_all_records(self) -> List[CallRecord]:
+    def get_all_records(self, *, tracker_id: Optional[str] = None) -> List[CallRecord]:
         """Return every record from every session — active or ended.
 
         Querying live sessions matters for the
@@ -104,6 +112,8 @@ class SessionManager:
             sessions = list(self._active.values()) + list(self._ended.values())
         records: List[CallRecord] = []
         for session in sessions:
+            if tracker_id is not None and session.tracker_id != tracker_id:
+                continue
             with session._lock:
                 records.extend(session.records)
         return records

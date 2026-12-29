@@ -216,6 +216,7 @@ class LLMTracker:
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
         router: Optional["Router"] = None,
+        cache_scope: Optional[str] = None,
     ) -> Iterator[SessionInfo]:
         """Open a tracking session.  See :meth:`_Backend.track`.
 
@@ -235,6 +236,7 @@ class LLMTracker:
             router = self._auto_router
         with self._backend.track(
             data_id=data_id, combo_id=combo_id, agent_id=agent_id, router=router,
+            cache_scope=cache_scope,
         ) as session:
             yield session
 

@@ -17,6 +17,11 @@ Endpoints (localhost-only, JSON in/out)::
     POST   /providers                       → 204
     GET    /ca                              → {ca_pem_b64}
 
+SDK clients prefix health, session creation and ledger queries with
+/trackers/{tracker_id} to avoid mixing runs. Local SDK trackers also hold
+GET /trackers/{tracker_id}/lease open for port cleanup. Unprefixed queries retain
+the global diagnostic view. A tracker ID is not an access credential.
+
 No auth, no TLS — bind 127.0.0.1 only.  ``--allow-remote`` is reserved
 for a future revision that adds authentication; until then, attempting
 to bind 0.0.0.0 fails fast.
@@ -31,6 +36,7 @@ import dataclasses
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
+from uuid import uuid4
 
 from aiohttp import web
 
@@ -46,6 +52,8 @@ logger = logging.getLogger(__name__)
 
 
 _BACKEND_KEY = web.AppKey("backend", LocalBackend)
+_LEASES = web.AppKey("tracker_leases", dict)
+_DRAINING = web.AppKey("draining", asyncio.Event)
 # Optional default router applied to every session that doesn't carry
 # its own.  ``None`` means "no default — sessions without an explicit
 # router run unrouted."
@@ -73,9 +81,48 @@ async def _health(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+async def _drain_leases(app: web.Application) -> None:
+    app[_DRAINING].set()
+
+
+async def _tracker_lease(request: web.Request) -> web.StreamResponse:
+    """Keep one local SDK connection open until that tracker exits.
+
+    A CLI can be silent indefinitely. Only a disconnected owner or server
+    shutdown releases its ports. A new start() gets a different lease even
+    when reusing the same tracker and ledger.
+    """
+    app = request.app
+    lease_id = uuid4().hex
+    key = (request.match_info["tracker_id"], lease_id)
+    app[_LEASES][key] = set()
+    stream = web.StreamResponse(headers={"X-AgentOpt-Lease": lease_id, "Cache-Control": "no-store"})
+    stream.enable_chunked_encoding()
+    try:
+        await stream.prepare(request)
+        while not app[_DRAINING].is_set():
+            transport = request.transport
+            if transport is None or transport.is_closing():
+                break
+            await asyncio.sleep(.25)
+    finally:
+        outstanding = app[_LEASES].pop(key)
+        for session_id in outstanding:
+            try:
+                await asyncio.to_thread(app[_BACKEND_KEY].close_session, session_id)
+            except Exception:
+                logger.exception("Cannot close disconnected tracker session %s", session_id)
+    return stream
+
+
 async def _create_session(request: web.Request) -> web.Response:
     body = await request.json() if request.body_exists else {}
     backend = request.app[_BACKEND_KEY]
+    tracker_id = request.match_info.get("tracker_id")
+    lease_id = body.get("lease_id") if tracker_id is not None else None
+    if lease_id is not None and (not isinstance(lease_id, str)
+                                 or (tracker_id, lease_id) not in request.app[_LEASES]):
+        raise web.HTTPConflict(text="Tracker connection ended. Restart the tracker.")
 
     # Router resolution.  Body field "router" is the per-session override:
     #   - {"policy": "...", "kwargs": {...}}  → resolve and use
@@ -99,6 +146,9 @@ async def _create_session(request: web.Request) -> web.Response:
         router = request.app[_DEFAULT_ROUTER_KEY]
 
     loop = asyncio.get_running_loop()
+    cache_scope = body.get("cache_scope")
+    if cache_scope is not None and not isinstance(cache_scope, str):
+        return web.json_response({"error": "cache_scope must be a string"}, status=400)
     session, port = await loop.run_in_executor(
         None,
         backend.open_session,
@@ -106,15 +156,46 @@ async def _create_session(request: web.Request) -> web.Response:
         body.get("combo_id"),
         body.get("agent_id"),
         router,
+        cache_scope,
+        tracker_id,
     )
-    ca_pem_b64 = _read_ca_pem_b64()
-    return web.json_response(
-        {
+    try:
+        response = web.json_response({
             "session_id": session.session_id,
             "proxy_port": port,
-            "ca_pem_b64": ca_pem_b64,
-        }
-    )
+            "ca_pem_b64": _read_ca_pem_b64(),
+            **({"cache_scope": cache_scope} if cache_scope is not None else {}),
+        })
+        if lease_id is not None:
+            # The process may have died while the master started off-loop.
+            sessions = request.app[_LEASES].get((tracker_id, lease_id))
+            if sessions is None:
+                raise web.HTTPConflict(text="Tracker connection ended during startup.")
+            sessions.add(session.session_id)
+        return response
+    except BaseException:
+        await asyncio.to_thread(backend.close_session, session.session_id)
+        raise
+
+
+async def _local_listener(request: web.Request) -> web.Response:
+    """Only a loopback tracker with a live lease can attach a model origin."""
+    from ._loopback import local_origin
+
+    body = await request.json()
+    origin = body.get("origin") if isinstance(body, dict) else None
+    if not origin or local_origin(origin) != origin:
+        raise web.HTTPBadRequest(text="Expected a local HTTP(S) model origin")
+    sid = request.match_info["session_id"]
+    lease = body.get("lease_id")
+    if (request.remote not in ("127.0.0.1", "::1") or not isinstance(lease, str)
+            or sid not in request.app[_LEASES].get((request.match_info["tracker_id"], lease), ())):
+        raise web.HTTPForbidden()
+    try:
+        port = await asyncio.to_thread(request.app[_BACKEND_KEY].local_listener, sid, origin)
+    except KeyError:
+        raise web.HTTPConflict(text="Session ended")
+    return web.json_response({"port": port})
 
 
 async def _close_session(request: web.Request) -> web.Response:
@@ -122,6 +203,8 @@ async def _close_session(request: web.Request) -> web.Response:
     backend = request.app[_BACKEND_KEY]
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, backend.close_session, sid)
+    for sessions in request.app[_LEASES].values():
+        sessions.discard(sid)
     return web.Response(status=204)
 
 
@@ -131,6 +214,7 @@ async def _get_records(request: web.Request) -> web.Response:
         data_id=request.query.get("data_id"),
         combo_id=request.query.get("combo_id"),
         agent_id=request.query.get("agent_id"),
+        tracker_id=request.match_info.get("tracker_id"),
     )
     return web.json_response([record_to_dict(r) for r in records])
 
@@ -142,6 +226,7 @@ async def _get_usage(request: web.Request) -> web.Response:
             data_id=request.query.get("data_id"),
             combo_id=request.query.get("combo_id"),
             agent_id=request.query.get("agent_id"),
+        tracker_id=request.match_info.get("tracker_id"),
         )
     except UsageExtractionError as exc:
         return web.json_response({"error": str(exc)}, status=422)
@@ -154,6 +239,7 @@ async def _get_cached_latency(request: web.Request) -> web.Response:
         data_id=request.query.get("data_id"),
         combo_id=request.query.get("combo_id"),
         agent_id=request.query.get("agent_id"),
+        tracker_id=request.match_info.get("tracker_id"),
     )
     return web.json_response({"seconds": seconds})
 
@@ -198,12 +284,21 @@ def make_app(
     app = web.Application()
     app[_BACKEND_KEY] = backend
     app[_DEFAULT_ROUTER_KEY] = default_router
-    app.router.add_get("/health", _health)
-    app.router.add_post("/sessions", _create_session)
+    app[_LEASES] = {}
+    app[_DRAINING] = asyncio.Event()
+    app.on_shutdown.append(_drain_leases)
+    scoped = "/trackers/{tracker_id:[0-9a-f]{32}}"
+    app.router.add_get(scoped + "/lease", _tracker_lease, allow_head=False)
+    # Older daemons ignore unknown query filters. Separate paths let the
+    # SDK detect incompatibility before looking up any global records.
+    for prefix in ("", scoped):
+        app.router.add_get(prefix + "/health", _health)
+        app.router.add_post(prefix + "/sessions", _create_session)
+        app.router.add_get(prefix + "/records", _get_records)
+        app.router.add_get(prefix + "/usage", _get_usage)
+        app.router.add_get(prefix + "/cached_latency", _get_cached_latency)
+    app.router.add_post(scoped + "/sessions/{session_id}/local-listener", _local_listener)
     app.router.add_delete("/sessions/{session_id}", _close_session)
-    app.router.add_get("/records", _get_records)
-    app.router.add_get("/usage", _get_usage)
-    app.router.add_get("/cached_latency", _get_cached_latency)
     app.router.add_post("/cache/flush", _flush_cache)
     app.router.add_post("/cache/clear", _clear_cache)
     app.router.add_post("/providers", _register_provider)

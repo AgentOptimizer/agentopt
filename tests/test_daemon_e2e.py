@@ -129,6 +129,26 @@ def daemon_factory(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_remote_nested_loopback_model_without_proxy(daemon, tmp_path, mock_upstream, monkeypatch):
+    from tests.test_loopback_models import exercise_model_child
+
+    monkeypatch.setenv("AGENTOPT_GATEWAY_URL", daemon)
+    exercise_model_child(tmp_path, mock_upstream)
+
+
+def test_local_listener_requires_live_owner_and_local_origin(daemon, monkeypatch):
+    monkeypatch.setenv("AGENTOPT_GATEWAY_URL", daemon)
+    with LLMTracker() as tracker, tracker.track() as session, httpx.Client(trust_env=False) as client:
+        backend = tracker._backend
+        path = f"{daemon}/trackers/{backend._tracker_id}/sessions/{session.session_id}/local-listener"
+        request = {"lease_id": "wrong", "origin": "http://127.0.0.1:8000"}
+        assert client.post(path, json=request).status_code == 403
+        request["lease_id"] = backend._lease.headers["X-AgentOpt-Lease"]
+        for value in ("https://outside.invalid", "http://127.0.0.1:8000/v1", "http://user@localhost"):
+            request["origin"] = value
+            assert client.post(path, json=request).status_code == 400
+
+
 def test_daemon_health(daemon):
     """Sanity: /health returns 200 once the fixture has started."""
     r = httpx.get(f"{daemon}/health", timeout=5.0)
@@ -253,6 +273,26 @@ def test_remote_handler_lazy_async_client(daemon, monkeypatch):
     assert not h._async_clients
     h.close()  # must not raise
     assert not h._async_clients  # still uncreated — no leak
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_proxy_client_loads_the_bundle_without_disabling_tls(legacy):
+    import certifi
+    import ssl
+
+    from agentopt.proxy._remote_backend import _make_httpx_client
+
+    def factory(*, verify, timeout, **routing):
+        if legacy and "proxy" in routing:
+            raise TypeError("older client requires proxies")
+        assert routing == ({"proxies": {"all://": url}} if legacy else {"proxy": url})
+        return verify
+
+    url = "http://127.0.0.1:1"
+    context = _make_httpx_client(factory, url, certifi.where())
+    assert isinstance(context, ssl.SSLContext)
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert context.get_ca_certs()
 
 
 @pytest.mark.parametrize("transport_name", ["httpx", "httpx2"])
@@ -574,3 +614,241 @@ def test_daemon_policy_module_missing_file_fails_fast():
             cache_dir="/tmp/x",
             policy_modules=["/no/such/policies.py"],
         )
+
+
+def test_harness_role_uses_remote_session(daemon, mock_upstream, monkeypatch):
+    from agentopt import ModelHarnessPair, ModelSelector, current_evaluation
+
+    monkeypatch.setenv("AGENTOPT_GATEWAY_URL", daemon)
+
+    class Agent:
+        def __init__(self, models):
+            self.pair = models["solver"]
+
+        def run(self, question):
+            with current_evaluation().role("solver") as ctx:
+                assert "HTTPS_PROXY" in ctx.session_env()
+                response = httpx.post(mock_upstream.base_url + "/v1/chat/completions",
+                                      json={"model": self.pair.model, "messages": []})
+                response.raise_for_status()
+                ctx.report_usage("already-metered", model=self.pair.model, cost_usd=1)
+            return 1
+
+    selector = ModelSelector(agent=Agent, method="random", eval_fn=lambda _, x: x,
+                             dataset=[("question", None)], upload=False,
+                             model_prices={"gpt-4o-mini": {"input_price": 1, "output_price": 2}},
+                             models={"planner": ["gpt-4o-mini"], "solver": [ModelHarnessPair("gpt-4o-mini", "h")]})
+    result = selector.select_best(show_ui=False)
+    call, = result.get_best().datapoint_results[0].calls
+    assert call.role == "solver" and call.source == "proxy"
+    assert result.selection_cost == pytest.approx(.00002)
+
+
+def test_remote_trackers_isolate_ledger_and_share_cache(daemon, mock_upstream, monkeypatch):
+    """Tracker lifetime, not a public datapoint label, owns a call."""
+    monkeypatch.setenv("AGENTOPT_GATEWAY_URL", daemon)
+    # A CLI nested under another tracker inherits proxy variables.
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    labels = dict(data_id="dp", combo_id="c", agent_id="solver")
+    request = {"model": "gpt-4o-mini", "messages": []}
+
+    with LLMTracker() as first, LLMTracker() as second, httpx.Client(trust_env=False) as client:
+        with first.track(**labels):
+            client.post(mock_upstream.base_url + "/v1/chat/completions", json=request).raise_for_status()
+            assert second.get_records() == []
+            with second.track(**labels):
+                client.post(mock_upstream.base_url + "/v1/chat/completions", json=request).raise_for_status()
+                assert first.get_cached_latency(**labels) == 0
+                assert second.get_cached_latency(**labels) > 0
+            assert first.get_usage(**labels) == {"gpt-4o-mini": (10, 5)}
+            assert second.get_usage() == {"gpt-4o-mini": (10, 5)}
+
+    assert mock_upstream.request_count == 1
+    assert [record.cached for record in first.get_records()] == [False]
+    assert [record.cached for record in second.get_records(**labels)] == [True]
+    with first:
+        assert first.get_usage(**labels) == {"gpt-4o-mini": (10, 5)}
+    with httpx.Client(base_url=daemon, trust_env=False) as api:
+        assert len(api.get("/records", params=labels).json()) == 2
+        assert api.get("/usage", params=labels).json() == {"gpt-4o-mini": [20, 10]}
+        assert api.get("/cached_latency").json()["seconds"] == second.get_cached_latency()
+    first.close()
+    second.close()
+
+
+def test_two_selectors_with_identical_labels_share_daemon(daemon, mock_upstream, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from agentopt import ModelSelector, adapter_pair
+    from agentopt.workflow_trace import existing_output_directory
+
+    monkeypatch.setenv("AGENTOPT_GATEWAY_URL", daemon)
+    barrier = Barrier(2, timeout=45)
+
+    class Worker:
+        harness = "worker"
+
+        def run(self, model, question):
+            barrier.wait()  # Both selections started with the same record count.
+            with httpx.Client(trust_env=False) as client:
+                response = client.post(mock_upstream.base_url + "/v1/chat/completions",
+                                       json={"model": model, "messages": [{"role": "user", "content": question}]})
+                response.raise_for_status()
+            barrier.wait()
+            return 1
+
+    def select(question):
+        tracker = LLMTracker()
+        try:
+            selector = ModelSelector(method="ucb", eval_fn=lambda _, x: x, upload=False, tracker=tracker,
+                                     dataset=[(question, None)], models={"solver": [adapter_pair("m", Worker())]},
+                                     model_prices={"m": {"input_price": 1, "output_price": 2}})
+            with existing_output_directory(tmp_path):
+                result = selector.select_best(show_ui=False)
+            record, = tracker.get_records()
+            assert record.request_body["messages"][0]["content"] == question
+            assert len(result.get_best().datapoint_results[0].calls) == 1
+            assert result.selection_cost == pytest.approx(.00002)
+        finally:
+            tracker.close()
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        list(workers.map(select, ["first", "second"]))
+    assert mock_upstream.request_count == 2
+
+
+@pytest.mark.parametrize("host, trust_env", [
+    ("127.0.0.2", False), ("[::1]", False), ("localhost.", False),
+    ("127.0.0.1.example.invalid", True), ("gateway.example.invalid", True),
+])
+def test_control_plane_bypasses_environment_proxy_only_on_loopback(host, trust_env, monkeypatch):
+    from agentopt.proxy._remote_backend import RemoteBackend
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    # No requests are sent to the illustrative non-loopback names.
+    backend = RemoteBackend(f"http://{host}:9000")
+    try:
+        assert backend._http.trust_env is trust_env
+        with httpx.Client() as caller:
+            assert caller.trust_env
+    finally:
+        backend.close()
+
+
+def test_old_daemon_cannot_silently_return_global_records():
+    from agentopt.proxy._remote_backend import RemoteBackend
+
+    requests = []
+
+    def legacy(request):
+        requests.append((request.method, request.url.path))
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(404)
+
+    backend = RemoteBackend("http://127.0.0.1:9000")
+    backend._http.close()
+    backend._http = httpx.Client(transport=httpx.MockTransport(legacy))
+    try:
+        with pytest.raises(RuntimeError, match="Upgrade the AgentOpt daemon"):
+            backend.start()
+        with pytest.raises(RuntimeError, match="Upgrade the AgentOpt daemon"):
+            backend.get_records()
+        assert all(method == "GET" and path.startswith("/trackers/") for method, path in requests)
+    finally:
+        backend.close()
+
+
+def test_lost_tracker_connection_closes_only_its_ports(daemon, mock_upstream, monkeypatch):
+    """Simulate process exit before DELETE, with another SDK tracker and a legacy client idle."""
+    from urllib.parse import urlparse
+
+    monkeypatch.setenv("AGENTOPT_GATEWAY_URL", daemon)
+
+    def listening(port):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=.5):
+                return True
+        except OSError:
+            return False
+
+    with httpx.Client(base_url=daemon, trust_env=False) as admin, LLMTracker() as idle, LLMTracker() as lost:
+        legacy = admin.post("/sessions", json={"data_id": "legacy"}).raise_for_status().json()
+        try:
+            with idle.track(data_id="same") as survivor:
+                idle_port = urlparse(idle.get_session_env(survivor)["HTTP_PROXY"]).port
+                with lost.track(data_id="same") as active:
+                    lost_port = urlparse(lost.get_session_env(active)["HTTP_PROXY"]).port
+                    assert listening(lost_port)
+                    with httpx.Client(trust_env=False) as client:
+                        client.post(mock_upstream.base_url + "/v1/chat/completions",
+                                    json={"model": "gpt-4o-mini", "messages": []}).raise_for_status()
+                    lost._backend._lease.close()
+                    deadline = time.monotonic() + 10
+                    while listening(lost_port):
+                        assert time.monotonic() < deadline, "Daemon still accepts traffic for a dead owner"
+                        time.sleep(.05)
+                    with pytest.raises(RuntimeError, match="connection ended"):
+                        with lost.track():
+                            pytest.fail("The disconnected tracker opened another session")
+                assert listening(idle_port) and listening(legacy["proxy_port"])
+                assert not idle.get_records()
+                assert lost.get_usage() == {"gpt-4o-mini": (10, 5)}
+                assert len(admin.get("/records").json()) == 1
+        finally:
+            admin.delete("/sessions/" + legacy["session_id"]).raise_for_status()
+    idle.close()
+    lost.close()
+
+
+def test_daemon_releases_allocated_session_on_missing_ca(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from agentopt.proxy import daemon as server
+
+    closed = []
+    backend = SimpleNamespace(open_session=lambda *args: (SimpleNamespace(session_id="created"), 31000),
+                              close_session=closed.append)
+    request = SimpleNamespace(app={server._BACKEND_KEY: backend, server._DEFAULT_ROUTER_KEY: None},
+                              body_exists=False, match_info={})
+
+    def missing():
+        raise OSError("CA unavailable")
+
+    monkeypatch.setattr(server, "_read_ca_pem_b64", missing)
+    with pytest.raises(OSError, match="CA unavailable"):
+        asyncio.run(server._create_session(request))
+    assert closed == ["created"]
+
+
+def test_sdk_releases_allocated_session_on_bundle_failure(monkeypatch):
+    from agentopt.proxy import _remote_backend as remote
+
+    closed = []
+
+    def control(request):
+        if request.method == "POST":
+            return httpx.Response(200, json={"session_id": "created", "proxy_port": 31000, "ca_pem_b64": "Q0E="})
+        if request.method == "DELETE":
+            closed.append(request.url.path)
+        return httpx.Response(200, headers={"X-AgentOpt-Lease": "local-test"})
+
+    def fail(*args):
+        raise OSError("bundle unavailable")
+
+    backend = remote.RemoteBackend("http://127.0.0.1:9000")
+    backend._http.close()
+    backend._http = httpx.Client(transport=httpx.MockTransport(control))
+    monkeypatch.setattr(remote, "_write_ca_bundle", fail)
+    try:
+        backend.start()
+        with pytest.raises(OSError, match="bundle unavailable"):
+            with backend.track():
+                pytest.fail("The SDK published a session without a usable bundle")
+        assert closed == ["/sessions/created"]
+    finally:
+        backend.close()

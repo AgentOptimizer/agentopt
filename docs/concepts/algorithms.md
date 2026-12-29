@@ -2,6 +2,8 @@
 
 Choose the output you need with `objective_mode`, then choose how to allocate evaluations with `method`. `method="auto"` uses Gittins in both modes.
 
+The table covers the default objectives. See [latency support](../api/selectors.md#latency-support) for the optional third objective in source builds.
+
 | Method | Objective mode | Evaluation strategy | Recommendation |
 |---|---|---|---|
 | `auto` / `gittins` | `single` | Cost-aware Gittins index for the finite dataset's mean score | Highest posterior mean score, with an optional uncertainty penalty |

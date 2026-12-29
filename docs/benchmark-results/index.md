@@ -15,6 +15,9 @@ The HotpotQA and MathQA sections report complete configuration measurements. The
 
 ## Models
 
+<details markdown>
+<summary>Model names, providers and experiment prices</summary>
+
 The table lists the token rates used for cost accounting in the recorded experiments, in USD per million input or output tokens. These are experiment accounting rates, not a live pricing quote. The **All four** rows appear in both candidate sets; DeepSeek R1 and GPT-5.6 Luna are used by HotpotQA/MathQA, while Claude 3 Haiku is used by GPQA/BFCL.
 
 | Model | Provider | Input $/MTok | Output $/MTok | Benchmarks |
@@ -30,6 +33,8 @@ The table lists the token rates used for cost accounting in the recorded experim
 | Ministral 3 8B | Mistral | $0.15 | $0.15 | All four |
 | DeepSeek R1 | DeepSeek | $1.35 | $5.40 | HotpotQA / MathQA |
 | GPT-5.6 Luna | OpenAI | $0.22 | $1.32 | HotpotQA / MathQA |
+
+</details>
 
 ## Cross-Benchmark Summary
 
@@ -60,6 +65,9 @@ The retained GPQA replay lookup assigns each question its model's mean cost and 
 
 **Graduate-level science QA** — 198 multiple-choice questions from the GPQA Diamond dataset. Single-agent architecture: one LLM answers directly.
 
+<details markdown>
+<summary>GPQA Diamond model scores, costs and latency</summary>
+
 ### Model Results
 
 | Rank | Model | Accuracy | Mean server LLM latency (s/sample) | Mean cost (USD/sample) |
@@ -74,6 +82,8 @@ The retained GPQA replay lookup assigns each question its model's mean cost and 
 | 8 | Ministral 3 8B | 36.87% | 0.25 | $0.000036 |
 | 9 | Claude 3 Haiku | 34.85% | 1.79 | $0.000283 |
 
+</details>
+
 ### Single-objective Selector Comparison {#selector-comparison}
 
 | Selector | Find Rate | Mean Accuracy | Evaluations | Mean search cost (USD/run) | Savings |
@@ -81,6 +91,9 @@ The retained GPQA replay lookup assigns each question its model's mean cost and 
 | Brute Force | 100% | 74.75% | 1,782 | $4.71 | -- |
 | Arm Elimination | 94% | 74.10% | 666 | $3.57 | **24%** |
 | Bayesian Opt | 56% | 72.43% | 990 | $2.59 | 45% |
+
+<details markdown>
+<summary>GPQA thinking effort ablation</summary>
 
 ### Thinking Effort Ablation
 
@@ -99,12 +112,17 @@ Impact of thinking/reasoning budget on GPQA accuracy for Opus (adaptive effort) 
 
 ---
 
+</details>
+
 ## BFCL Multi-Turn
 
 **Multi-turn function calling** — 200 samples from the Berkeley Function Calling Leaderboard (BFCL v3). Each sample has multiple turns with tool-calling loops. Models that don't support native function calling (Qwen3 32B, Kimi K2.5, Ministral 3 8B) use a text-based prompting fallback.
 
 !!! note "Comparison with official BFCL leaderboard"
     Our evaluation uses a **live LangGraph agent** that executes tool calls against real backend state machines, whereas the official BFCL leaderboard uses static response matching. Our accuracy numbers are not directly comparable to the leaderboard — they reflect end-to-end agent performance including tool execution, state management, and multi-step reasoning.
+
+<details markdown>
+<summary>BFCL Multi-Turn model scores, costs and latency</summary>
 
 ### Model Results
 
@@ -119,6 +137,8 @@ Impact of thinking/reasoning budget on GPQA accuracy for Opus (adaptive effort) 
 | 7 | Claude 3 Haiku | 43.50% | 17.96 | $0.017096 |
 | 8 | gpt-oss-20b | 42.00% | 10.03 | $0.002145 |
 | 9 | Ministral 3 8B | 34.00% | 29.03 | $0.004633 |
+
+</details>
 
 ### Single-objective Selector Comparison {#selector-comparison_1}
 
@@ -151,45 +171,10 @@ The tables rank configurations by full-benchmark mean quality, breaking exact ti
 
 **Multi-hop question answering** — 200 questions from the HotpotQA distractor setting. A planner proposes search steps and can delegate to a solver with tool access. Ten candidates per role give **100 model combinations**. Quality is mean token-level F1 over all 200 questions, displayed as a percentage.
 
-### Top 15 Combos
+<a id="top-15-combos"></a>
+<a id="bottom-15-combos"></a>
 
-| Rank | Planner | Solver | Mean F1 | Server latency (s/query) | Cost (USD/query) |
-|:-----|:------|:-------|:--------|-------------------------:|-----------------:|
-| 1 | Qwen3 32B | DeepSeek R1 | 74.66% | 3.00 | $0.004038 |
-| 2 | Ministral 3 8B | Claude Opus 4.6 | 74.27% | 4.97 | $0.013209 |
-| 3 | Qwen3 32B | Claude Opus 4.6 | 73.02% | 4.26 | $0.013245 |
-| 4 | Qwen3 Next 80B A3B | Claude Opus 4.6 | 72.10% | 4.67 | $0.013348 |
-| 5 | Qwen3 Next 80B A3B | DeepSeek R1 | 72.00% | 3.11 | $0.003867 |
-| 6 | Qwen3 Next 80B A3B | gpt-oss-120b | 71.83% | 3.07 | $0.000639 |
-| 7 | Kimi K2.5 | DeepSeek R1 | 71.25% | 3.73 | $0.004061 |
-| 8 | Ministral 3 8B | DeepSeek R1 | 70.91% | 3.41 | $0.004304 |
-| 9 | Qwen3 32B | gpt-oss-120b | 70.04% | 2.66 | $0.000630 |
-| 10 | Kimi K2.5 | Claude Opus 4.6 | 69.96% | 4.49 | $0.012142 |
-| 11 | gpt-oss-120b | DeepSeek R1 | 69.60% | 2.40 | $0.002414 |
-| 12 | Ministral 3 8B | gpt-oss-20b | 68.99% | 5.64 | $0.000441 |
-| 13 | Qwen3 Next 80B A3B | GPT-5.6 Luna | 68.89% | 13.52 | $0.000330 |
-| 14 | Ministral 3 8B | gpt-oss-120b | 68.70% | 3.65 | $0.000615 |
-| 15 | Qwen3 32B | GPT-5.6 Luna | 68.61% | 27.14 | $0.000311 |
-
-### Bottom 15 Combos
-
-| Rank | Planner | Solver | Mean F1 | Server latency (s/query) | Cost (USD/query) |
-|:-----|:------|:-------|:--------|-------------------------:|-----------------:|
-| 86 | Claude Haiku 4.5 | Qwen3 32B | 36.13% | 2.89 | $0.002297 |
-| 87 | Ministral 3 8B | Claude Haiku 4.5 | 32.42% | 4.14 | $0.003514 |
-| 88 | Qwen3 Next 80B A3B | Claude Haiku 4.5 | 32.19% | 3.92 | $0.003614 |
-| 89 | Claude Opus 4.6 | Kimi K2.5 | 31.96% | 4.72 | $0.010119 |
-| 90 | Claude Opus 4.6 | Ministral 3 8B | 31.96% | 4.72 | $0.010119 |
-| 91 | Claude Opus 4.6 | Qwen3 32B | 31.96% | 4.72 | $0.010119 |
-| 92 | Claude Opus 4.6 | Qwen3 Next 80B A3B | 31.96% | 4.72 | $0.010119 |
-| 93 | Claude Opus 4.6 | gpt-oss-120b | 31.95% | 4.60 | $0.010105 |
-| 94 | Claude Opus 4.6 | gpt-oss-20b | 31.88% | 4.57 | $0.010136 |
-| 95 | Claude Opus 4.6 | Claude Haiku 4.5 | 31.77% | 4.16 | $0.010151 |
-| 96 | Claude Opus 4.6 | Claude Opus 4.6 | 31.71% | 4.19 | $0.010111 |
-| 97 | Claude Opus 4.6 | DeepSeek R1 | 31.22% | 2.60 | $0.010142 |
-| 98 | Claude Opus 4.6 | GPT-5.6 Luna | 31.22% | 2.60 | $0.010142 |
-| 99 | Qwen3 32B | Claude Haiku 4.5 | 26.63% | 3.47 | $0.003471 |
-| 100 | Claude Haiku 4.5 | Claude Haiku 4.5 | 26.49% | 3.40 | $0.003954 |
+[Explore the HotpotQA frontier](frontiers.md#hotpotqa)
 
 !!! note "Role behavior matters"
     Claude Opus 4.6 planner combinations score 31.22–31.96% mean F1 in this workflow. The planner can terminate with a direct answer instead of delegating to the solver, so model capability alone does not determine the best role assignment. The highest-scoring assignment here uses Qwen3 32B as planner and DeepSeek R1 as solver (74.66% mean F1).
@@ -305,45 +290,10 @@ The tables rank configurations by full-benchmark mean quality, breaking exact ti
 
 **Self-reflective math reasoning** — 200 multiple-choice questions. An answer model solves a problem and a critic model checks the answer; rejected answers can be revised for up to three reflection iterations. Ten candidates per role give **100 model combinations**. Accuracy is the fraction of correct answers over all 200 questions.
 
-### Top 15 Combos
+<a id="top-15-combos_1"></a>
+<a id="bottom-15-combos_1"></a>
 
-| Rank | Answer model | Critic model | Accuracy | Server latency (s/query) | Cost (USD/query) |
-|:-----|:------|:-------|:--------|-------------------------:|-----------------:|
-| 1 | Claude Opus 4.6 | gpt-oss-20b | 97.50% | 17.09 | $0.042219 |
-| 2 | Claude Opus 4.6 | Kimi K2.5 | 97.00% | 18.39 | $0.040009 |
-| 3 | Claude Opus 4.6 | Claude Opus 4.6 | 97.00% | 16.43 | $0.045252 |
-| 4 | Claude Opus 4.6 | Qwen3 Next 80B A3B | 97.00% | 15.82 | $0.047379 |
-| 5 | Claude Opus 4.6 | Claude Haiku 4.5 | 97.00% | 17.39 | $0.050782 |
-| 6 | Claude Opus 4.6 | Qwen3 32B | 96.50% | 15.25 | $0.040012 |
-| 7 | Claude Opus 4.6 | gpt-oss-120b | 96.50% | 16.27 | $0.043768 |
-| 8 | Claude Opus 4.6 | Ministral 3 8B | 96.00% | 15.91 | $0.053363 |
-| 9 | gpt-oss-20b | Claude Opus 4.6 | 95.00% | 7.20 | $0.005698 |
-| 10 | Claude Haiku 4.5 | Qwen3 32B | 94.50% | 12.68 | $0.012551 |
-| 11 | DeepSeek R1 | Claude Opus 4.6 | 94.50% | 20.17 | $0.021146 |
-| 12 | gpt-oss-20b | gpt-oss-20b | 94.00% | 4.23 | $0.000468 |
-| 13 | gpt-oss-20b | Ministral 3 8B | 94.00% | 8.51 | $0.000601 |
-| 14 | gpt-oss-20b | Kimi K2.5 | 94.00% | 12.17 | $0.001455 |
-| 15 | gpt-oss-120b | Claude Opus 4.6 | 94.00% | 8.94 | $0.006331 |
-
-### Bottom 15 Combos
-
-| Rank | Answer model | Critic model | Accuracy | Server latency (s/query) | Cost (USD/query) |
-|:-----|:------|:-------|:--------|-------------------------:|-----------------:|
-| 86 | Qwen3 Next 80B A3B | Ministral 3 8B | 77.00% | 38.55 | $0.002727 |
-| 87 | Qwen3 Next 80B A3B | GPT-5.6 Luna | 76.50% | 24.09 | $0.002471 |
-| 88 | Qwen3 Next 80B A3B | gpt-oss-120b | 76.50% | 34.72 | $0.002606 |
-| 89 | Qwen3 Next 80B A3B | Claude Haiku 4.5 | 76.50% | 32.33 | $0.006027 |
-| 90 | Qwen3 Next 80B A3B | DeepSeek R1 | 76.50% | 25.45 | $0.009190 |
-| 91 | Qwen3 Next 80B A3B | Qwen3 32B | 76.00% | 30.64 | $0.002088 |
-| 92 | Qwen3 Next 80B A3B | Qwen3 Next 80B A3B | 76.00% | 36.44 | $0.002721 |
-| 93 | Qwen3 Next 80B A3B | Kimi K2.5 | 75.50% | 36.37 | $0.003959 |
-| 94 | Qwen3 Next 80B A3B | gpt-oss-20b | 75.00% | 32.70 | $0.002391 |
-| 95 | Kimi K2.5 | gpt-oss-20b | 75.00% | 25.00 | $0.003928 |
-| 96 | Kimi K2.5 | gpt-oss-120b | 75.00% | 31.74 | $0.004762 |
-| 97 | Kimi K2.5 | Kimi K2.5 | 74.50% | 43.05 | $0.006772 |
-| 98 | Kimi K2.5 | Claude Haiku 4.5 | 74.00% | 26.39 | $0.006879 |
-| 99 | Kimi K2.5 | Claude Opus 4.6 | 74.00% | 28.10 | $0.014059 |
-| 100 | Kimi K2.5 | Qwen3 32B | 73.00% | 29.60 | $0.004667 |
+[Explore the MathQA frontier](frontiers.md#mathqa)
 
 ??? note "Full 100 Combo Results"
 

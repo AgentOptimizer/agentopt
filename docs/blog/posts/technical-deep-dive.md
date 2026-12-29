@@ -1,5 +1,6 @@
 ---
 date: 2026-11-30
+description: How to compare planner and solver combinations on your own tasks and choose a configuration within your deployment budget.
 template: project-blog-post.html
 authors:
   - qianxie
@@ -87,7 +88,7 @@ Latency can change which configuration you would deploy. Two assignments with si
 
 The paper evaluates **quality–cost–latency Pareto recommendation** on HotpotQA and MathQA. Its latency metric sums server-reported LLM durations per question, excluding tool execution time; it is not end-to-end user waiting time. See [Section 5.3 and Appendix D](https://arxiv.org/pdf/2610.26676#page=9).
 
-You can explore those recorded three-objective frontiers in the [Pareto Explorer](../../benchmark-results/frontiers.md), and run three-objective search with the paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start). In the AgentOpt package, latency is supported through `lambda_latency` in **single-objective mode**; the multi-objective API currently returns quality–cost recommendations.
+You can explore those recorded three-objective frontiers in the [Pareto Explorer](../../benchmark-results/frontiers.md), and run three-objective search with the paper's [companion codebase](https://github.com/AgentOptimizer/agentopt-research#setup-and-quick-start). The PyPI 0.2.0 release supports `lambda_latency` in single mode. The source checkout also offers [optional three-objective Gittins search](../../api/selectors.md#latency-support).
 
 ![The Pareto Explorer's three-objective view of HotpotQA: a rotatable 3D plot and three linked two-axis plots](../../assets/blog-explorer-three-objective.png)
 
@@ -130,6 +131,7 @@ selector = ModelSelector(
     dataset=dataset,
     eval_fn=eval_fn,
     objective_mode="multi",
+    upload=False,
     max_search_cost_usd=1.0,  # soft limit on evaluation spending
 )
 results = selector.select_best(show_ui=False)

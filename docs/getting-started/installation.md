@@ -2,16 +2,20 @@
 
 ## Quick Install
 
+The [Python Quick Start](quickstart.md) uses the OpenAI SDK with the published package. In your project environment, run `python -m pip install "agentopt-py==0.2.0" openai`. Set `OPENAI_API_KEY` locally. For another provider, install its own SDK alongside the base package below.
+
+These examples use the PyPI release. [Latency support](../api/selectors.md#latency-support) differs in development builds.
+
 === "pip"
 
     ```bash
-    pip install agentopt-py
+    pip install "agentopt-py==0.2.0"
     ```
 
 === "uv"
 
     ```bash
-    uv add agentopt-py
+    uv add "agentopt-py==0.2.0"
     ```
 
 Gittins, UCB, and random selection are included in the standard installation.
@@ -25,7 +29,7 @@ and numerical root finding. The standard installation also includes Matplotlib f
     Requires PyTorch and BoTorch:
 
     ```bash
-    pip install "agentopt-py[bayesian]"
+    pip install "agentopt-py[bayesian]==0.2.0"
     ```
 
 ## Development Setup

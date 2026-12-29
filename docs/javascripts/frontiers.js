@@ -5,7 +5,40 @@
    [id, model index per role, quality, cost per 1k queries, latency in seconds (HotpotQA and MathQA only)]. */
 (function () {
   'use strict';
-  var TEMPLATE = "<nav class=\"rail\" id=\"rail\" aria-label=\"Benchmarks\"></nav>\n<section class=\"stage\">\n<article class=\"panel chart-card\">\n<div class=\"chart-head\">\n<h2 id=\"bname\">Loading\u2026</h2>\n<p class=\"sub\" id=\"bmeta\"></p>\n</div>\n<div class=\"viewbar\" id=\"viewbar\" role=\"group\" aria-label=\"Objectives shown\" hidden>\n<button type=\"button\" data-mode=\"2d\" aria-pressed=\"true\">Quality and cost</button>\n<button type=\"button\" data-mode=\"3d\" aria-pressed=\"false\">Quality, cost and latency</button>\n</div>\n<div class=\"sortrow\"><span class=\"sortlabel\" id=\"sortlabel\">Number frontier by</span>\n<div class=\"viewbar\" id=\"sortbar\" role=\"group\" aria-labelledby=\"sortlabel\">\n<button type=\"button\" data-sort=\"cost\" aria-pressed=\"true\">Lowest cost</button>\n<button type=\"button\" data-sort=\"quality\" aria-pressed=\"false\">Best quality</button>\n<button type=\"button\" data-sort=\"latency\" aria-pressed=\"false\" hidden>Lowest latency</button>\n</div>\n</div>\n<div class=\"legend\" aria-hidden=\"true\">\n<span><svg width=\"26\" height=\"12\" viewBox=\"0 0 26 12\"><line x1=\"2\" y1=\"6\" x2=\"24\" y2=\"6\" stroke=\"var(--accent)\" stroke-width=\"2\"/><circle cx=\"13\" cy=\"6\" r=\"4.5\" fill=\"var(--accent)\" stroke=\"var(--surface)\" stroke-width=\"2\"/></svg>On the frontier</span>\n<span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"3.5\" fill=\"var(--dim)\"/></svg>Other assignments</span>\n</div>\n<div class=\"plot\" id=\"plot\"></div>\n<p class=\"hint\" id=\"nolat\" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>\n<p class=\"hint\">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above.</p>\n</article>\n<aside class=\"side\">\n<section class=\"panel\" id=\"sel\" aria-live=\"polite\"></section>\n<section class=\"panel\" id=\"fl\"></section>\n</aside>\n</section>";
+  var TEMPLATE = `<section class="stage">
+<article class="panel chart-card">
+<div class="chart-head">
+<label class="benchmark-label" for="dataset-picker">Benchmark</label>
+<select id="dataset-picker" name="benchmark" disabled><option>Loading…</option></select>
+</div>
+<div class="chart-body">
+<div class="run-receipt" hidden><span></span><button type="button" aria-live="polite">Copy result link</button></div>
+<p class="sub" id="bmeta"></p>
+<div class="viewbar" id="viewbar" role="group" aria-label="Objectives shown" hidden>
+<button type="button" data-mode="2d" aria-pressed="true">Quality and cost</button>
+<button type="button" data-mode="3d" aria-pressed="false">Quality, cost and latency</button>
+</div>
+<div class="sortrow"><span class="sortlabel" id="sortlabel">Number frontier by</span>
+<div class="viewbar" id="sortbar" role="group" aria-labelledby="sortlabel">
+<button type="button" data-sort="cost" aria-pressed="true">Lowest cost</button>
+<button type="button" data-sort="quality" aria-pressed="false">Best quality</button>
+<button type="button" data-sort="latency" aria-pressed="false" hidden>Lowest latency</button>
+</div>
+</div>
+<div class="legend" aria-hidden="true">
+<span><svg width="26" height="12" viewBox="0 0 26 12"><line x1="2" y1="6" x2="24" y2="6" stroke="var(--accent)" stroke-width="2"/><circle cx="13" cy="6" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/></svg>On the frontier</span>
+<span><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="3.5" fill="var(--dim)"/></svg>Other assignments</span>
+</div>
+<div class="plot" id="plot"></div>
+<p class="hint" id="nolat" hidden>Latency was not collected for this benchmark, so only the quality and cost view is available.</p>
+<p class="hint">Drag a box to zoom. Use ↺ to restore that plot. Hover or tap a point for details. Numbers follow the sort order above.</p>
+</div>
+</article>
+<aside class="side">
+<section class="panel" id="sel" aria-live="polite"></section>
+<section class="panel" id="fl"></section>
+</aside>
+</section>`;
 
   function mount(root) {
     root.innerHTML = TEMPLATE;
@@ -14,7 +47,9 @@
   function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function sv(tag, attrs) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); return n; }
 
-  var status = h('p', 'hint');
+  var status = h('div', 'hint run-status');
+  const retryButton = h('button', 'run-retry', 'Retry');
+  retryButton.type = 'button';
   var coverageNote = h('p', 'coverage-note');
   coverageNote.hidden = true;
   $('#bmeta').after(coverageNote);
@@ -23,9 +58,14 @@
   root.prepend(status);
   var views = [];
 
-  function showStatus(message) {
+  function showStatus(message, retry) {
     status.textContent = message || '';
     status.hidden = !message;
+    if (!retry && D?.submitted_runs_unavailable && message) retry = () => location.reload();
+    if (retry) {
+      retryButton.onclick = retry;
+      status.appendChild(retryButton);
+    }
   }
 
   /* Each config row is [id, model index per role, quality, cost per 1k queries, latency (seconds, HotpotQA and MathQA only)]. */
@@ -35,7 +75,7 @@
     '3d': [{ x: 'cost', y: 'quality', size: 'big' }, { x: 'latency', y: 'quality', size: 'small' }, { x: 'cost', y: 'latency', size: 'small' }]
   };
 
-  var dead = false, ro = null, onHash = null, D = null, bi = 0, mode = '2d', order = 'cost', sel = 0, panels = [], lastW = 0;
+  var dead = false, ro = null, stageObserver = null, onHash = null, D = null, bi = 0, mode = '2d', order = 'cost', sel = 0, panels = [], lastW = 0;
 
   function B() { return D.benchmarks[bi]; }
   function val(c, k) { return c[KEYS[k].i]; }
@@ -49,7 +89,14 @@
   function fmtCost(c) {
     return '$' + (c >= 100 ? Math.round(c).toLocaleString('en-US') : formatMeasured(c, c >= 1 ? 2 : 3));
   }
-  function fmtLat(s) { return (s >= 100 ? Math.round(s) : formatMeasured(s, 1)) + ' s'; }
+  function lowerBound(b,c) {
+    return b.id === 'mathqa' && modelOf(b,c,0) === 'Qwen3 32B' && modelOf(b,c,1) === 'DeepSeek R1';
+  }
+  function fmtLat(b,c) {
+    const s = c[4];
+    if (lowerBound(b,c)) return '≥ ' + s + ' s';
+    return (s >= 100 ? Math.round(s) : formatMeasured(s, 1)) + ' s';
+  }
   function fmtQ(q) { return formatMeasured(q, 3); }
   function modelOf(b, c, r) { var m = c[1][r]; return m < 0 ? '—' : b.models[m]; }
   function fmtAxis(k, v, gap) {
@@ -180,38 +227,68 @@
     return title + (log ? ' (log)' : '');
   }
 
-  /* ---------- rail with thumbnails ---------- */
-  function thumb(b) {
-    var W = 160, H = 84, mp = makeMap(b, 'cost', 'quality', W, H, { l: 6, r: 6, t: 6, b: 6 });
-    var n = b.configs.length, fs = new Set(b.frontier), svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' }), d = '';
-    b.configs.forEach(function (c, i) { if (!fs.has(i)) d += 'M' + mp.X(c).toFixed(1) + ' ' + mp.Y(c).toFixed(1) + 'h0'; });
-    svg.appendChild(sv('path', { d: d, class: 'th-dots', 'stroke-width': n > 600 ? 2 : n > 150 ? 2.6 : 3.6, opacity: 0.8 }));
-    svg.appendChild(sv('polyline', { class: 'th-line', points: b.frontier.map(function (i) { return mp.X(b.configs[i]).toFixed(1) + ',' + mp.Y(b.configs[i]).toFixed(1); }).join(' ') }));
-    b.frontier.forEach(function (i) { svg.appendChild(sv('circle', { class: 'th-pt', cx: mp.X(b.configs[i]).toFixed(1), cy: mp.Y(b.configs[i]).toFixed(1), r: 2.4 })); });
-    return svg;
+  /* ---------- benchmark selection ---------- */
+  const picker = $('#dataset-picker');
+  const placeholder = h('option', null, 'Choose another benchmark');
+  placeholder.value = '';
+  placeholder.disabled = placeholder.hidden = true;
+  const receipt = $('.run-receipt');
+  const copyRun = receipt.querySelector('button');
+  const copyLabel = copyRun.textContent;
+  function resetCopy() {
+    clearTimeout(copyRun.timer);
+    copyRun.copyVersion = (copyRun.copyVersion || 0) + 1;
+    copyRun.textContent = copyLabel;
+    receipt.querySelector('textarea')?.remove();
   }
-  function drawRail() {
-    var rail = $('#rail'); rail.replaceChildren();
-    var groups = [];
-    D.benchmarks.forEach(function (b) { if (groups.indexOf(b.group) < 0) groups.push(b.group); });
-    groups.forEach(function (g) {
-      var sec = h('div'); sec.appendChild(h('p', 'group-label', g));
-      var cards = h('div', 'cards');
-      D.benchmarks.forEach(function (b, i) {
-        if (b.group !== g) return;
-        var btn = h('button', 'card'); btn.type = 'button'; btn.dataset.i = i; btn.setAttribute('aria-pressed', 'false');
-        btn.appendChild(thumb(b));
-        btn.appendChild(h('span', 'name', b.name));
-        var detail = b.results_kind === 'estimate' ? 'Observed frontier' : b.configs.length.toLocaleString('en-US') + ' assignments';
-        btn.appendChild(h('span', 'meta', detail));
-        btn.addEventListener('click', function () { chooseBenchmark(i, b.latency ? '3d' : '2d'); });
-        cards.appendChild(btn);
-      });
-      sec.appendChild(cards); rail.appendChild(sec);
+  copyRun.onclick = () => window.copyAgentOpt(copyRun, location.origin + location.pathname + '#' + hashFor(true));
+  picker.onchange = () => chooseBenchmark(Number(picker.value), mode);
+
+  const runLabels = new Map();
+  function populatePicker(){
+    picker.replaceChildren();
+    const groups = new Map();
+    runLabels.clear();
+    const names = new Map();
+    for (const b of D.benchmarks) {
+      if (!names.has(b.name)) names.set(b.name, []);
+      names.get(b.name).push(b);
+    }
+    // Keep the original benchmark name. Disambiguate repeats even with identical coverage.
+    for (const matches of names.values()) {
+      if (matches.length < 2) continue;
+      const runs = matches.filter(b => typeof b.submission_id === 'string');
+      let length = 8;
+      while (length < 36 && new Set(runs.map(b => b.submission_id.slice(0, length))).size < runs.length) length++;
+      for (const b of runs) runLabels.set(b.id, b.submission_id.slice(0, length));
+    }
+    D.benchmarks.forEach((b,i) => {
+      if(!groups.has(b.group)) {
+        const group = h('optgroup');
+        group.label=b.group;
+        groups.set(b.group,group);
+        picker.appendChild(group);
+      }
+      const shortId = runLabels.get(b.id);
+      const counts = shortId ? ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +
+        b.total_cells.toLocaleString('en-US') + ' cells' : '';
+      const opt = h('option', null, shortId ? shortId + ' · ' + b.name + counts : b.name);
+      opt.value=i;
+      groups.get(b.group).appendChild(opt);
     });
+    picker.value = bi;
+    picker.disabled = false;
   }
-  function markRail() {
-    root.querySelectorAll('.card').forEach(function (c) { c.setAttribute('aria-pressed', String(Number(c.dataset.i) === bi)); });
+
+  function copySelection(box,b,c) {
+    const btn=h('button','ao-small','Copy model names');
+    btn.type='button';
+    btn.setAttribute('aria-live','polite');
+    btn.onclick = () => {
+      const models=Object.fromEntries(b.roles.map((role,k)=>[role, c[1][k]<0?null:modelOf(b,c,k)]));
+      window.copyAgentOpt(btn,JSON.stringify(models,null,2));
+    };
+    box.appendChild(btn);
   }
 
   /* ---------- chart panels ---------- */
@@ -503,11 +580,13 @@
   function drawPanel(wr, spec, k) {
     var b = B(), fset = new Set(ORD()), n = b.configs.length, big = spec.size === 'big';
     var w = Math.max(1, Math.floor(wr.clientWidth)), hgt;
-    if (mode === '2d') hgt = Math.round(Math.min(500, Math.max(320, w * 0.58)));
+    if (mode === '2d') hgt = Math.round(Math.min(425, Math.max(300, w * 0.50)));
     else if (getComputedStyle(wr).getPropertyValue('--fit-orbit').trim()) hgt = Math.max(1, wr.clientHeight);
     else hgt = Math.round(Math.min(220, Math.max(170, w * 0.48)));
     var m = { l: big ? 58 : 52, r: 16, t: mode === '3d' ? 16 : 38, b: big ? 50 : 46 };
-    if (mode === '3d') m.l = 64;
+    // Short projections have no space above the data for the reset button.
+    // Reserve its width on the right so it cannot intercept a frontier point.
+    if (mode === '3d') { m.l = 64; m.r = 44; }
     var mp = makeMap(b, spec.x, spec.y, w, hgt, m, views[k]);
     var svg = sv('svg', {
       width: w, height: hgt, viewBox: '0 0 ' + w + ' ' + hgt, class: 'chart', role: 'group', tabindex: '-1',
@@ -620,7 +699,7 @@
   function showPointTip(i, tip, pointX, pointY, width, height) {
     var b = B(), c = b.configs[i], r = RANK().get(i);
     tip.replaceChildren();
-    tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(c[4]) : '')));
+    tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(b,c) : '')));
     tip.appendChild(h('div', 'r', questionCoverage(b, c)));
     b.roles.forEach(function (role, k) {
       var row = h('div', 'r'); row.appendChild(document.createTextNode(roleName(role) + ': '));
@@ -655,7 +734,7 @@
   function drawSel() {
     var b = B(), c = b.configs[sel], box = $('#sel'), r = RANK().get(sel), ord = ORD();
     box.replaceChildren();
-    box.appendChild(h('p', 'kicker', 'Selected assignment'));
+    box.appendChild(h('p', 'kicker', 'Selected configuration'));
     var chip = h('span', 'chip ' + (r ? 'on' : 'off'));
     chip.appendChild(icon(r ? 'on' : 'off'));
     chip.appendChild(document.createTextNode(r ? 'On the frontier · #' + r + ' of ' + ord.length : 'Not on the frontier'));
@@ -667,7 +746,7 @@
     box.appendChild(dl);
     var stats = h('div', 'stats'); stats.style.setProperty('--cols', b.latency ? 3 : 2);
     var items = [['Quality', fmtQ(c[2])], ['Cost / 1k queries', fmtCost(c[3])]];
-    if (b.latency) items.push(['Latency / query', fmtLat(c[4])]);
+    if (b.latency) items.push(['Latency / query', fmtLat(b,c)]);
     items.forEach(function (pr) {
       var s = h('div', 'stat'); s.appendChild(h('div', 'l', pr[0])); s.appendChild(h('div', 'n', pr[1])); stats.appendChild(s);
     });
@@ -686,6 +765,7 @@
         box.appendChild(btn);
       }
     }
+    copySelection(box,b,c);
     if (b.group.indexOf('SCOPE') >= 0) box.appendChild(h('p', 'cfg', 'SCOPE config ID ' + c[0]));
   }
   function drawFrontierList() {
@@ -700,7 +780,7 @@
     ord.forEach(function (i, k) {
       var c = b.configs[i], btn = h('button', 'fi'); btn.type = 'button'; btn.setAttribute('role', 'listitem'); btn.dataset.i = i;
       btn.appendChild(h('span', 'n', '#' + (k + 1))); btn.appendChild(h('span', 'q', fmtQ(c[2]))); btn.appendChild(h('span', 'c', fmtCost(c[3])));
-      btn.appendChild(h('span', 'l', mode === '3d' ? fmtLat(c[4]) : ''));
+      btn.appendChild(h('span', 'l', mode === '3d' ? fmtLat(b,c) : ''));
       btn.appendChild(h('span', 'm', b.roles.map(function (role, r) { return modelOf(b, c, r); }).join(' · ')));
       btn.addEventListener('click', function () { selectConfig(i, true); });
       list.appendChild(btn);
@@ -725,6 +805,7 @@
   /* ---------- state changes ---------- */
   function selectConfig(i, reveal) {
     sel = i;
+    if (B().submission_id) syncHash();
     setHover(-1, null);
     panels.forEach(function (p, k) {
       if (reveal && views[k] && !p.inside(p.P[i])) {
@@ -739,8 +820,17 @@
     drawSel();
     markList();
   }
-  function hashFor() { return slug(B().id) + (mode === '3d' ? '-3d' : ''); }
-  function syncHash() { try { history.replaceState(null, '', '#' + hashFor()); } catch (e) { /* ignore */ } }
+  function hashFor(withConfig) {
+    let fragment = slug(B().id) + (mode === '3d' ? '-3d' : '');
+    if (withConfig && B().submission_id) {
+      fragment += '?' + new URLSearchParams({config: B().configs[sel][0], sort: order});
+    }
+    return fragment;
+  }
+  function syncHash() {
+    resetCopy();
+    try { history.replaceState(null, '', '#' + hashFor(true)); } catch (e) { /* file preview */ }
+  }
   function updateViewbar() {
     var b = B();
     $('#viewbar').hidden = !b.latency; $('#nolat').hidden = !!b.latency;
@@ -749,14 +839,29 @@
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.sort === order)); });
   }
   function chooseBenchmark(i, m, fromHash) {
+    resetCopy();
+    placeholder.remove();
     views = [];
-    $('.stage').hidden = false;
-    showStatus(D.submitted_runs_unavailable ? 'Submitted runs could not be loaded. Reload to retry.' : '');
+    $('.chart-body').hidden = $('.side').hidden = false;
+    showStatus(feedMessage());
     bi = i; var b = B();
+    stopRetry();
+    receipt.hidden = !b.submission_id;
+    if (!receipt.hidden) {
+      const label = runLabels.get(b.id);
+      const coverage = b.evaluated_cells === b.total_cells ? 'Full coverage' : 'Partial coverage';
+      receipt.querySelector('span').textContent = (label ? 'Run ' + label : 'Submitted run') + ' · ' + coverage;
+    }
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
-    if (order === 'latency' && !(mode === '3d')) order = 'cost';
+    if (fromHash && b.submission_id) order = fromHash.sort;
+    if (order === 'latency' && mode !== '3d') order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
-    $('#bname').textContent = b.name;
+    if (fromHash && b.submission_id && fromHash.config !== null) {
+      const index = b.configs.findIndex(c => String(c[0]) === fromHash.config);
+      if (index >= 0) sel = index;
+      else showStatus('This configuration is unavailable. Showing the highest quality option in this run.');
+    }
+    picker.value = bi;
     coverageNote.hidden = b.results_kind !== 'estimate';
     if (!coverageNote.hidden) {
       var percent = (100 * b.evaluated_cells / b.total_cells).toLocaleString('en-US', {maximumFractionDigits: 2});
@@ -769,9 +874,9 @@
       $('#bmeta').textContent += ' · ' + b.evaluated_cells.toLocaleString('en-US') + '/' +
         b.total_cells.toLocaleString('en-US') + ' cells · ' + latency;
     }
-    markRail(); updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
+    updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
     if (!fromHash) syncHash();
-    if (mode === '3d' && (!fromHash || location.hash.endsWith('-3d'))) fitOrbitOnScreen();
+    if (mode === '3d') fitOrbitOnScreen();
   }
   function setMode(m) {
     if (m === mode || (m === '3d' && !B().latency)) return;
@@ -783,40 +888,138 @@
   function setOrder(o) {
     if (o === order) return;
     order = o; updateViewbar(); renderPanels(); drawSel(); drawFrontierList();
+    if (B().submission_id) syncHash();
   }
   function parseHash() {
-    var hs = (location.hash || '').slice(1), m = '2d', k = -1;
+    let [hs, search] = location.hash.slice(1).split('?');
+    const params = new URLSearchParams(search);
+    const sort = params.get('sort');
+    let m = '2d', k = -1;
     if (/-3d$/.test(hs)) { m = '3d'; hs = hs.slice(0, -3); }
     D.benchmarks.forEach(function (b, i) { if (slug(b.id) === hs) k = i; });
-    return { i: k, m: m };
+    return { i: k, m: m, id: hs, config: params.get('config'),
+      sort: ['quality', 'latency'].includes(sort) ? sort : 'cost' };
   }
 
+  // A direct link may be opened before the background upload reaches the feed.
+  let retryTimer, retryController;
+  function stopRetry() {
+    clearTimeout(retryTimer);
+    if (retryController) retryController.abort();
+    retryController = null;
+  }
+  function waitForRun(id) {
+    if (feedPending || (embedded && !feed) ||
+        !/^run-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return;
+    const hash = location.hash;
+    const delays = [2, 4, 8, 12, 16];
+    const active = () => !dead && location.hash === hash && $('.chart-body').hidden;
+    function schedule(failed) {
+      if (!active()) return;
+      const delay = delays.shift();
+      const message = failed
+        ? 'Submitted runs could not be loaded. Check your connection.'
+        : delay ? 'This result is not visible yet.'
+          : 'Run unavailable. Check numerical sharing or look for a newer checkpoint.';
+      showStatus(message + (delay ? ' Checking again automatically…' : ' No need to rerun the evaluation.'), check);
+      if (delay) retryTimer = setTimeout(check, delay * 1000);
+    }
+    async function check() {
+      if (!active()) return;
+      stopRetry();
+      showStatus('Checking for this result…');
+      const request = retryController = new AbortController();
+      const timer = setTimeout(() => request.abort(), 10000);
+      try {
+        const data = await loadJSON(feed || root.dataset.src, request.signal);
+        if (request !== retryController || !active()) return;
+        if (!Array.isArray(data?.benchmarks) || data.submitted_runs_unavailable) {
+          schedule(true);
+          return;
+        }
+        D.submitted_runs_unavailable = false;
+        const run = data.benchmarks.find(b => b?.id === id);
+        if (!run) return schedule(false);
+        if (!validRun(run)) {
+          showStatus('This result has incomplete chart data. Check the local evaluation files.', check);
+          return;
+        }
+        addRuns(data);
+        selectFromHash(true);
+      } catch {
+        if (request === retryController) schedule(true);
+      } finally { clearTimeout(timer); }
+    }
+    schedule(D.submitted_runs_unavailable);
+  }
   function selectFromHash(initial) {
+    stopRetry();
     var q = parseHash();
     if (q.i < 0 && location.hash.indexOf('#run-') === 0) {
-      $('.stage').hidden = true;
-      root.querySelectorAll('#rail .card').forEach(function (card) { card.setAttribute('aria-pressed', 'false'); });
+      // Keep the picker usable for a pending or unavailable shared run.
+      $('.chart-body').hidden = $('.side').hidden = true;
+      if (!feedPending) picker.appendChild(placeholder);
+      picker.value = '';
       showStatus(feedPending ? 'Loading submitted runs…' : D.submitted_runs_unavailable
         ? 'Submitted runs could not be loaded. Reload to retry or choose a benchmark.'
         : 'This submitted run is unavailable in this Explorer. Choose a benchmark.');
+      waitForRun(q.id);
       return;
     }
-    if (initial === true || $('.stage').hidden || (q.i >= 0 && (q.i !== bi || q.m !== mode))) {
-      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : (D.benchmarks[0].latency ? '3d' : '2d'), true);
+    if (initial === true || $('.chart-body').hidden || q.i >= 0) {
+      chooseBenchmark(q.i >= 0 ? q.i : 0, q.i >= 0 ? q.m : '2d', q);
     }
   }
 
   function loadJSON(url, signal) {
-    return fetch(url, {credentials: 'omit', signal: signal}).then(function (response) {
+    return fetch(url, {credentials: 'omit', cache: 'no-store', signal: signal}).then(function (response) {
       if (!response.ok) throw new Error(response.status);
       return response.json();
     });
   }
+  // A partial feed must not turn absent measurements into a free/fast option,
+  // or prevent other submitted runs and bundled benchmarks from loading.
+  function validRun(b) {
+    return b && typeof b.id === 'string' && b.id.startsWith('run-') &&
+      typeof b.name === 'string' && typeof b.group === 'string' && Number.isInteger(b.questions) &&
+      b.questions > 0 && Array.isArray(b.roles) && b.roles.length && b.roles.every(r => typeof r === 'string') &&
+      Array.isArray(b.models) && b.models.every(m => typeof m === 'string') &&
+      Array.isArray(b.configs) && b.configs.length &&
+      b.configs.every(c => Array.isArray(c) && Array.isArray(c[1]) && c[1].length === b.roles.length &&
+        c[1].every(i => Number.isInteger(i) && i >= -1 && i < b.models.length) &&
+        Number.isFinite(c[2]) && Number.isFinite(c[3]) && c[3] >= 0 &&
+        (!b.latency || (Number.isFinite(c[4]) && c[4] >= 0)) &&
+        (c[5] == null || (Number.isInteger(c[5]) && c[5] > 0 && c[5] <= b.questions))) &&
+      Array.isArray(b.frontier) && b.frontier.length &&
+      b.frontier.every(i => Number.isInteger(i) && i >= 0 && i < b.configs.length) &&
+      (!(b.submission_id || b.results_kind === 'estimate') ||
+        (Number.isInteger(b.evaluated_cells) && Number.isInteger(b.total_cells) && b.total_cells > 0));
+  }
+  let skippedRuns = false;
+  function addRuns(runs) {
+    var ids = new Set(D.benchmarks.map(function (b) { return b.id; }));
+    var added = runs.benchmarks.filter(function (b) {
+      if (!validRun(b)) { skippedRuns = true; return false; }
+      if (ids.has(b.id)) return false;
+      ids.add(b.id);
+      return true;
+    });
+    if (added.length) {
+      D.benchmarks = D.benchmarks.concat(added);
+      populatePicker();
+    }
+  }
+
+  function feedMessage() {
+    if (D.submitted_runs_unavailable) return 'Submitted runs could not be loaded. Check your connection.';
+    return skippedRuns ? 'Some submitted runs had incomplete data and were skipped.' : '';
+  }
   var feed = root.dataset.runsSrc;
   var feedPending = Boolean(feed), controller = null, feedTimer = null;
-  loadJSON(root.dataset.src).then(function (data) {
+  const embedded = document.getElementById('ao-measurements');
+  Promise.resolve().then(() => embedded ? JSON.parse(embedded.textContent) : loadJSON(root.dataset.src)).then(function (data) {
     if (dead) return;
-    D = data; drawRail();
+    D = data; populatePicker();
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
     root.style.setProperty('--explorer-header', headerHeight() + 'px');
@@ -834,6 +1037,13 @@
     });
     ro.observe($('#plot'));
     if (siteHeader) ro.observe(siteHeader);
+    // Keep Material's floating Back to top button off the chart and its controls.
+    if (document.querySelector('.md-top')) {
+      stageObserver = new IntersectionObserver(entries => {
+        if (!dead) root.classList.toggle('stage-visible', entries[0].isIntersecting);
+      });
+      stageObserver.observe($('.stage'));
+    }
     onHash = selectFromHash;
     window.addEventListener('hashchange', onHash);
     if (feed) {
@@ -842,33 +1052,30 @@
       loadJSON(feed, controller.signal).then(function (runs) {
         if (dead) return;
         if (!runs || !Array.isArray(runs.benchmarks)) throw new Error('Invalid Explorer feed');
-        var ids = new Set(D.benchmarks.map(function (b) { return b.id; }));
-        var added = runs.benchmarks.filter(function (b) { return !ids.has(b.id); });
-        if (added.length) {
-          var focused = root.querySelector('#rail .card:focus');
-          D.benchmarks = D.benchmarks.concat(added);
-          drawRail(); markRail();
-          if (focused) root.querySelectorAll('#rail .card')[Number(focused.dataset.i)].focus({preventScroll: true});
-        }
+        addRuns(runs);
       }).catch(function () {
         if (!dead) D.submitted_runs_unavailable = true;
       }).finally(function () {
         clearTimeout(feedTimer);
         if (dead) return;
         feedPending = false;
-        if ($('.stage').hidden) selectFromHash(false);
-        else if (D.submitted_runs_unavailable) showStatus('Submitted runs could not be loaded. Reload to retry.');
+        if ($('.chart-body').hidden) selectFromHash(false);
+        else if (feedMessage()) showStatus(feedMessage());
       });
     }
   }).catch(function () {
-    $('#bname').textContent = 'Could not load the data';
-    $('#plot').appendChild(h('p', 'err', 'The benchmark file (data.json) did not load. Reload the page to try again.'));
+    picker.disabled = true;
+    picker.replaceChildren(h('option', null, 'Could not load the data'));
+    showStatus('The benchmark data could not be loaded. Check your connection.', () => location.reload());
   });
     return function () {
       dead = true;
+      stopRetry();
       clearTimeout(feedTimer);
       if (controller) controller.abort();
       if (ro) ro.disconnect();
+      if (stageObserver) stageObserver.disconnect();
+      root.classList.remove("stage-visible");
       if (onHash) window.removeEventListener('hashchange', onHash);
     };
   }

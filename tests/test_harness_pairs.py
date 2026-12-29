@@ -127,3 +127,88 @@ def test_selector_searches_pairs_and_prices_by_model_only(method):
     for result in results:
         if result.price is not None:
             assert result.price >= 0
+
+
+def test_single_model_string_is_one_model_not_characters():
+    assert [str(p) for p in model_harness_pairs({"codex-cli": "gpt-4o"})] == ["gpt-4o @ codex-cli"]
+    assert [str(p) for p in model_harness_pairs({"codex-cli": "gpt-4o", "claude-code": ["c1", "c2"]})] == [
+        "gpt-4o @ codex-cli", "c1 @ claude-code", "c2 @ claude-code"]
+    with pytest.raises(ValueError, match="model name or a list"):
+        model_harness_pairs({"codex-cli": 5})
+
+
+class PairAgent:
+    def __init__(self, models):
+        self.pair = models["solver"]
+
+    def run(self, question):
+        TRACKER.record(self.pair.model, TOKENS[self.pair.model])
+        return ACCURACY[(self.pair.model, self.pair.harness)]
+
+
+TRACKER = RecordingTracker()
+
+
+def _checkpointed_selector(tracker, **checkpoint):
+    global TRACKER
+    TRACKER = tracker
+    return ModelSelector(agent=PairAgent, models={"solver": model_harness_pairs(COMPATIBLE)},
+                         eval_fn=lambda expected, actual: actual,
+                         dataset=[(i, None) for i in range(4)], method="gittins", tracker=tracker,
+                         model_prices={m: {"input_price": 1, "output_price": 0} for m in TOKENS},
+                         upload=False, objective_mode="multi", batch_size=2, grid_size=33, **checkpoint)
+
+
+def test_pairs_checkpoint_and_resume_without_repeating_cells(tmp_path):
+    path = tmp_path / "pairs.sqlite3"
+    options = dict(checkpoint_path=path, checkpoint_id="pairs-v1")
+    first_tracker = RecordingTracker()
+    first = _checkpointed_selector(first_tracker, **options).select_best(parallel=False)
+    assert path.exists() and first_tracker.records
+
+    resumed_tracker = RecordingTracker()
+    resumed = _checkpointed_selector(resumed_tracker, **options)
+    replay = resumed.select_best(parallel=False)
+    assert resumed.restored_cells == first.total_evaluations
+    assert not resumed_tracker.records  # every cell came from the checkpoint
+    assert replay.recommendations == first.recommendations
+
+
+def test_pairs_use_automatic_checkpointing(tmp_path, monkeypatch, recwarn):
+    monkeypatch.chdir(tmp_path)
+    selector = _checkpointed_selector(RecordingTracker())
+    assert selector.checkpoint_path is not None
+    assert not [w for w in recwarn if "checkpoint" in str(w.message).lower()]
+    selector.select_best(parallel=False)
+    resumed_tracker = RecordingTracker()
+    resumed = _checkpointed_selector(resumed_tracker)
+    resumed.select_best(parallel=False)
+    assert resumed.restored_cells > 0 and not resumed_tracker.records
+
+
+def test_mixed_plain_models_and_pairs_are_supported():
+    combo = {"planner": "gpt-4o", "solver": ModelHarnessPair("claude-big", "claude-code")}
+    assert pair_fields(combo) == {"planner": {"model": "gpt-4o", "harness": None},
+                                  "solver": {"model": "claude-big", "harness": "claude-code"}}
+
+
+def test_export_config_lists_models_only(tmp_path):
+    from agentopt.model_selection.base import ModelResult, SelectionResults
+    combo = {"planner": "gpt-4o", "solver": ModelHarnessPair("claude-big", "claude-code")}
+    best = ModelResult(model_name="planner=gpt-4o + solver=claude-big @ claude-code", accuracy=1.0,
+                       latency_seconds=1.0, input_tokens={}, output_tokens={}, is_best=True,
+                       datapoint_results=[], combo=combo, attribute="accuracy")
+    out = tmp_path / "config.yaml"
+    SelectionResults(results=[best]).export_config(str(out))
+    text = out.read_text()
+    model_lines = [l for l in text.splitlines() if l.strip().startswith(("- model_name", "model:"))]
+    assert not any("@" in l for l in model_lines)
+    assert "- model_name: claude-big" in text and "model: anthropic/claude-big" in text
+
+
+def test_role_is_inferred_from_the_model_when_config_holds_a_pair():
+    from agentopt.model_selection.base import _role_transcript
+    config = {"planner": "gpt-4o", "solver": ModelHarnessPair("claude-big", "claude-code")}
+    steps = _role_transcript([{"role": None, "model": "claude-big"}, {"role": None, "model": "gpt-4o"},
+                              {"role": "planner", "model": "gpt-4o"}], config)
+    assert [s["role"] for s in steps] == ["solver", "planner", "planner"]

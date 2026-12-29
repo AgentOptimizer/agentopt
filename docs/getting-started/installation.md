@@ -44,7 +44,7 @@ uv run pytest
 ## Requirements
 
 - **Python** >= 3.12
-- **LLM API key** (e.g., `OPENAI_API_KEY` set in your environment)
+- **Provider credentials** when calling a provider that requires them. The [local harness example](model-harness.md#run-your-own-harness) runs without an API key.
 
 !!! tip "No framework dependency"
     AgentOpt uses `httpx`, `pydantic`, `aiohttp`, `mitmproxy`, NumPy, SciPy, and Matplotlib. It works alongside whatever LLM framework you already use — no need to install framework-specific adapters.

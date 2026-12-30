@@ -50,6 +50,7 @@ from ..harness import (
     stable_candidate_label, validate_models,
 )
 from ..model_price import compute_price, token_charge, validate_model_prices
+from ..preflight import _validate_bound_identity
 
 logger = logging.getLogger(__name__)
 # A window can show completed cells before a full recommendation batch is ready.
@@ -1228,7 +1229,11 @@ class BaseModelSelector(ABC):
         except (ValueError, TypeError, OverflowError):
             return str(original)
 
-    def _score_with_trace(self, write, dp_id, question, expected, actual, latency):
+    def _score_with_trace(self, write, dp_id, question, expected, actual, latency, combo):
+        # A runner can discover a changed version during its first call.
+        # Keep its receipts but never score it under the old identity.
+        for candidate in combo.values():
+            _validate_bound_identity(candidate)
         answer = self._selected_text(actual, self._sharing.response_text)
         write({"event": "evaluation_answer", "response": self._local_trace_value(answer, actual)})
         if self._sharing.questions_and_responses:
@@ -1294,7 +1299,7 @@ class BaseModelSelector(ABC):
                         # reflects what a real (uncached) run would cost.
                         cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
                         latency = wall_clock + cached_latency + context.cached_latency()
-                    score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency)
+                    score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency, combo)
                 scores.append(score)
                 latencies.append(latency)
                 datapoint_ids.append(dp_id)
@@ -1363,7 +1368,7 @@ class BaseModelSelector(ABC):
                             # reflects what a real (uncached) run would cost.
                             cached_latency = self._tracker.get_cached_latency(data_id=dp_id)
                             latency = wall_clock + cached_latency + context.cached_latency()
-                        score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency)
+                        score = self._score_with_trace(write, dp_id, question, expected_answer, actual_result, latency, combo)
                     results[idx] = {"score": score, "latency": latency, "dp_id": dp_id}
                 except Exception as e:
                     logger.warning(
@@ -1988,6 +1993,9 @@ class BaseModelSelector(ABC):
         tracker_start_attempted = False
         trace_dir = None
         try:
+            # A fully restored checkpoint skips agent construction and execution.
+            for candidate in itertools.chain.from_iterable(self._models.values()):
+                _validate_bound_identity(candidate)
             endpoint, self._sharing = run_sharing or self._resolve_run_sharing()
             share_remotely = endpoint and (self._sharing.numerical_results or self._sharing.questions_and_responses)
             if share_remotely:

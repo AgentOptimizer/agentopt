@@ -623,3 +623,43 @@ def test_interrupted_second_call_preserves_first_charge(tmp_path):
             assert result.unmeasured_failed_attempts == 1
             assert result.total_evaluations == 0 and not result.recommendations
     assert len(h.calls) == 1
+
+
+def test_bound_identity_rechecked_before_restoring_completed_search(tmp_path):
+    from agentopt.workflow_trace import existing_output_directory
+
+    runner = LocalHarness()
+    options = dict(checkpoint_path=tmp_path / "bound.db", checkpoint_id="same")
+    with existing_output_directory(tmp_path):
+        bound_search(runner, **options).select_best(show_ui=False)
+        resume = bound_search(runner, **options)
+        runner.harness_config_id = "changed"
+        with pytest.raises(ValueError, match="identity changed"):
+            resume.select_best(show_ui=False)
+    assert len(runner.calls) == 2
+
+
+@pytest.mark.parametrize("async_run", [False, True])
+def test_bound_identity_change_during_execution_preserves_only_expense(tmp_path, async_run):
+    from agentopt.workflow_trace import existing_output_directory
+
+    class ChangingHarness(LocalHarness):
+        def run(self, model, question, context):
+            answer = super().run(model, question, context)
+            self.harness_version = "2"
+            return answer
+
+    class ChangingAsyncHarness(ChangingHarness):
+        async def run(self, model, question, context):
+            await asyncio.sleep(0)
+            return super().run(model, question, context)
+
+    runner = ChangingAsyncHarness() if async_run else ChangingHarness()
+    options = dict(checkpoint_path=tmp_path / "bound.db", checkpoint_id="same", batch_size=1)
+    with existing_output_directory(tmp_path):
+        with pytest.raises(RuntimeError, match="Evaluation failed"):
+            bound_search(runner, **options).select_best(show_ui=False, parallel=False)
+        restored = bound_search(LocalHarness(), **options)
+        result = restored.select_best(show_ui=False, parallel=False)
+    assert restored.restored_cells == 0
+    assert result.total_evaluations == 2 and result.selection_cost == pytest.approx(3 * .002014)

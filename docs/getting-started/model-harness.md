@@ -110,6 +110,11 @@ For a plain model, `pair_fields` returns `harness=None`. Local results may
 contain `null` for unused harness fields. Submission files omit those fields.
 For new integrations, read structured fields directly.
 
+Keep a bound harness's public identity stable for the whole run. If a
+version or configuration changes, rebuild the pair and selector. AgentOpt
+checks the binding before checkpoint reuse and before scoring a returned
+answer. A changed binding invalidates the answer but retains incurred charges.
+
 Use public identifiers only. Each field (model, harness, version or configuration ID)
 can contain up to 200 characters. Choose short stable version and configuration IDs
 using letters, digits, dots, underscores, plus signs, hyphens or colons. Change

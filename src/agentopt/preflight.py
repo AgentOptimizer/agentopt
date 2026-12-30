@@ -50,9 +50,14 @@ def _matches_identity(pair, adapter):
         return False
 
 
+def _validate_bound_identity(pair):
+    if isinstance(pair, ModelHarnessPair) and pair._adapter is not None:
+        if not _matches_identity(pair, pair._adapter):
+            raise ValueError(_IDENTITY_CHANGED)
+
+
 def _bound_run(pair):
-    if not _matches_identity(pair, pair._adapter):
-        raise ValueError(_IDENTITY_CHANGED)
+    _validate_bound_identity(pair)
     return pair._adapter.run
 
 

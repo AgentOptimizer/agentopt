@@ -143,3 +143,56 @@ with httpx.Client() as client:
             await server.cleanup()
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("shape", ["json", "sse", "array", "no_usage", "retry"])
+def test_provider_failure_inside_http_success_is_not_scored(tmp_path, shape):
+    """A harness may catch a provider error and return a fallback string."""
+    sent, scored = [], []
+
+    def backend(request):
+        sent.append(request)
+        if len(sent) > 1:
+            return httpx.Response(200, json=_reply(True))
+        usage = {"input_tokens": 10, "output_tokens": 2}
+        if shape == "no_usage":
+            return httpx.Response(200, json={"error": {"message": "failed"}})
+        if shape == "array":
+            return httpx.Response(200, json=[{"usage": usage}, {"error": {"message": "failed"}}])
+        failure = {"status": "failed", "usage": usage}
+        if shape in ("json", "retry"):
+            return httpx.Response(200, json=failure)
+        event = {"type": "response.failed", "response": failure}
+        return httpx.Response(200, content=b"data: " + json.dumps(event).encode() + b"\n\n")
+
+    class Agent:
+        def __init__(self, models):
+            self.model = models["solver"].model
+
+        def run(self, question):
+            with httpx.Client(transport=httpx.MockTransport(backend)) as client:
+                client.post("http://127.0.0.1:1/v1/responses",
+                            json={"model": self.model, "stream": shape == "sse"})
+                if shape == "retry" and len(sent) == 1:
+                    client.post("http://127.0.0.1:1/v1/responses", json={"model": self.model})
+            return "fallback" if len(sent) == 1 else "ok"
+
+    def run():
+        search = ModelSelector(
+            agent=Agent, models={"solver": [ModelHarnessPair("m", "custom")]},
+            dataset=[("q", "ok")], eval_fn=lambda e, a: scored.append(a) or e == a,
+            checkpoint_path=tmp_path / "provider.db", checkpoint_id="provider-error",
+            tracker=LLMTracker(cache=False), upload=False,
+            model_prices={"m": {"input_price": 1000, "output_price": 2000}},
+        )
+        return search.select_best(parallel=False, show_ui=False)
+
+    with existing_output_directory(tmp_path):
+        if shape != "retry":
+            with pytest.raises(RuntimeError, match="Evaluation failed"):
+                run()
+            assert scored == []
+        result = run()
+        assert scored == ["ok"] and len(sent) == 2 and result.total_evaluations == 1
+        assert result.unmeasured_failed_attempts == int(shape == "no_usage")
+        assert result.selection_cost == pytest.approx(.014 if shape == "no_usage" else .028)

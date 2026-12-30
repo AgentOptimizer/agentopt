@@ -291,6 +291,7 @@ def evaluation_scope(tracker, data_id, combo_id, combo, manual, *, workers=None,
                 if extra:
                     manual[data_id] = extra
     if paired and records and not manual.get(data_id) and not any(
-        http_success(getattr(r, "status_code", 200)) for r in records
+        http_success(getattr(r, "status_code", 200)) and not getattr(r, "provider_failed", False)
+        for r in records
     ):
         raise RuntimeError("All tracked provider requests failed")

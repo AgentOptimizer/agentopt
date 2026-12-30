@@ -378,6 +378,11 @@ warning if the proxy saw calls in the same evaluation. Never report the
 same proxied call as an extra expense. For a missing external receipt,
 supply the ID and model without a cost or token counts and raise.
 
+If every tracked request fails and there is no separate manual receipt,
+AgentOpt excludes the pair's attempt from scoring. This includes explicit
+provider errors inside HTTP 200 responses. Any reported charges still count.
+A successful retry can supply the answer without erasing earlier charges.
+
 With a search spending limit, a pair with no receipts, including one that
 timed out, stops further scheduling with `search_cost_unknown`. Gittins
 also remembers the unknown charge on resume. Check the provider ledger

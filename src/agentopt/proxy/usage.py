@@ -63,6 +63,7 @@ class ParsedUsage:
     response_body: dict  # representative chunk — kept for CallRecord debug
     token_details: dict[str, int] = field(default_factory=dict)
     cacheable: bool = True
+    provider_failed: bool = False
 
     def __post_init__(self):
         if self.model is not None and (
@@ -346,7 +347,7 @@ def _parse_chunk(chunk: dict, request_model: Optional[str] = None) -> Optional[P
         prompt_tokens=prompt,
         completion_tokens=completion,
         response_body=chunk, token_details=details,
-        cacheable=not failed,
+        cacheable=not failed, provider_failed=failed,
     )
 
 
@@ -390,6 +391,7 @@ def extract_usage(body_bytes: bytes, request_model: Optional[str] = None) -> Par
         best_prompt = 0
         best_completion = 0
         any_extracted = False
+        provider_failed = False
         cacheable = True
         last_error: Optional[UsageExtractionError] = None
         for chunk in parsed:
@@ -397,7 +399,7 @@ def extract_usage(body_bytes: bytes, request_model: Optional[str] = None) -> Par
                 cacheable = False
                 continue
             # A separate provider error may have no usage of its own.
-            cacheable &= not _provider_failed(chunk)
+            provider_failed |= _provider_failed(chunk)
             try:
                 u = _parse_chunk(chunk, request_model)
             except UsageExtractionError as exc:
@@ -431,7 +433,8 @@ def extract_usage(body_bytes: bytes, request_model: Optional[str] = None) -> Par
             model=best_model,
             prompt_tokens=best_prompt,
             completion_tokens=best_completion,
-            response_body=last_obj, token_details=details, cacheable=cacheable,
+            response_body=last_obj, token_details=details,
+            cacheable=cacheable and not provider_failed, provider_failed=provider_failed,
         )
 
     raise UsageExtractionError(
@@ -468,6 +471,19 @@ def sse_events(raw: bytes):
         yield from decode(data)
 
 
+def provider_error_without_receipt(raw: bytes, *, sse: bool) -> bool:
+    """Check explicit failure envelopes only when usage parsing failed."""
+    if sse:
+        chunks = sse_events(raw)
+    else:
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, RecursionError):
+            return False
+        chunks = parsed if isinstance(parsed, list) else [parsed]
+    return any(isinstance(chunk, dict) and _provider_failed(chunk) for chunk in chunks)
+
+
 def _track_finishes(states: dict[int, bool], items: list, field: str) -> bool:
     """Track independently finishing outputs without trusting provider indexes."""
     for position, item in enumerate(items):
@@ -497,6 +513,7 @@ def extract_usage_streaming(
     model: Optional[str] = request_body.get("model")
     sse_lines_seen = 0
     final_receipt = False
+    provider_failed = False
     cacheable = True
     anthropic_start = False
     needs_terminal = choices_finished = candidates_finished = False
@@ -518,7 +535,7 @@ def extract_usage_streaming(
             cacheable = False
             continue
 
-        cacheable &= not _provider_failed(chunk)
+        provider_failed |= _provider_failed(chunk)
         event = chunk.get("type")
         anthropic_start |= event == "message_start"
         needs_terminal |= event in ("response.created", "response.in_progress")
@@ -604,7 +621,8 @@ def extract_usage_streaming(
             model=model,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
-            response_body={}, token_details=details, cacheable=cacheable,
+            response_body={}, token_details=details,
+            cacheable=cacheable and not provider_failed, provider_failed=provider_failed,
         )
 
     # No frame produced usage — diagnose with the most actionable message.

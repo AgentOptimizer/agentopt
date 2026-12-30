@@ -27,6 +27,7 @@ from .usage import (
     UsageExtractionError,
     extract_usage,
     extract_usage_streaming,
+    provider_error_without_receipt,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,17 +106,22 @@ class Recorder:
                               urlparse(request_url).path)
             model = match[1] if match else None
 
+        provider_failed = False
         if response_body is not None:
+            sse = is_streaming and not response_body.lstrip().startswith((b"[", b"{"))
             try:
-                if is_streaming and not response_body.lstrip().startswith((b"[", b"{")):
+                if sse:
                     usage = extract_usage_streaming(
                         response_body, {**request_body_json, "model": model}, request_url,
                         interrupted=status_code == 0,
                     )
                 else:
                     usage = extract_usage(response_body, request_model=model)
+                provider_failed = usage.provider_failed
             except UsageExtractionError as exc:
                 parse_err = str(exc)
+                if http_success(status_code):
+                    provider_failed = provider_error_without_receipt(response_body, sse=sse)
 
         prompt_tokens = 0
         completion_tokens = 0
@@ -152,6 +158,7 @@ class Recorder:
                 model=model,
                 token_details=usage.token_details if usage else {},
                 usage_measured=usage is not None,
+                provider_failed=provider_failed,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 latency_seconds=latency_seconds,

@@ -43,6 +43,8 @@ class CallRecord:
 
     token_details: Dict[str, int] = field(default_factory=dict)
     usage_measured: bool = False
+    # A 2xx envelope can report a failed operation with a valid bill.
+    provider_failed: bool = False
 
     @property
     def transport_charge_unknown(self) -> bool:

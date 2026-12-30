@@ -101,3 +101,38 @@ def test_mixed_roles(method, mode, latency, tmp_path):
 def test_only_public_identifier_strings(identifier):
     with pytest.raises(ValueError):
         Pair("model", "runner", "1", identifier) if identifier is not None else Pair("model", None)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_structured_roles_do_not_reparse_plain_model_ids(tmp_path, mixed):
+    from agentopt import SharingOptions
+    from agentopt.workflow_trace import existing_output_directory
+
+    models = {"plain": ["local @ latest"]}
+    if mixed:
+        models["bound"] = [Pair("local", "runner")]
+
+    class Agent:
+        def __init__(self, combo):
+            self.combo = combo
+
+        def run(self, question):
+            current_evaluation().report_usage("plain", model=self.combo["plain"], cost_usd=.01)
+            if mixed:
+                current_evaluation().report_usage("bound", model=self.combo["bound"].model, cost_usd=.02)
+            return "ok"
+
+    with existing_output_directory(tmp_path):
+        result = ModelSelector(
+            agent=Agent, models=models, eval_fn=lambda expected, actual: expected == actual,
+            dataset=[("q", "ok")], tracker=RecordingTracker(), sharing=SharingOptions(True, True),
+            checkpoint_path=None, upload=False,
+        ).select_best(show_ui=False)
+    calls = result.get_best().datapoint_results[0].calls
+    assert [c.role for c in calls] == list(models)
+    packet = result.build_submission(name="alias")
+    transcript = packet["questions_and_responses"][0]["responses"][0]["transcript"]
+    assert [s["role"] for s in transcript] == list(models)
+    for snapshot in (result, type(result).model_validate_json(result.model_dump_json())):
+        snapshot.export_config(tmp_path / "saved.yaml")
+        assert 'model_name: "local @ latest"' in (tmp_path / "saved.yaml").read_text()

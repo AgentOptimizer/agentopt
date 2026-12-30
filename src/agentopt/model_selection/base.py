@@ -246,7 +246,9 @@ async def _await_answer(answer):
     return await answer
 
 
-def _role_transcript(calls, config):
+def _role_transcript(calls, config, *, legacy_labels=True):
+    if legacy_labels:
+        config = {role: model_of(label) for role, label in config.items()}
     steps = []
     for step in calls:
         role = resolve_role(step["role"], step["model"], config)
@@ -299,7 +301,7 @@ class SelectionResults(BaseModel):
                     if dp._workflow_trace:
                         entry["workflow_trace"] = dp._workflow_trace
                     if dp._transcript:
-                        entry["transcript"] = _role_transcript(dp._transcript, row.combo)
+                        entry["transcript"] = _role_transcript(dp._transcript, row.combo, legacy_labels=False)
                     record["responses"].append(entry)
                     captured += 1
             for index, question, entry in self._failed_answers:
@@ -404,8 +406,11 @@ class SelectionResults(BaseModel):
                 return value
             return json.dumps(value, ensure_ascii=False)
 
-        # Only the model is configured and priced; a harness is not a model.
-        unique_models = {model_of(label) for label in best_combo.values()}
+        # Legacy results can embed a pair label in combo. A structured
+        # harness mapping already separates the provider IDs from the labels.
+        best = self.get_best()
+        structured = best is not None and best.combo is not None and "harnesses" in best.model_fields_set
+        unique_models = {model if structured else model_of(model) for model in best_combo.values()}
         lines = ["model_list:"]
         for model in sorted(unique_models):
             full_name = _full_model_name(model)
@@ -418,7 +423,7 @@ class SelectionResults(BaseModel):
             lines.append("")
 
         lines.append("# Optimized model mapping (from agentopt):")
-        for node, label in (display_combo(self.get_best()) or best_combo).items():
+        for node, label in (display_combo(best) or best_combo).items():
             # An older result loaded from JSON may predate printable names.
             lines.extend(f"#   {line}" for line in f"{node}: {label}".splitlines())
         lines.append("")
@@ -1210,7 +1215,7 @@ class BaseModelSelector(ABC):
                         entry = {**configuration_fields(combo, "config"), "response": answered[1] if answered else None,
                                  "workflow_trace": [*shared_events, shared_failure_event(failure, answered is not None)]}
                         if calls:
-                            entry["transcript"] = _role_transcript(calls, entry["config"])
+                            entry["transcript"] = _role_transcript(calls, entry["config"], legacy_labels=False)
                         self._failed_answers.append((index, question or f"Dataset index {index}", entry))
 
     @staticmethod
@@ -1576,6 +1581,9 @@ class BaseModelSelector(ABC):
     def _make_result(self, *, combo: Optional[Dict[str, ModelCandidate]] = None, **kwargs: Any) -> ModelResult:
         """Create a :class:`ModelResult` with instance-level custom prices."""
         fields = configuration_fields(combo) if combo is not None else {}
+        # Explicit null means a modern, model-only assignment. Legacy results
+        # omitted this field and may still contain serialized pair labels.
+        fields.setdefault("harnesses", None)
         result = ModelResult(**fields, **kwargs)
         result._custom_prices = self._custom_prices
         return result

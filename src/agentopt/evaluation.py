@@ -13,7 +13,7 @@ from threading import Lock
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .harness import ModelHarnessPair, configuration_fields, model_of
+from .harness import ModelHarnessPair, configuration_fields
 from .model_price import token_charge
 from .proxy import LLMTracker
 from .proxy.models import http_success
@@ -124,7 +124,8 @@ def call_totals(calls, prices):
 def resolve_role(role, model, config):
     if role is not None:
         return role
-    matches = [name for name, primary in config.items() if model_of(primary) == model]
+    # Internal callers have already normalized pairs to actual model IDs.
+    matches = [name for name, primary in config.items() if primary == model]
     return matches[0] if len(matches) == 1 else None
 
 

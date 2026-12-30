@@ -21,6 +21,22 @@ The production receiver at `agentopt-submissions.agentopt-lab.workers.dev` has
 its own index and private bucket, `agentopt-router/agentopt-submissions`.
 The package submits to `/v1/submissions` and the website reads `/v1/explorer/runs`.
 
+### Build the two websites separately
+
+GitHub Pages sets `AGENTOPT_SITE=production` in the docs workflow. To build
+the test website from the repo root, unset `AGENTOPT_EXPLORER_FEED_URL`,
+set `AGENTOPT_SITE=pilot` for this build only, then run
+`python -m mkdocs build --strict --site-dir site-pilot`. Deploy only this
+output to the static `agentopt-explorer-pilot` Worker. Each build pins its own
+guide, result checker and feed and fails on cross-environment addresses.
+
+For approved synthetic test runs, use a fresh test home with an empty queue.
+Set `AGENTOPT_SUBMISSION_URL` for the test process to the URL in the test
+site's `start.md` and pass the same URL to the runner. The website build
+does not change the installed package's default destination.
+
+### Upload receipts
+
 The receiver responds with a receipt after the archive and index writes succeed.
 Retries can finish interrupted writes, including a bucket write whose response was
 lost. A conflicting submission ID returns HTTP 409. The Worker prepares Explorer

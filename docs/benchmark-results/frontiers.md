@@ -22,7 +22,7 @@ For a submitted run, **Copy result link** keeps the selected configuration, char
 
 <div class="ao-details" markdown>
 
-Each point represents one model assignment. Purple points form the Pareto frontier. In the two-axis view, look toward the upper left for higher quality at lower cost. Select a point or table row to see the models for each role.
+Purple points form the Pareto frontier. In the two-axis view, look toward the upper left for higher quality at lower cost. Select a point or table row to see the models for each role. When multiple configurations share a point, tap it again to cycle through them or choose one under **Selected configuration**.
 
 **Copy model names** gives you display names as JSON. Check the model IDs with your provider before using them in code.
 

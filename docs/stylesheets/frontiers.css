@@ -118,6 +118,9 @@
 #fr-app .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 10px 3px 8px; border-radius: 999px; border: 1px solid var(--line); }
 #fr-app .chip.on { background: var(--accent-soft); border-color: var(--accent); }
 #fr-app .chip.on svg { color: var(--accent); }
+#fr-app .point-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 14px; font-size: 13px; font-weight: 600; }
+#fr-app .point-choices select { width: 100%; min-width: 0; padding: 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; text-overflow: ellipsis; }
+#fr-app .point-choices select:hover { border-color: var(--accent); }
 #fr-app .chip.off { color: var(--text-2); }
 #fr-app .roles { display: grid; gap: 10px; margin: 14px 0; padding: 0; }
 #fr-app .role { display: grid; grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr); gap: 10px; align-items: baseline; margin: 0; }

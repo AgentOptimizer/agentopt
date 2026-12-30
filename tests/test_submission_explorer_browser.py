@@ -7,6 +7,45 @@ import pytest
 
 
 @pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_coincident_assignments_can_be_selected_without_merging_nearby_points():
+    from playwright.sync_api import sync_playwright
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    benchmark = dict(id="ties", name="Ties", group="Benchmarks", roles=["model"], questions=3,
+                     models=["A", "B", "C", "D"], metric="Quality", latency=True, frontier=[0, 2, 3],
+                     configs=[["1", [0], .6, 1, 3], ["2", [1], .6, 1, 2],
+                              ["3", [2], .60001, 1.00001, 1], ["4", [3], .9, 3, 4]])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            p = browser.new_page()
+            p.set_default_timeout(5000)
+            p.set_content('<div id="fr-app"></div><script id="ao-measurements" type="application/json">'
+                          + json.dumps({"benchmarks": [benchmark]}) + '</script>')
+            p.add_style_tag(path=docs / "stylesheets/frontiers.css")
+            p.add_script_tag(path=docs / "javascripts/vendor/delaunator/delaunator.js")
+            p.add_script_tag(path=docs / "javascripts/frontiers.js")
+            svg = p.locator("#plot svg.chart").first
+            p.locator(".fi").first.click()
+            choices = p.locator(".point-choices select")
+            assert choices.locator("option").count() == 2
+            choices.select_option("1")
+            assert p.locator("#sel dd").inner_text() == "B"
+            assert "Tied" in p.locator("#sel .chip").inner_text()
+            svg.locator(".fp").first.click(position={"x": 3, "y": 7}, force=True)
+            assert p.locator("#sel dd").inner_text() == "A"
+            p.locator('[data-mode="3d"]').click()
+            assert choices.count() == 0
+            svg.locator(".fp").first.click(position={"x": 3, "y": 7}, force=True)
+            assert choices.locator("option").count() == 2
+            p.locator('[data-mode="2d"]').click()
+            p.locator(".fi").last.click()
+            assert choices.count() == 0
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
 def test_run_links_and_nearby_point_selection():
     from playwright.sync_api import sync_playwright
 

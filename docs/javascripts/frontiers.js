@@ -152,6 +152,30 @@
   }
   function frontierKeys() { return mode === '3d' ? ['quality', 'cost', 'latency'] : ['quality', 'cost']; }
 
+  // Group by measurements, never by rounded labels or click radius. Each
+  // projection can have distinct ties even when the 3D points are unique.
+  const pointGroups = new Map();
+  let selectedAxes;
+  function coincident(i, axes) {
+    const key = axes.join(',');
+    if (!pointGroups.has(key)) {
+      const groups = new Map();
+      pointGroups.set(key, B().configs.map((c, index) => {
+        const values = axes.map(axis => val(c, axis)).join(',');
+        if (!groups.has(values)) groups.set(values, []);
+        const group = groups.get(values);
+        group.push(index);
+        return group;
+      }));
+    }
+    return pointGroups.get(key)[i];
+  }
+  function pickPoint(i, axes, reveal) {
+    const group = coincident(i, axes);
+    const current = group.indexOf(sel);
+    selectConfig(current < 0 ? i : group[(current + 1) % group.length], reveal, axes);
+  }
+
   /* ---------- scales and ticks ---------- */
   function axisScale(b, k, start, fraction) {
     var lo = Infinity, hi = -Infinity;
@@ -464,7 +488,7 @@
     svg.onpointerup=function(ev) {
       if(!held || held.id!==ev.pointerId) return;
       var i=held.drag?-1:nearest(ev); held=null;
-      if(i>=0) selectConfig(i,true);
+      if(i>=0) pickPoint(i,frontierKeys(),true);
     };
     svg.onpointercancel=svg.onlostpointercapture=function(){held=null;};
     svg.onpointerleave=function(){if(!held) setHover(-1,null);};
@@ -638,7 +662,7 @@
     fullView.title = 'Reset zoom for this plot';
     fullView.addEventListener('click', function () { restorePanel(wr, spec, k); });
     wr.appendChild(fullView);
-    var p = { svg: svg, P: P, fset: fset, selG: selG, hovG: hovG, tip: tip, w: w, h: hgt };
+    var p = { svg: svg, P: P, axes: [spec.x, spec.y], fset: fset, selG: selG, hovG: hovG, tip: tip, w: w, h: hgt };
     p.m = m; p.iw = mp.iw; p.ih = mp.ih;
     p.position = function (ev) { return new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse()); };
     p.inside = function (q) { return q.x >= m.l && q.x <= w-m.r && q.y >= m.t && q.y <= hgt-m.b; };
@@ -656,7 +680,7 @@
     }
     svg.addEventListener('pointermove', function (ev) { setHover(nearest(ev), p); });
     svg.addEventListener('pointerleave', function () { setHover(-1, p); });
-    svg.addEventListener('click', function (ev) { var j = nearest(ev); if (j >= 0) selectConfig(j); });
+    svg.addEventListener('click', function (ev) { var j = nearest(ev); if (j >= 0) pickPoint(j, p.axes, false); });
     updateSelMarker(p);
   }
 
@@ -693,12 +717,15 @@
     });
     if (i < 0 || !src) return;
     var q = src.P[i];
-    showPointTip(i, src.tip, q.x, q.y, src.w, src.h);
+    showPointTip(i, src.tip, q.x, q.y, src.w, src.h, src.axes);
   }
 
-  function showPointTip(i, tip, pointX, pointY, width, height) {
+  function showPointTip(i, tip, pointX, pointY, width, height, axes = frontierKeys()) {
+    const group = coincident(i, axes);
+    if (group.includes(sel)) i = sel;
     var b = B(), c = b.configs[i], r = RANK().get(i);
     tip.replaceChildren();
+    if (group.length > 1) tip.appendChild(h('div', 'v', group.length + ' configurations here · Click to switch'));
     tip.appendChild(h('div', 'v', (r ? '#' + r + ' · ' : '') + 'quality ' + fmtQ(c[2]) + ' · ' + fmtCost(c[3]) + ' / 1k' + (b.latency ? ' · ' + fmtLat(b,c) : '')));
     tip.appendChild(h('div', 'r', questionCoverage(b, c)));
     b.roles.forEach(function (role, k) {
@@ -733,12 +760,31 @@
   }
   function drawSel() {
     var b = B(), c = b.configs[sel], box = $('#sel'), r = RANK().get(sel), ord = ORD();
+    const group = coincident(sel, selectedAxes);
+    const tied = !r && mode === '2d' && group.some(i => RANK().has(i));
+    const onFrontier = r || tied;
     box.replaceChildren();
     box.appendChild(h('p', 'kicker', 'Selected configuration'));
-    var chip = h('span', 'chip ' + (r ? 'on' : 'off'));
-    chip.appendChild(icon(r ? 'on' : 'off'));
-    chip.appendChild(document.createTextNode(r ? 'On the frontier · #' + r + ' of ' + ord.length : 'Not on the frontier'));
+    var chip = h('span', 'chip ' + (onFrontier ? 'on' : 'off'));
+    chip.appendChild(icon(onFrontier ? 'on' : 'off'));
+    chip.appendChild(document.createTextNode(tied ? 'Tied on the frontier' : r ? 'On the frontier · #' + r + ' of ' + ord.length : 'Not on the frontier'));
     box.appendChild(chip);
+    if (group.length > 1) {
+      const label = h('label', 'point-choices', group.length + ' configurations at this point');
+      const choices = h('select');
+      group.forEach((index, position) => {
+        const row = b.configs[index];
+        const names = b.roles.map((role, k) => roleName(role) + ': ' + modelOf(b, row, k));
+        choices.add(new Option((position + 1) + ' · ' + names.join(' / '), index));
+      });
+      choices.value = String(sel);
+      choices.onchange = () => {
+        selectConfig(Number(choices.value), true, selectedAxes);
+        $('#sel select').focus({preventScroll:true});
+      };
+      label.appendChild(choices);
+      box.appendChild(label);
+    }
     var dl = h('dl', 'roles');
     b.roles.forEach(function (role, k) {
       var row = h('div', 'role'); row.appendChild(h('dt', null, roleName(role))); row.appendChild(h('dd', null, modelOf(b, c, k))); dl.appendChild(row);
@@ -754,7 +800,7 @@
     if (b.results_kind === 'estimate') {
       box.appendChild(h('p', 'note', questionCoverage(b, c)));
     }
-    if (!r) {
+    if (!onFrontier) {
       var dom = dominator(b, sel);
       if (dom >= 0) {
         box.appendChild(h('p', 'note', mode === '3d'
@@ -803,7 +849,8 @@
   }
 
   /* ---------- state changes ---------- */
-  function selectConfig(i, reveal) {
+  function selectConfig(i, reveal, axes = frontierKeys()) {
+    selectedAxes = axes;
     sel = i;
     if (B().submission_id) syncHash();
     setHover(-1, null);
@@ -845,6 +892,7 @@
     $('.chart-body').hidden = $('.side').hidden = false;
     showStatus(feedMessage());
     bi = i; var b = B();
+    pointGroups.clear();
     stopRetry();
     receipt.hidden = !b.submission_id;
     if (!receipt.hidden) {
@@ -853,6 +901,7 @@
       receipt.querySelector('span').textContent = (label ? 'Run ' + label : 'Submitted run') + ' · ' + coverage;
     }
     mode = (m === '3d' && b.latency) ? '3d' : '2d';
+    selectedAxes = frontierKeys();
     if (fromHash && b.submission_id) order = fromHash.sort;
     if (order === 'latency' && mode !== '3d') order = 'cost';
     sel = ORD().reduce(function (a, k) { return b.configs[k][2] > b.configs[a][2] ? k : a; }, ORD()[0]);
@@ -881,7 +930,8 @@
   function setMode(m) {
     if (m === mode || (m === '3d' && !B().latency)) return;
     views = [];
-    mode = m; if (mode !== '3d' && order === 'latency') order = 'cost';
+    mode = m; selectedAxes = frontierKeys();
+    if (mode !== '3d' && order === 'latency') order = 'cost';
     updateViewbar(); renderPanels(); drawSel(); drawFrontierList(); syncHash();
     if (mode === '3d') fitOrbitOnScreen();
   }

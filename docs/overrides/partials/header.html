@@ -1,7 +1,7 @@
 <header class="md-header ao-top" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="Main">
     <label class="md-header__button md-icon" for="__drawer" aria-label="Menu">{% include ".icons/material/menu.svg" %}</label>
-    <a href="{{ nav.homepage.url | url }}" class="ao-logo" aria-label="AgentOpt home" data-md-component="logo"><img width="34" height="34" src="{{ 'assets/logo-icon-transparent.png'|url }}" alt="">AgentOpt</a>
+    <a href="{{ nav.homepage.url | url }}" class="ao-logo" aria-label="AgentOpt home" data-md-component="logo"><img width="34" height="34" src="{{ 'assets/logo-icon-transparent.png'|url }}" alt="">AgentOpt{% if config.extra.ao_pilot %} · Test{% endif %}</a>
     <div class="ao-links">
       {% for item in nav.items if item != nav.homepage and item.title != 'Demo' %}
         {% set target = item.children[0] if item.is_section else item %}

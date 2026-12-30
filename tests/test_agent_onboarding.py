@@ -1,5 +1,7 @@
 """Offline checks for the one-prompt onboarding bundle."""
+import gzip
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -7,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.publish_agent_guides import on_post_build
+from scripts.publish_agent_guides import on_config, on_post_build, verify_site
 from scripts.configure_explorer import on_page_content, on_page_markdown
 
 
@@ -42,8 +44,75 @@ def test_sharing_link_in_setup_works_in_both_builds():
 def test_build_includes_raw_agent_guides(tmp_path):
     config = SimpleNamespace(config_file_path=ROOT / "mkdocs.yml", site_dir=tmp_path)
     on_post_build(config)
-    for name in ("start.md", "SKILL.md", "references/selection.md", "scripts/inspect_project.py"):
+    for name in ("start.md", "SKILL.md", "references/selection.md", "scripts/inspect_project.py",
+                 "scripts/check_result.py"):
         assert (tmp_path / name).read_bytes() == (SKILL / name).read_bytes()
+
+
+@pytest.mark.parametrize("site", ["pilot", "production"])
+def test_public_result_check_is_read_only_and_receiver_specific(tmp_path, monkeypatch, site):
+    import httpx
+
+    monkeypatch.setenv("AGENTOPT_SITE", site)
+    monkeypatch.delenv("AGENTOPT_EXPLORER_FEED_URL", raising=False)
+    config = SimpleNamespace(config_file_path=ROOT / "mkdocs.yml", site_dir=tmp_path, extra={})
+    on_config(config)
+    host = "agentopt-submissions-test" if site == "pilot" else "agentopt-submissions"
+    expected = f"https://{host}.agentopt-lab.workers.dev/v1/explorer/runs"
+    assert config.extra["ao_feed"] == expected
+    for path, html in (
+        ("getting-started", config.site_url + "start.md"),
+        ("benchmark-results/frontiers", f'data-runs-src="{expected}"'),
+    ):
+        (tmp_path / path).mkdir(parents=True)
+        (tmp_path / path / "index.html").write_text(html, encoding="utf8")
+    on_post_build(config)
+    helper = tmp_path / "scripts/check_result.py"
+    for name in ("SKILL.md", "scripts/check_result.py"):
+        assert "--site" not in (tmp_path / name).read_text(encoding="utf8")
+    check = runpy.run_path(str(helper))["check_result"]
+    sid = "12345678-1111-4222-8333-123456789abc"
+    replies = [
+        (403, {}), (200, {"submitted_runs_unavailable": True, "benchmarks": []}),
+        (200, {"benchmarks": [{"id": "run-" + sid + "0"}]}),
+        (200, {"benchmarks": [{"id": "run-" + sid}]}),
+    ]
+
+    def get(url, **options):
+        assert url == expected and not options["follow_redirects"]
+        status, body = replies.pop(0)
+        return httpx.Response(status, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    with pytest.raises(ValueError):
+        check("bad-id")
+    for status in ["unverified", "unverified", "pending", "visible"]:
+        result = check(sid)
+        assert result["status"] == status
+        assert result["url"].endswith("benchmark-results/frontiers/#run-" + sid)
+        assert ("agentopt-explorer-pilot." in result["url"]) == (site == "pilot")
+    assert not replies
+
+
+@pytest.mark.parametrize("site,wrong_host", [
+    ("production", "agentopt-submissions-test.agentopt-lab.workers.dev"),
+    ("pilot", "agentopt-submissions.agentopt-lab.workers.dev"),
+])
+def test_mixed_receiver_fails_before_build(monkeypatch, site, wrong_host):
+    monkeypatch.setenv("AGENTOPT_SITE", site)
+    monkeypatch.setenv("AGENTOPT_EXPLORER_FEED_URL", f"https://{wrong_host}/v1/explorer/runs")
+    with pytest.raises(ValueError, match="feed does not match"):
+        on_config(SimpleNamespace(extra={}))
+
+
+@pytest.mark.parametrize("path", ["SKILL.md", "scripts/check_result.py", "search/search_index.json", "sitemap.xml.gz"])
+def test_production_rejects_test_addresses_in_build_output(tmp_path, path):
+    data = b"https://agentopt-explorer-pilot.agentopt-lab.workers.dev/"
+    target = tmp_path / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(gzip.compress(data) if path.endswith(".gz") else data)
+    with pytest.raises(ValueError, match="Cross-environment"):
+        verify_site(tmp_path, pilot=False)
 
 
 def test_inventory_is_read_only_and_omits_content(tmp_path):

@@ -204,6 +204,15 @@ def build_axis_gittins_boundary_table(
         if stage == 0:
             continue
 
+        # When even the last hinge is ten standard deviations below the
+        # root, the continuation slope rounds to one throughout the grid.
+        # Keep that single hinge directly. Differencing nearly equal values
+        # on a tiny grid can otherwise create a spurious slope above one.
+        if root - float(knots[-1]) >= 10.0 * std:
+            knots = np.array([root])
+            changes = np.array([1.0])
+            continue
+
         # Retain the root as an exact zero-value knot, then resolve curvature
         # above it. At eight cumulative standard deviations the continuation
         # value has its linear asymptote x - remaining_cost to roundoff.

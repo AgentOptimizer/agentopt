@@ -28,6 +28,17 @@ def expected_positive_part(mean, std):
 
 
 class AxisBoundaryTests(unittest.TestCase):
+    def test_nearly_deterministic_batches_do_not_amplify_root_roundoff(self):
+        for size, cost in ((48, 6.5536), (99, 10.0)):
+            cache = AxisGittinsBoundaryCache(benchmark_size=size, warm_size=4, batch_size=4)
+            horizon = math.ceil((size - 4) / 4)
+            table = cache.get(effective_pull_cost=cost, initial_var=2.4999999999959756e-13,
+                              obs_noise_var=2.5e-13, horizon=horizon, grid_size=129)
+            # The last batch may be partial. At this noise level the
+            # boundary is the cost of completing all the remaining tasks.
+            remaining = np.maximum(0, size - 4 - 4 * np.arange(horizon + 1))
+            np.testing.assert_allclose(table.boundaries, remaining * cost / 4, atol=1e-11, rtol=1e-12)
+
     def test_finite_benchmark_last_question_has_exact_terminal_value_and_price(self):
         cache = AxisGittinsBoundaryCache(benchmark_size=5, warm_size=4, batch_size=4)
         table = cache.get(effective_pull_cost=.02, initial_var=.04, obs_noise_var=.25 / 4,

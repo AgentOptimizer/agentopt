@@ -1,4 +1,5 @@
 """Independent-review regressions: local HTTP only, no model APIs."""
+import asyncio
 import concurrent.futures
 import http.client
 import json
@@ -79,6 +80,40 @@ def test_settings_immutable_before_and_during_checkpoint_run(tmp_path, setting, 
     result = resumed.select_best(on_update=lambda s: False)
     assert result.total_evaluations == 8
     assert not fresh.records
+
+
+def test_content_length_receipt_precedes_last_wire_byte(mock_upstream, monkeypatch):
+    """A client can finish a Content-Length response before mitmproxy's response hook."""
+    from agentopt.proxy.mitm_addon import AgentoptAddon
+
+    release = threading.Event()
+    finished = threading.Event()
+    original = AgentoptAddon.response
+
+    async def delayed(self, flow):
+        await asyncio.to_thread(release.wait, 10)
+        original(self, flow)
+        finished.set()
+
+    monkeypatch.setattr(AgentoptAddon, "response", delayed)
+    with LLMTracker(cache=False) as tracker:
+        tracker.register_provider("local", mock_upstream.base_url, ("/v1/chat/completions",))
+        with tracker.track(data_id="receipt") as session:
+            port = tracker._backend._masters[session.session_id].port
+            client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                client.request("POST", mock_upstream.base_url + "/v1/chat/completions",
+                               body=json.dumps({"model": "gpt-4o-mini", "messages": []}),
+                               headers={"Content-Type": "application/json"})
+                reply = client.getresponse()
+                assert reply.status == 200 and reply.length
+                assert json.loads(reply.read())["usage"]["prompt_tokens"] == 10
+                assert [r.prompt_tokens for r in tracker.get_records()] == [10]
+            finally:
+                release.set()
+                client.close()
+            assert finished.wait(timeout=5)
+        assert [r.prompt_tokens for r in tracker.get_records()] == [10]
 
 
 def test_wire_concurrent_sessions_and_stopped_records(mock_upstream):

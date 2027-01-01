@@ -37,7 +37,7 @@ def reserve_filename(sql, sid, name):
     raise RuntimeError("Unable to reserve a unique archive filename")
 
 
-async def store(env, filename, body, digest):
+async def private_bucket(env):
     owner, bucket = env.HF_BUCKET.split("/")
     if not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", part) for part in (owner, bucket)):
         raise ValueError("Invalid HF bucket")
@@ -45,8 +45,10 @@ async def store(env, filename, body, digest):
                        headers={"Authorization": "Bearer " + env.HF_TOKEN})
     if info.status != 200 or json.loads(await info.text()).get("private") is not True:
         raise RuntimeError("Private bucket verification failed")
-    host = f"{owner.lower()}.s3.hf.co"
-    path = f"/{bucket}/submissions/{quote(filename, safe='')}"
+    return f"{owner.lower()}.s3.hf.co", bucket
+
+
+async def _existing(env, host, path):
     url = "https://" + host + path
     old = await fetch(url, redirect="manual", headers=signed_headers(env, "GET", host, path, sha256(b"").hexdigest()))
     # HF's S3 gateway normally redirects existing objects to a signed CDN URL.
@@ -63,9 +65,28 @@ async def store(env, filename, body, digest):
         if old.status == 404:
             raise RuntimeError("Archived object is temporarily unavailable at the CDN")
     if old.status == 200:
-        return sha256(await old.bytes()).hexdigest() == digest
+        return await old.bytes()
     if old.status != 404:
         raise RuntimeError("Archive lookup failed")
+    return None
+
+
+async def read_part(env, location, filename, digest):
+    host, bucket = location
+    path = f"/{bucket}/submissions/{quote(filename, safe='')}"
+    data = await _existing(env, host, path)
+    if data is None or sha256(data).hexdigest() != digest:
+        raise RuntimeError("Private archive receipt could not be verified")
+    return json.loads(data.decode("utf-8"))
+
+
+async def store(env, filename, body, digest):
+    host, bucket = await private_bucket(env)
+    path = f"/{bucket}/submissions/{quote(filename, safe='')}"
+    previous = await _existing(env, host, path)
+    if previous is not None:
+        return sha256(previous).hexdigest() == digest
+    url = "https://" + host + path
     result = await fetch(url, method="PUT", redirect="manual", headers=signed_headers(env, "PUT", host, path, digest),
                          body=body)
     if not 200 <= result.status < 300:

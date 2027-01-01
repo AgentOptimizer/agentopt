@@ -6,9 +6,9 @@ from urllib.parse import urlsplit
 
 from workers import DurableObject, WorkerEntrypoint, Request, Response
 
-from archive import reserve_filename, store
+from archive import private_bucket, read_part, reserve_filename, store
 from index_schema import SCHEMA
-from submission_format import validate
+from submission_format import TraceManifest, configuration_identity, trace_parts_match, unique_fields, validate
 from submission_projection import explorer_run
 
 
@@ -16,18 +16,32 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def unique_fields(items):
-    fields = dict(items)
-    if len(fields) != len(items):
-        raise ValueError("Duplicate JSON field")
-    return fields
-
-
 def reply(data, status=200, public=False):
     headers = {"Content-Type": "application/json", "Cache-Control": "no-store"}
     if public:
         headers["Access-Control-Allow-Origin"] = "*"
     return Response(json.dumps(data, separators=(",", ":")), status=status, headers=headers)
+
+
+async def parts_match(env, sql, doc):
+    if not trace_parts_match(doc):
+        return False
+    # The private archive is authoritative for both current and pre-upgrade
+    # receipts. Keep question/answer content and its fingerprints out of SQL.
+    parts = sql.exec("""
+        SELECT r.digest, COALESCE(a.filename, r.id || '.json') AS filename
+        FROM json_each(?) AS p JOIN runs AS r ON p.value=r.id
+        LEFT JOIN archive_names AS a ON a.id=r.id
+        WHERE r.ready AND NOT r.visible
+    """, canonical(doc["trace_parts"])).toArray()
+    if len(parts) != len(doc["trace_parts"]):
+        return False
+    manifest = TraceManifest(doc, doc["questions_and_responses"])
+    location = await private_bucket(env)
+    for part in parts:
+        if not manifest.accept(await read_part(env, location, part.filename, part.digest)):
+            return False
+    return manifest.complete()
 
 
 async def submit(request, env, storage):
@@ -54,6 +68,11 @@ async def submit(request, env, storage):
     sid = doc["submission_id"]
     digest = sha256(body).hexdigest()
     sql = storage.sql
+    # Check new manifests before reserving an ID. A late part can arrive and
+    # the client can replay the same manifest. Keep old receipts idempotent.
+    if "trace_parts" in doc and not sql.exec("SELECT COUNT(*) AS n FROM runs WHERE id=? AND ready", sid).one().n:
+        if not await parts_match(env, sql, doc):
+            return reply({"error": "Expected matching private trace parts in submission order."}, 422)
     # Reserve the ID before contacting HF. An interrupted write can be replayed
     # with identical content; different content can never race it into the bucket.
     public = explorer_run(doc) if doc["consent"].get("notice_version") == "team-explorer-v1" else None
@@ -72,6 +91,8 @@ async def submit(request, env, storage):
         sql.exec("INSERT OR IGNORE INTO archive_names(id,filename,stored) VALUES(?,?,?)", sid, f"{sid}.json", saved.ready)
         archive = sql.exec("SELECT filename,stored FROM archive_names WHERE id=?", sid).one()
     receipt = {"submission_id": sid, "filename": archive.filename}
+    if doc["schema_version"] in ("1.2", "1.3"):
+        receipt["schema_version"] = doc["schema_version"]
     if saved.ready and archive.stored:
         return reply({**receipt, "status": "already_stored"})
     if not await store(env, archive.filename, body, digest):
@@ -87,7 +108,7 @@ async def submit(request, env, storage):
             sql.exec("INSERT INTO summaries VALUES(?,?,?)", sid, pos, summary[pos:pos+128000])
         if not lineage:
             return inserted
-        cells = [sha256(canonical([row["config"], point]).encode()).hexdigest()
+        cells = [sha256(canonical([json.loads(configuration_identity(row)), point]).encode()).hexdigest()
                  for row in doc["numerical_results"] for point in row.get("datapoints", [])]
         for pos in range(0, len(cells), 2048):
             sql.exec("INSERT INTO coverage VALUES(?,?,?)", sid, pos, canonical(cells[pos:pos+2048]))

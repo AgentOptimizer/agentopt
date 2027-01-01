@@ -59,7 +59,12 @@ with LLMTracker(combo_id="subproc") as tracker:
 Merge policy — *explicit beats implicit*:
 
 - `env=None` (caller said nothing — inherit `os.environ`): `{**os.environ, **session_env}`. Session wins over any `HTTPS_PROXY` the parent shell happened to set.
-- `env=<dict>` (caller wrote an explicit env): `{**session_env, **user_env}`. **Caller's keys win on conflicts.** Setting e.g. `env={"HTTPS_PROXY": "http://custom-proxy:8080"}` inside a `track()` scope is respected — agentopt never silently overrides an explicit env. The common case `env={"PATH": ...}` (set for non-LLM reasons) still gets tracking because the user didn't write the session keys, so `session_env` fills them in.
+- `env=<dict>` (caller wrote an explicit env): `{**session_env, **user_env}`. **Caller's keys win on conflicts.** Setting e.g. `env={"HTTPS_PROXY": "http://custom-proxy:8080"}` inside a `track()` scope is respected — AgentOpt preserves explicit proxy settings. The common case `env={"PATH": ...}` (set for non-LLM reasons) still gets tracking because the user didn't write the session keys, so `session_env` fills them in.
+
+For [local model URLs in the child environment](proxy.md#local-model-addresses-in-child-environments),
+the subprocess hook also provides a temporary session address so clients
+that bypass loopback proxies still produce receipts. The original URL stays
+in the parent. An explicit different child proxy takes precedence.
 
 Limitations of the ContextVar-based activation (same as the httpx patch):
 
@@ -119,7 +124,7 @@ tracker.track(
 ) -> SessionInfo
 ```
 
-Open a tracking session. In local mode this eagerly spins up a per-session mitmproxy `SessionMaster` on an ephemeral port and sets a `ContextVar` so in-process httpx calls are attributed correctly. In daemon mode it POSTs `/sessions` and reuses the daemon's port.
+Open a tracking session. In local mode this eagerly spins up a per-session mitmproxy `SessionMaster` on an ephemeral port and sets a `ContextVar` so in-process httpx calls are attributed correctly. In daemon mode it opens a session under `/trackers/{tracker_id}/sessions` and uses the port allocated by the daemon.
 
 All four params are optional. `router=` falls back to the `router` passed to `LLMTracker(...)` if you don't supply one here.
 
@@ -131,6 +136,13 @@ All four params are optional. `router=` falls back to the `router` passed to `LL
 ---
 
 ## Queries
+
+Each tracker reads its own calls, including in daemon mode. Use separate
+trackers for independent concurrent selections. A new tracker starts with
+an empty ledger even when it can reuse cached responses from earlier runs.
+Reusing the same tracker preserves its call history across `stop()` and
+`start()` while the daemon stays up. Upgrade the daemon with the SDK to
+enable [per-tracker queries](proxy.md#the-agentopt-serve-daemon).
 
 | Method | Returns | Description |
 |:---|:---|:---|

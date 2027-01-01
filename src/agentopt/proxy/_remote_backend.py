@@ -12,8 +12,8 @@ Per-session state held client-side:
   point at.
 * ``ca_bundle_path`` — a per-gateway file combining certifi system CAs
   with the daemon's mitmproxy CA.  Subprocess agents get its path via
-  :meth:`get_session_env`; the in-process handler hands it to httpx as
-  ``verify=``.
+  :meth:`get_session_env`. The in-process handler loads the same bundle
+  into the TLS context passed to httpx.
 
 No cache or records live in this process — the daemon owns both.
 """
@@ -24,18 +24,21 @@ import asyncio
 import base64
 import hashlib
 import logging
+import ssl
 import threading
 from contextlib import contextmanager
+from copy import copy
+from ipaddress import ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Iterator, List, Optional, Set, Tuple
+from uuid import uuid4
 
-import certifi
 import httpx
 
 if TYPE_CHECKING:
     from agentopt.routing.base import Router
 
-from ._backend import _Backend
+from ._backend import _Backend, _publish_ca_bundle
 from .usage import UsageExtractionError
 from .interceptor import (
     ActiveSession,
@@ -45,6 +48,7 @@ from .interceptor import (
     forward_async,
     forward_sync,
     install_redirect,
+    child_environment,
     install_subprocess_redirect,
     uninstall_redirect,
     uninstall_subprocess_redirect,
@@ -56,7 +60,7 @@ from .session import SessionInfo
 logger = logging.getLogger(__name__)
 
 
-_DEFAULT_TIMEOUT = httpx.Timeout(300.0)  # generous; LLM calls can be slow
+_DEFAULT_TIMEOUT = 300.0  # generous; LLM calls can be slow
 
 
 # ---------------------------------------------------------------------------
@@ -83,13 +87,7 @@ def _write_ca_bundle(ca_pem: bytes, gateway_url: str) -> str:
     write happens.  Returns the absolute path as a string.
     """
     dest = _bundle_dir_for(gateway_url) / "ca-bundle.pem"
-    with open(certifi.where(), "rb") as f:
-        system_pem = f.read()
-    new_bytes = system_pem + b"\n" + ca_pem
-    if dest.exists() and dest.read_bytes() == new_bytes:
-        return str(dest)
-    dest.write_bytes(new_bytes)
-    return str(dest)
+    return _publish_ca_bundle(dest, ca_pem)
 
 
 # ---------------------------------------------------------------------------
@@ -106,12 +104,13 @@ def _make_httpx_client(
     deprecated ``proxies=`` for older installs (package pin is
     ``httpx>=0.24``).
     """
+    context = ssl.create_default_context(cafile=ca_bundle_path)
     try:
-        return cls(proxy=proxy_url, verify=ca_bundle_path, timeout=_DEFAULT_TIMEOUT)
+        return cls(proxy=proxy_url, verify=context, timeout=_DEFAULT_TIMEOUT)
     except TypeError:
         return cls(
             proxies={"all://": proxy_url},
-            verify=ca_bundle_path,
+            verify=context,
             timeout=_DEFAULT_TIMEOUT,
         )
 
@@ -138,20 +137,36 @@ class RemoteHandler(CallHandler):
         self._sync_clients = {}
         self._async_clients = {}
 
+    @staticmethod
+    def _for_caller(proxy, client):
+        # Keep the daemon transport and CA, but run the SDK's own authentication
+        # and hooks. A per-call view avoids a race between concurrent accounts.
+        view = copy(proxy)
+        view.auth = client.auth
+        view.timeout = client.timeout
+        view.event_hooks = client.event_hooks
+        view.follow_redirects = client.follow_redirects
+        view.max_redirects = client.max_redirects
+        view.cookies = client.cookies.jar
+        return view
+
     def handle_sync(self, client, request, *, stream, **kwargs):
         transport = http_transport(request)
         with self._client_lock:
             if transport not in self._sync_clients:
                 self._sync_clients[transport] = _make_httpx_client(
                     transport.Client, self._proxy_url, self._ca_bundle_path)
-        return forward_sync(self._sync_clients[transport], request, stream=stream, **kwargs)
+        view = self._for_caller(self._sync_clients[transport], client)
+        return forward_sync(view, request, stream=stream, **kwargs)
 
     async def handle_async(self, client, request, *, stream, **kwargs):
         transport = http_transport(request)
-        if transport not in self._async_clients:
-            self._async_clients[transport] = _make_httpx_client(
-                transport.AsyncClient, self._proxy_url, self._ca_bundle_path)
-        return await forward_async(self._async_clients[transport], request, stream=stream, **kwargs)
+        with self._client_lock:
+            if transport not in self._async_clients:
+                self._async_clients[transport] = _make_httpx_client(
+                    transport.AsyncClient, self._proxy_url, self._ca_bundle_path)
+        view = self._for_caller(self._async_clients[transport], client)
+        return await forward_async(view, request, stream=stream, **kwargs)
 
     def close(self) -> None:
         for client in self._sync_clients.values():
@@ -211,16 +226,31 @@ class _SessionState:
         self.handler = handler
 
 
+def _is_loopback(host: str) -> bool:
+    host = host.rstrip(".").lower()
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
 class RemoteBackend(_Backend):
     """Control-plane client for a long-lived ``agentopt serve`` daemon."""
 
     def __init__(self, gateway_url: str) -> None:
         self._gateway_url = gateway_url.rstrip("/")
+        # Keep the same ledger across stop()/start() and post-run queries.
+        # Separate clients may deliberately reuse every public label.
+        self._tracker_id = uuid4().hex
         # Extract host for building per-session proxy URLs (control-plane
         # host == proxy host, by construction).
         parsed = httpx.URL(self._gateway_url)
         self._gateway_host = parsed.host
-        self._http = httpx.Client(timeout=httpx.Timeout(30.0))
+        # A child process may inherit HTTP_PROXY with an empty NO_PROXY.
+        # Keep local session metadata and ledger reads on the control socket.
+        self._loopback = _is_loopback(parsed.host)
+        self._http = httpx.Client(timeout=httpx.Timeout(30.0), trust_env=not self._loopback)
+        self._lease: Optional[httpx.Response] = None
 
         # Local view of provider path patterns — drives the in-process
         # interceptor's fast-path filter.  Built-ins are pre-loaded;
@@ -235,25 +265,45 @@ class RemoteBackend(_Backend):
         self._sessions_lock = threading.Lock()
         self._active = False
 
+    def _tracker_request(self, method: str, path: str, *, stream=False, **kwargs) -> httpx.Response:
+        url = f"{self._gateway_url}/trackers/{self._tracker_id}/{path}"
+        response = self._http.send(self._http.build_request(method, url, **kwargs), stream=stream)
+        if response.status_code == 404:
+            response.close()
+            raise RuntimeError("Upgrade the AgentOpt daemon to support isolated tracker records")
+        return response
+
+    def _open_lease(self) -> httpx.Response:
+        # Holding an unread response pins a dedicated connection. Closing it
+        # (including OS cleanup on process death) releases this start's ports.
+        lease = self._tracker_request("GET", "lease", stream=True)
+        try:
+            lease.raise_for_status()
+            if not lease.headers.get("X-AgentOpt-Lease"):
+                raise RuntimeError("Upgrade the AgentOpt daemon to support tracker connections")
+            return lease
+        except BaseException:
+            lease.close()
+            raise
+
     # -- lifecycle ----------------------------------------------------
 
     def start(self) -> None:
         if self._active:
             return
-        install_redirect()
-        install_subprocess_redirect()
-        # Sanity: daemon reachable.  Fail fast with a clear message.
+        # Verify scoped routes before installing hooks or sending model traffic.
         try:
-            r = self._http.get(f"{self._gateway_url}/health")
-            r.raise_for_status()
+            self._tracker_request("GET", "health").raise_for_status()
+            if self._loopback:
+                self._lease = self._open_lease()
         except httpx.HTTPError as exc:
-            uninstall_subprocess_redirect()
-            uninstall_redirect()
             raise RuntimeError(
                 f"agentopt: gateway at {self._gateway_url} is not reachable. "
                 "Is `agentopt serve` running, and is AGENTOPT_GATEWAY_URL "
                 f"correct?  ({exc})"
             ) from exc
+        install_redirect()
+        install_subprocess_redirect()
         self._active = True
 
     def stop(self) -> None:
@@ -276,6 +326,9 @@ class RemoteBackend(_Backend):
         # against a closed control-plane client.  Use :meth:`close` for
         # final teardown.
         self._active = False
+        if self._lease is not None:
+            lease, self._lease = self._lease, None
+            lease.close()
 
     def close(self) -> None:
         """Final teardown.  Idempotent; safe to call after ``stop``.
@@ -311,6 +364,7 @@ class RemoteBackend(_Backend):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
         router_config: Optional[Dict[str, Any]] = None,
+        cache_scope: Optional[str] = None,
     ) -> Tuple[SessionInfo, int, str]:
         """POST /sessions; return ``(SessionInfo, proxy_port, ca_bundle_path)``.
 
@@ -328,9 +382,15 @@ class RemoteBackend(_Backend):
             "combo_id": combo_id,
             "agent_id": agent_id,
         }
+        if self._lease is not None:
+            body_payload["lease_id"] = self._lease.headers["X-AgentOpt-Lease"]
+        if cache_scope is not None:
+            body_payload["cache_scope"] = cache_scope
         if router_config is not None:
             body_payload["router"] = router_config
-        resp = self._http.post(f"{self._gateway_url}/sessions", json=body_payload,)
+        resp = self._tracker_request("POST", "sessions", json=body_payload)
+        if resp.status_code == 409:
+            raise RuntimeError("AgentOpt tracker connection ended. Restart the tracker.")
         if resp.status_code == 400:
             # Daemon rejected the router config — surface the error.
             raise RuntimeError(
@@ -339,16 +399,40 @@ class RemoteBackend(_Backend):
             )
         resp.raise_for_status()
         body = resp.json()
-        session = SessionInfo(
-            session_id=body["session_id"],
-            data_id=data_id,
-            combo_id=combo_id,
-            agent_id=agent_id,
+        try:
+            if cache_scope is not None and body.get("cache_scope") != cache_scope:
+                raise RuntimeError("Upgrade the AgentOpt daemon to support isolated harness caching")
+            ca_pem = base64.b64decode(body["ca_pem_b64"])
+            session = SessionInfo(
+                session_id=body["session_id"],
+                data_id=data_id,
+                combo_id=combo_id,
+                agent_id=agent_id,
+                cache_scope=cache_scope,
+                proxy_ca_pem=ca_pem.decode("ascii").strip(),
+            )
+            proxy_port = int(body["proxy_port"])
+            bundle_path = _write_ca_bundle(ca_pem, self._gateway_url)
+            return session, proxy_port, bundle_path
+        except BaseException:
+            # The daemon already allocated a port. Even if preparing the CA
+            # bundle fails, dispose of the session before returning control.
+            if isinstance(body, dict) and isinstance(body.get("session_id"), str):
+                self.close_session(body["session_id"])
+            raise
+
+    def _local_listener(self, session_id: str, origin: str) -> int:
+        if self._lease is None:
+            raise RuntimeError("Tracker lease ended")
+        response = self._tracker_request(
+            "POST", f"sessions/{session_id}/local-listener",
+            json={"origin": origin, "lease_id": self._lease.headers["X-AgentOpt-Lease"]},
         )
-        proxy_port = int(body["proxy_port"])
-        ca_pem = base64.b64decode(body["ca_pem_b64"])
-        bundle_path = _write_ca_bundle(ca_pem, self._gateway_url)
-        return session, proxy_port, bundle_path
+        response.raise_for_status()
+        port = response.json()["port"]
+        if type(port) is not int or not 0 < port < 65536:
+            raise RuntimeError("Invalid local model listener port")
+        return port
 
     def close_session(self, session_id: str) -> None:
         """DELETE /sessions/{id} and drop client-side state."""
@@ -370,6 +454,7 @@ class RemoteBackend(_Backend):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
         router: Optional["Router"] = None,
+        cache_scope: Optional[str] = None,
     ) -> Iterator[SessionInfo]:
         # Serialize the router for the daemon if one was supplied.
         # ``config()`` raises NotImplementedError for custom routers
@@ -384,6 +469,7 @@ class RemoteBackend(_Backend):
             combo_id=combo_id,
             agent_id=agent_id,
             router_config=router_config,
+            cache_scope=cache_scope,
         )
         proxy_url = f"http://{self._gateway_host}:{proxy_port}"
         handler = RemoteHandler(proxy_url=proxy_url, ca_bundle_path=bundle_path)
@@ -398,6 +484,8 @@ class RemoteBackend(_Backend):
             path_patterns=frozenset(self._path_patterns),
             handler=handler,
             proxy_host=self._gateway_host,
+            local_listener=(lambda origin: self._local_listener(session.session_id, origin))
+            if self._loopback else None,
             ca_bundle_path=bundle_path,
         )
         token = _active_session_var.set(active)
@@ -415,12 +503,7 @@ class RemoteBackend(_Backend):
             "is the session inside its track() scope?"
         )
         proxy = f"http://{self._gateway_host}:{state.proxy_port}"
-        return {
-            "HTTPS_PROXY": proxy,
-            "SSL_CERT_FILE": state.ca_bundle_path,
-            "REQUESTS_CA_BUNDLE": state.ca_bundle_path,
-            "NODE_EXTRA_CA_CERTS": state.ca_bundle_path,
-        }
+        return child_environment(proxy, state.ca_bundle_path)
 
     # -- provider registry -------------------------------------------
 
@@ -466,8 +549,8 @@ class RemoteBackend(_Backend):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
     ) -> List[CallRecord]:
-        resp = self._http.get(
-            f"{self._gateway_url}/records",
+        resp = self._tracker_request(
+            "GET", "records",
             params=self._query_params(data_id, combo_id, agent_id),
         )
         resp.raise_for_status()
@@ -479,8 +562,8 @@ class RemoteBackend(_Backend):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
     ) -> Dict[str, Tuple[int, int]]:
-        resp = self._http.get(
-            f"{self._gateway_url}/usage",
+        resp = self._tracker_request(
+            "GET", "usage",
             params=self._query_params(data_id, combo_id, agent_id),
         )
         if resp.status_code == 422:
@@ -494,8 +577,8 @@ class RemoteBackend(_Backend):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
     ) -> float:
-        resp = self._http.get(
-            f"{self._gateway_url}/cached_latency",
+        resp = self._tracker_request(
+            "GET", "cached_latency",
             params=self._query_params(data_id, combo_id, agent_id),
         )
         resp.raise_for_status()

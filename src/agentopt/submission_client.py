@@ -5,8 +5,8 @@ from pathlib import Path
 
 import httpx
 
-from .submission_format import validate
-from .trace_archive import archive_documents
+from .submission_format import unique_fields, validate
+from .trace_archive import archive_documents, encode_document
 
 
 DEFAULT_PORT = 8765
@@ -96,20 +96,28 @@ def upload_submission(submission: dict, *, port: int | None = None, endpoint: st
 
 def _post_document(url, submission):
     try:
-        response = httpx.post(url, json=submission, trust_env=False, follow_redirects=False,
+        response = httpx.post(url, content=encode_document(submission), headers={"Content-Type": "application/json"},
+                              trust_env=False, follow_redirects=False,
                               timeout=httpx.Timeout(30, connect=2))
     except httpx.RequestError as exc:
         raise SubmissionUploadError(f"No receipt from the receiver at {url}") from exc
+    version = submission["schema_version"]
     if response.status_code not in (200, 201):
         status = response.status_code
+        if version in ("1.2", "1.3") and status in (400, 422):
+            raise SubmissionUploadError(f"Receiver rejected schema {version} payload (HTTP {status}). "
+                                        "Check receiver compatibility and retry the original file.", retryable=False)
         raise SubmissionUploadError(f"The receiver returned HTTP {status}",
                                     retryable=status in (408, 425, 429) or status >= 500)
     try:
-        receipt = response.json()
-    except ValueError as exc:
+        receipt = response.json(object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError) as exc:
         raise SubmissionUploadError("Invalid receipt from the receiver") from exc
     expected = "stored" if response.status_code == 201 else "already_stored"
     if (not isinstance(receipt, dict) or receipt.get("submission_id") != submission["submission_id"]
             or receipt.get("status") != expected):
         raise SubmissionUploadError("The receiver did not confirm this submission ID")
+    if version in ("1.2", "1.3") and receipt.get("schema_version") != version:
+        raise SubmissionUploadError(f"Receiver did not acknowledge schema {version}. Keep the original payload "
+                                    "and retry after upgrading the receiver.", retryable=False)
     return receipt

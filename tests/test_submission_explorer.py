@@ -121,3 +121,22 @@ def test_unmeasured_assignment_only_counts_toward_possible_cells():
     assert run["total_cells"] == 6
     assert [c[0] for c in run["configs"]] == [first]
     assert run["configs"][0][5] == run["evaluated_cells"] == len(archive["observations"])
+
+
+def test_equal_snapshots_match_hosted_tie_break_regardless_of_restore_order(tmp_path):
+    from agentopt.submission_api import _initialize, _receive
+    from agentopt.submission_explorer import read_explorer_runs
+
+    archive = json.loads((ROOT / "examples/selection/hotpotqa-upload-example.json").read_bytes())
+    doc = build_replay(archive)
+    doc["run_id"] = archive["run_id"]
+    doc["consent"]["notice_version"] = "team-explorer-v1"
+    low = "00000000-0000-0000-0000-000000000001"
+    high = "00000000-0000-0000-0000-000000000002"
+    for i, order in enumerate([(high, low), (low, high)]):
+        database = tmp_path / f"order-{i}.db"
+        _initialize(database)
+        for sid in order:
+            assert _receive(database, json.dumps(dict(doc, submission_id=sid)).encode())[0] == 201
+        run, = read_explorer_runs(database, public=True)
+        assert run["submission_id"] == high

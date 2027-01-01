@@ -2,19 +2,23 @@
 Type definitions for agentopt.
 """
 
+from collections.abc import Iterator, Mapping, Set
 from pathlib import PureWindowsPath
-from typing import Any, Callable, Dict, List, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Protocol, Sequence, Tuple, Union
 
 
 # Type aliases
-EvalFn = Callable[[str, Any], Union[bool, float]]
+EvalFn = Callable[[Any, Any], Union[bool, float]]
 ModelCandidate = Any
 AgentFn = Callable[[Dict[str, ModelCandidate]], Any]
-ModelsConfig = Dict[str, List[ModelCandidate]]
+ModelsConfig = Mapping[str, List[ModelCandidate] | Tuple[ModelCandidate, ...]]
 
-# Dataset: any Sequence of (input_data, expected_answer) pairs.
-# Accepts list, tuple, or any custom class with __getitem__ and __len__.
-Dataset = Sequence[Tuple[Any, Any]]
+
+class Dataset(Protocol):
+    """A materialized or lazy collection of (input_data, expected_answer) pairs."""
+
+    def __len__(self) -> int: ...
+    def __getitem__(self, index: int, /) -> Sequence[Any]: ...
 
 
 def dataset_display_name(dataset: Any) -> str:
@@ -33,41 +37,28 @@ def dataset_display_name(dataset: Any) -> str:
 
 
 def validate_dataset(dataset: Any) -> None:
-    """Validate that *dataset* is usable for evaluation.
-
-    Checks:
-    1. Has ``__len__`` (so ``len(dataset)`` works).
-    2. Has ``__getitem__`` (so indexing / iteration works).
-    3. Is not empty.
-    4. First element unpacks into exactly 2 values (input_data, expected_answer).
-
-    Raises:
-        TypeError: If the dataset is missing required capabilities.
-        ValueError: If the dataset is empty or elements have wrong structure.
-    """
-    if not hasattr(dataset, "__len__"):
-        raise TypeError(
-            f"dataset must support len(), but got {type(dataset).__name__}. "
-            "Provide a list, tuple, or any object with __len__ and __getitem__."
-        )
-    if not hasattr(dataset, "__getitem__"):
-        raise TypeError(
-            f"dataset must support indexing (dataset[i]), but got {type(dataset).__name__}. "
-            "Provide a list, tuple, or any object with __len__ and __getitem__."
-        )
-    if len(dataset) == 0:
+    """Validate materialized rows before dispatch. Sample only the first row of lazy datasets."""
+    try:
+        size = len(dataset)
+    except Exception:
+        raise TypeError("dataset must support len() and integer indexing.") from None
+    if size == 0:
         raise ValueError("dataset must not be empty.")
-    try:
-        first = dataset[0]
-    except (KeyError, IndexError, TypeError) as e:
-        raise TypeError(
-            f"dataset must support integer indexing (dataset[0]), "
-            f"but got {type(dataset).__name__}. {e}"
-        ) from None
-    try:
-        input_data, expected_answer = first
-    except (TypeError, ValueError) as e:
-        raise TypeError(
-            f"Each dataset element must unpack into (input_data, expected_answer), "
-            f"but the first element is {type(first).__name__}: {first!r}. {e}"
-        ) from None
+    materialized = getattr(type(dataset), "__getitem__", None) in (list.__getitem__, tuple.__getitem__)
+    for index in range(size if materialized else 1):
+        try:
+            row = dataset[index]
+        except Exception:
+            raise TypeError(f"dataset must support integer indexing (dataset[{index}]).") from None
+        if type(row) in (tuple, list) and len(row) == 2:
+            continue
+        # Unpacking a string or mapping silently scores characters or keys.
+        # A one-shot iterator would be exhausted before the first evaluation.
+        if not isinstance(row, (str, bytes, bytearray, Mapping, Set, Iterator)):
+            try:
+                _, _ = row
+            except Exception:
+                pass
+            else:
+                continue
+        raise TypeError(f"dataset[{index}] must be a reusable (input_data, expected_answer) pair.")

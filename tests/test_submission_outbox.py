@@ -68,8 +68,11 @@ def test_rejection_preserves_original_snapshot_without_retry(tmp_path, monkeypat
     monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
     submission_outbox.enqueue_submission(doc, port=8765)
     submission_outbox.enqueue_submission(doc, port=8765)
+    overwritten = []
     with pytest.raises(ValueError, match="Conflicting queued content"):
-        submission_outbox.enqueue_submission(dict(doc, created_at="2030-01-01T00:00:00Z"), port=8765)
+        submission_outbox.enqueue_submission(dict(doc, created_at="2030-01-01T00:00:00Z"), port=8765,
+                                             save_local=overwritten.append)
+    assert not overwritten
     attempts = []
     def reject(payload, **kwargs):
         attempts.append(payload)
@@ -81,6 +84,32 @@ def test_rejection_preserves_original_snapshot_without_retry(tmp_path, monkeypat
     assert attempts == [doc]
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT rejection FROM pending").fetchall() == [("HTTP 409",)]
+
+
+def test_damaged_pending_entries_never_upload_or_block_valid_entries(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from agentopt.submission_format import build_replay
+
+    root = Path(__file__).resolve().parents[1]
+    doc = build_replay(json.loads((root / "examples/selection/hotpotqa-upload-example.json").read_bytes()))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(submission_outbox, "_launch", lambda path: None)
+    sent = []
+    monkeypatch.setattr(submission_outbox, "upload_submission", lambda doc, **kw: sent.append(doc))
+    database = submission_outbox._database()
+    for transform in (lambda payload: payload.replace('"consent":{', '"consent":{},"consent":{'),
+                      lambda payload: payload.replace(doc["submission_id"], str(uuid4())),
+                      lambda _: "[" * 2000 + "]" * 2000):
+        submission_outbox.enqueue_submission(doc, port=8765)
+        with closing(sqlite3.connect(database)) as db, db:
+            payload, = db.execute("SELECT payload FROM pending WHERE id=?", (doc["submission_id"],)).fetchone()
+            db.execute("UPDATE pending SET payload=? WHERE id=?", (transform(payload), doc["submission_id"]))
+        doc = dict(doc, submission_id=str(uuid4()))
+    submission_outbox.enqueue_submission(doc, port=8765)
+    submission_outbox.drain(database)
+    assert sent == [doc]
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT COUNT(*) FROM pending WHERE rejection IS NOT NULL").fetchone() == (3,)
 
 
 @pytest.mark.parametrize("stop_worker", [False, True], ids=["terminal-closed", "restart-next-run"])
@@ -123,6 +152,9 @@ def test_detached_upload_survives_network_outage(tmp_path, stop_worker):
         parent = subprocess.Popen([*command, str(port)], cwd=tmp_path, env=env, stdout=log, stderr=log)
         worker_pid = None
         try:
+            # Measure cold interpreter/package startup separately from evaluation
+            # and delivery, especially on Windows with optional ML dependencies.
+            _until(lambda: (tmp_path / "terminal.pid").is_file() or parent.poll() is not None, timeout=60)
             _until(lambda: (tmp_path / "returned").is_file() or parent.poll() is not None)
             assert (tmp_path / "returned").read_text() == "6", (tmp_path / "cli.log").read_text()
             assert json.loads((tmp_path / "results.json").read_text())["is_final"]

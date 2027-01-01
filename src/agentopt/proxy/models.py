@@ -4,6 +4,11 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 
+def http_success(status_code: int) -> bool:
+    """A successful provider exchange can still have an unmeasured charge."""
+    return 200 <= status_code < 300
+
+
 @dataclass
 class CallRecord:
     """Record of a single intercepted LLM API call."""
@@ -26,7 +31,7 @@ class CallRecord:
     timestamp: str = ""
     cached: bool = False
 
-    # Outcome — 200 on success; upstream HTTP status or 0 on connection failure.
+    # Upstream HTTP status, or 0 on connection failure.
     status_code: int = 200
     # Populated when the upstream call failed (non-2xx, connection error, etc.).
     error: Optional[str] = None
@@ -36,11 +41,18 @@ class CallRecord:
     # Visible assistant text assembled from streaming chunks, in delivery order.
     output_text: Optional[str] = None
 
+    token_details: Dict[str, int] = field(default_factory=dict)
+    usage_measured: bool = False
+    # A 2xx envelope can report a failed operation with a valid bill.
+    provider_failed: bool = False
+
     @property
     def transport_charge_unknown(self) -> bool:
-        return self.status_code == 0 and not self.request_not_sent
+        return not self.request_not_sent and (
+            self.status_code in (0, 408, 504, 524) and not self.usage_measured
+        )
 
     @property
     def usage_unavailable(self) -> bool:
         """A successful response whose token usage the recorder could not measure."""
-        return self.status_code == 200 and self.error is not None
+        return http_success(self.status_code) and not self.usage_measured and self.error is not None

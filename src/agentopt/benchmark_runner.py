@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 from threading import Event, Lock
 
+from agentopt.harness import display_combo
 from agentopt.model_selection.base import save_json
 from agentopt.model_selection.stop_reasons import (
     STOP_REASON_MESSAGES as STOP_REASON_MESSAGES,
@@ -300,7 +301,7 @@ def show_progress(snapshot, *, total_questions):
         if recommendations:
             print("Current recommendations (conservative score and USD/question):", flush=True)
             for candidate in recommendations:
-                print(f"  {candidate.combo} | score={candidate.conservative_accuracy:.4f} | "
+                print(f"  {display_combo(candidate)} | score={candidate.conservative_accuracy:.4f} | "
                       f"cost=${candidate.conservative_cost_usd:.6f} | "
                       f"evaluated={candidate.observed_samples}/{total_questions}", flush=True)
         else:
@@ -312,14 +313,14 @@ def show_progress(snapshot, *, total_questions):
         elif hasattr(snapshot, "get_recommendations"):
             candidate = next(r for r in snapshot.get_recommendations() if r.model_name == best.model_name)
             print("Current recommendation (conservative score and USD/question):", flush=True)
-            print(f"  {candidate.combo} | score={candidate.conservative_accuracy:.4f} | "
+            print(f"  {display_combo(candidate)} | score={candidate.conservative_accuracy:.4f} | "
                   f"cost=${candidate.conservative_cost_usd:.6f} | "
                   f"evaluated={candidate.observed_samples}/{total_questions}", flush=True)
         else:
             price = best.price
             cost_text = "unavailable" if price is None else f"${price:.6f}"
             print("Current recommendation (observed score and USD/question):", flush=True)
-            print(f"  {snapshot.get_best_combo()} | score={best.accuracy:.4f} | cost={cost_text} | "
+            print(f"  {display_combo(best) or snapshot.get_best_combo()} | score={best.accuracy:.4f} | cost={cost_text} | "
                   f"evaluated={len(best.datapoint_results)}/{total_questions}", flush=True)
     if snapshot.stop_recommended and not snapshot.is_final:
         print("Stopping advice: Gittins suggests that further evaluation may not be worth its cost.", flush=True)
@@ -508,6 +509,8 @@ def main(argv=None):
     def save_submission(result, *, failed=False):
         try:
             submission = result.build_submission(name=benchmark_name)
+            if submission is None:
+                return
             if args.submission_url and not args.no_upload:
                 submission["consent"]["notice_version"] = PUBLIC_NOTICE
             path = args.submission_output

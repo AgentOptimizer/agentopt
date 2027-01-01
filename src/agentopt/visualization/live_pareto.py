@@ -15,6 +15,7 @@ from queue import Empty, Queue
 from threading import Event, Thread, current_thread, main_thread
 from textwrap import wrap
 
+from ..harness import display_combo
 from ..model_selection.score_history import ScoreCheckpoint
 from ..model_selection.stop_reasons import final_stop_message
 
@@ -835,7 +836,7 @@ class LiveParetoPlot:
             if self._active_group and recommendation.model_name not in self._active_group:
                 continue
             role_lines = []
-            for role, model in (recommendation.combo or {"model": recommendation.model_name}).items():
+            for role, model in (display_combo(recommendation) or {"model": recommendation.model_name}).items():
                 role_lines.extend(_wrap_label(f"{role.replace('_', ' ').title()}: {model}",
                                               self.figure, self.font, role_font_size, available_width))
             if self.scalar and self._estimates_full_dataset_score:

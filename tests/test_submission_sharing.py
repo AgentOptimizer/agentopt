@@ -180,10 +180,118 @@ def test_resume_respects_choices_for_old_and_new_cells(tmp_path, initial, resume
         assert "questions_and_responses" not in doc
 
 
+@pytest.mark.parametrize("mode", ["custom-question", "custom-response", "from-custom", "legacy", "unknown"])
+def test_restored_text_requires_matching_builtin_policy(tmp_path, monkeypatch, mode):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    path = tmp_path / "run.sqlite3"
+    default = SharingOptions(True, True)
+    custom = SharingOptions(True, True, question_text=lambda _: "private selector result")
+    initial = custom if mode == "from-custom" else default
+    resume = {"custom-question": custom,
+              "custom-response": SharingOptions(True, True, response_text=lambda _: "masked")}.get(mode, default)
+    selector, _ = local_selector(initial, checkpoint=path, upload=False)
+    first = selector.select_best(parallel=False, show_ui=False)
+    assert first.build_submission(name="Local QA")["questions_and_responses"]
+    with sqlite3.connect(path) as db:
+        for rowid, data in db.execute("SELECT rowid, data FROM cells").fetchall():
+            item = json.loads(data)
+            if initial is custom:
+                assert not {"shared_text", "transcript", "workflow_trace", "text_policy"} & item.keys()
+                assert "private selector result" not in data
+            elif mode in ("legacy", "unknown"):
+                assert item.pop("text_policy") and item["shared_text"] and item["transcript"]
+                if mode == "unknown":
+                    item["text_policy"] = "unrecognized-version"
+                db.execute("UPDATE cells SET data=? WHERE rowid=?", (json.dumps(item), rowid))
+    selector, tracker = local_selector(resume, checkpoint=path, upload=False)
+    result = selector.select_best(parallel=False, show_ui=False)
+    assert not tracker.records and result.total_evaluations == first.total_evaluations == 6
+    assert result.selection_cost == first.selection_cost
+    doc = result.build_submission(name="Local QA")
+    assert not validate(doc) and doc["questions_and_responses"] == []
+    assert all(dp._shared_text is None and not dp._workflow_trace and not dp._transcript
+               for row in result for dp in row.datapoint_results)
+
+
+def test_mutable_extractors_after_interruption_only_share_new_cells(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    path = tmp_path / "run.sqlite3"
+    fields = ["private", "private"]
+    options = SharingOptions(True, True, question_text=lambda item: item[fields[0]],
+                             response_text=lambda item: item[fields[1]])
+    selector, _ = local_selector(options, checkpoint=path, structured=True, upload=False)
+    first = selector.select_best(parallel=False, show_ui=False, on_update=lambda s: s.total_evaluations < 2)
+    assert "internal prompt" in json.dumps(first.build_submission(name="Local QA"))
+    fields[:] = ["question", "answer"]
+    selector, tracker = local_selector(options, checkpoint=path, structured=True, upload=False)
+    result = selector.select_best(parallel=False, show_ui=False)
+    assert 0 < len(tracker.records) == 3 * (6 - first.total_evaluations) < 18
+    doc = result.build_submission(name="Local QA")
+    assert not validate(doc) and "internal " not in json.dumps(doc)
+    restored = {(d.datapoint_index, row.combo["solver"]) for row in first for d in row.datapoint_results}
+    shared = {(q["datapoint_index"], r["config"]["solver"]) for q in doc["questions_and_responses"]
+              for r in q["responses"]}
+    assert shared == {(i, model) for i in range(3) for model in ("cheap", "strong")} - restored
+
+
+def test_partial_batch_preserves_only_current_custom_text_and_failed_attempts(tmp_path):
+    from agentopt import ModelHarnessPair, current_evaluation
+    from agentopt.workflow_trace import existing_output_directory
+
+    calls = []
+
+    class Agent:
+        def __init__(self, models):
+            pass
+
+        def run(self, question):
+            calls.append(question)
+            current_evaluation().report_usage("call", model="m", cost_usd=.025)
+            if len(calls) == 4:
+                raise TimeoutError("lost after dispatch")
+            return "answer"
+
+    selector = ModelSelector(agent=Agent, models={"solver": [ModelHarnessPair("m", "local")]},
+                             dataset=[(str(i), "ok") for i in range(4)], eval_fn=lambda *_: 1,
+                             checkpoint_path=tmp_path / "partial.db", checkpoint_id="partial", batch_size=2,
+                             max_search_cost_usd=.5, upload=False, tracker=RecordingTracker(),
+                             sharing=SharingOptions(True, True, response_text=lambda _: "selected answer"))
+    with existing_output_directory(tmp_path):
+        first = selector.select_best(show_ui=False, parallel=False)
+        resumed = selector.select_best(show_ui=False, parallel=False)
+    assert len(calls) == 4 and first.total_evaluations == resumed.total_evaluations == 3
+    assert first.selection_cost == resumed.selection_cost == pytest.approx(.1)
+    doc = first.build_submission(name="Local QA")
+    assert doc["run"]["selection_cost_usd"] is None
+    answers = [entry["response"] for q in doc["questions_and_responses"] for entry in q["responses"]]
+    assert answers.count("selected answer") == 3 and answers.count(None) == 1
+    assert resumed.build_submission(name="Local QA")["questions_and_responses"] == []
+
+
+def test_text_only_resume_without_replayable_cells_queues_nothing(tmp_path, monkeypatch, caplog):
+    from agentopt import submission_outbox
+    from agentopt.workflow_trace import existing_output_directory
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "https://test.invalid/submit")
+    monkeypatch.setattr(submission_outbox, "_launch", lambda _: None)
+    selector, tracker = local_selector(SharingOptions(False, True, response_text=lambda _: "selected"),
+                                       checkpoint=tmp_path / "local.db", upload=True)
+    with existing_output_directory(tmp_path):
+        selector.select_best(show_ui=False, parallel=False)
+        before = {p.name: p.read_bytes() for p in (tmp_path / ".agentopt/submissions").glob("*.json")}
+        assert len(before) == 1 and len(tracker.records) == 18
+        result = selector.select_best(show_ui=False, parallel=False)
+    assert result.build_submission(name="Local QA") is None and len(tracker.records) == 18
+    assert "Captured text for 0 of 6 completed cells" in caplog.text
+    assert {p.name: p.read_bytes() for p in (tmp_path / ".agentopt/submissions").glob("*.json")} == before
+    with sqlite3.connect(submission_outbox._database()) as db:
+        assert db.execute("SELECT COUNT(*) FROM pending").fetchone() == (1,)
+
+
 def test_default_sharing_and_structured_field_selection(monkeypatch, tmp_path):
-    import sys
     monkeypatch.setattr("agentopt.sharing_preferences.Path.home", lambda: tmp_path)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("agentopt.sharing_preferences._has_terminal_input", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: "y")
     monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "https://test.invalid/submit")
     monkeypatch.setattr("agentopt.submission_outbox._launch", lambda _: None)
@@ -243,11 +351,10 @@ def test_streamed_transcript_uses_visible_text_in_order():
 
 
 def test_sdk_requires_consent_before_model_checkpoint_or_outbox(tmp_path, monkeypatch):
-    import sys
     from agentopt import submission_outbox
 
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr("agentopt.sharing_preferences._has_terminal_input", lambda: False)
     monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "https://test.invalid/submit")
     monkeypatch.setattr(submission_outbox, "resume_pending", lambda: pytest.fail("woke the outbox"))
     checkpoint = tmp_path / "checkpoint.sqlite3"
@@ -259,7 +366,7 @@ def test_sdk_requires_consent_before_model_checkpoint_or_outbox(tmp_path, monkey
     assert not tracker.started and not tracker.records and not list(tmp_path.iterdir())
 
     monkeypatch.setenv("AGENTOPT_SUBMISSION_URL", "invalid")
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("agentopt.sharing_preferences._has_terminal_input", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("prompted for local evaluation"))
     selector, tracker = local_selector(None, checkpoint=checkpoint, upload=False)
     result = selector.select_best(show_ui=False)

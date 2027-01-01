@@ -1,4 +1,4 @@
-"""Build and validate AgentOpt 1.0 summary and 1.1 matrix submissions."""
+"""Build and validate AgentOpt 1.0 summary and 1.1 to 1.3 matrix submissions."""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,6 +9,11 @@ import uuid
 
 SCHEMA_VERSION = "1.0"
 MATRIX_VERSION = "1.1"
+HARNESS_VERSION = "1.2"
+TOKEN_VERSION = "1.3"
+TOKEN_FIELDS = ("cache_read", "cache_write", "cache_write_5m", "cache_write_1h",
+                "reasoning", "input_audio", "output_audio")
+HARNESS_FIELDS = ("harnesses", "harness_versions", "harness_config_ids")
 LATENCY_METRICS = (
     "agent_runtime_with_cache_adjustment_seconds",
     "cumulative_llm_server_seconds",
@@ -23,13 +28,24 @@ MEAN_TOLERANCE = 1e-4
 # Strings that look like credentials are rejected anywhere free text is allowed.
 SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
     re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{30,}"),
+    re.compile(r"hf_[A-Za-z0-9]{30,}"),
+    re.compile(r"(?i)\bauthorization\s*:\s*(?:bearer|basic)\s+\S+"),
     re.compile(r"AIza[0-9A-Za-z_\-]{30,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 ]
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+
+
+def unique_fields(pairs):
+    """Refuse ambiguous fields, especially duplicate consent choices."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return fields
 
 
 def _num(v):
@@ -62,16 +78,83 @@ def _keys(obj, path, required, optional, errors):
     return True
 
 
+# Match known credential names in private trace structures only. Role names,
+# token measurements and arbitrary words in translated text are not headers.
+_CREDENTIAL_FIELDS = {
+    "authorization", "proxyauthorization", "apikey", "xapikey", "xgoogapikey",
+    "xauthtoken", "xapitoken", "xaccesstoken", "xamzsecuritytoken",
+    "accesstoken", "refreshtoken", "clientsecret", "awssecretaccesskey", "awssessiontoken",
+}
+_HEADER_NAMES = _CREDENTIAL_FIELDS | {"cookie", "setcookie"}
+_HEADER_GROUPS = {"headers", "httpheaders", "requestheaders", "responseheaders", "extraheaders"}
+
+
+def _field_name(key):
+    return key.strip().casefold().replace("_", "").replace("-", "") if isinstance(key, str) else ""
+
+
+def _credential_present(value):
+    if isinstance(value, list):
+        return any(_credential_present(item) for item in value)
+    if not isinstance(value, str):
+        return False
+    text = re.sub(r"^(?:bearer|basic)\s+", "", value.strip().casefold())
+    return text not in {"", "***", "[redacted]", "<redacted>", "[filtered]"}
+
+
+def _sensitive_headers(headers):
+    if isinstance(headers, dict):
+        headers = headers.items()
+    elif isinstance(headers, str):
+        headers = headers.splitlines()
+    elif not isinstance(headers, list):
+        return False
+    # HTTP libraries export maps, ordered pairs or name/value objects.
+    for entry in headers:
+        if isinstance(entry, dict):
+            if _sensitive_headers(entry):  # A list of individual header maps.
+                return True
+            name, value = entry.get("name", entry.get("key")), entry.get("value")
+        elif isinstance(entry, (tuple, list)) and len(entry) == 2:
+            name, value = entry
+        elif isinstance(entry, str):
+            name, _, value = entry.partition(":")
+        else:
+            continue
+        if _field_name(name) in _HEADER_NAMES and _credential_present(value):
+            return True
+    return False
+
+
 def _scan_secrets(value, path, errors):
     if isinstance(value, str):
+        if re.search(r"[\ud800-\udfff]", value):
+            errors.add(path, "must be valid UTF-8 text")
+            return
         for pattern in SECRET_PATTERNS:
-            if pattern.search(value):
+            for match in pattern.finditer(value):
+                # A raw Authorization header may be redacted just like a structured one.
+                name, _, credential = match[0].partition(":")
+                if _field_name(name) == "authorization" and not _credential_present(credential):
+                    continue
                 errors.add(path, "looks like a credential or secret; remove it before sharing")
                 return
     elif isinstance(value, dict):
         for k, v in value.items():
+            if not isinstance(k, str) or re.search(r"[\ud800-\udfff]", k):
+                errors.add(path, "field names must be valid UTF-8 text")
+                continue
             if any(pattern.search(k) for pattern in SECRET_PATTERNS):
                 errors.add(path, "field name looks like a credential or secret")
+                continue
+            if path.startswith("submission.questions_and_responses") and (
+                ".workflow_trace[" in path or ".transcript[" in path
+            ):
+                field = _field_name(k)
+                if ((field in _CREDENTIAL_FIELDS and _credential_present(v))
+                        or (field in _HEADER_GROUPS and _sensitive_headers(v))):
+                    errors.add(path, "remove credential fields before sharing")
+                    continue
             _scan_secrets(v, f"{path}.{k}", errors)
     elif isinstance(value, list):
         for i, v in enumerate(value):
@@ -101,7 +184,169 @@ def _config(obj, path, roles, errors):
     return json.dumps(obj, sort_keys=True)
 
 
-def _datapoints(points, path, num_questions, errors, matrix_mode=False):
+def _metadata(entry):
+    return {k: entry[k] for k in HARNESS_FIELDS if entry.get(k) is not None}
+
+
+def configuration_identity(entry, key="config"):
+    """Canonical serialized assignment, independent of display labels and role order."""
+    config = entry.get(key)
+    metadata = _metadata(entry)
+    return json.dumps([config, metadata] if metadata else config, sort_keys=True, separators=(",", ":"))
+
+
+def trace_part_id(submission_id, index):
+    """The parent and position determine the stable ID used for every retry."""
+    return str(uuid.uuid5(uuid.UUID(submission_id), f"trace-part-{index}"))
+
+
+def trace_parts_match(doc):
+    return all(part == trace_part_id(doc["submission_id"], i) for i, part in enumerate(doc["trace_parts"]))
+
+
+def trace_part_header(document):
+    """Shared fields of private fragments, including the 1.3 to 1.2 projection."""
+    header = {
+        "schema_version": HARNESS_VERSION if document["schema_version"] in (HARNESS_VERSION, TOKEN_VERSION) else SCHEMA_VERSION,
+        "benchmark": document["benchmark"], "created_at": document["created_at"],
+        "consent": {**document["consent"], "numerical_results": False},
+        "run": {k: document["run"][k] for k in ("results_kind", "total_configurations", "evaluated_cells")},
+    }
+    if "run_id" in document:
+        header["run_id"] = document["run_id"]
+    return header
+
+
+class TraceManifest:
+    """Check stored fragments against a validated manifest, one private object at a time."""
+
+    def __init__(self, doc, records):
+        self.header = trace_part_header(doc)
+        self.expected = set(doc["trace_parts"])
+        self.answers = set()
+        self.missing = set()
+        for question in records:
+            for response in question["responses"]:
+                key = self._key(question, response)
+                self.answers.add(key)
+                if response["response"] is None and not (response.get("workflow_trace") or response.get("transcript")):
+                    self.missing.add(key)
+
+    @staticmethod
+    def _key(question, response):
+        return (question["datapoint_index"], question["question"], question.get("reference_answer"),
+                configuration_identity(response), response["response"])
+
+    def accept(self, part):
+        sid = part["submission_id"]
+        if sid not in self.expected or not part.get("questions_and_responses"):
+            return False
+        header = {k: v for k, v in part.items() if k not in ("submission_id", "questions_and_responses")}
+        if header != self.header:
+            return False
+        for question in part["questions_and_responses"]:
+            if not question["responses"]:
+                return False
+            for response in question["responses"]:
+                if "score" in response or not (response.get("transcript") or response.get("workflow_trace")):
+                    return False
+                key = self._key(question, response)
+                if key not in self.answers:
+                    return False
+                self.missing.discard(key)
+        self.expected.remove(sid)
+        return True
+
+    def complete(self):
+        return not self.expected and not self.missing
+
+
+def public_identifier(value):
+    return (_str(value, 1, 200)
+            and all(ch.isalnum() or ch in "._-+:" for ch in value))
+
+
+def public_name(value):
+    return (isinstance(value, str) and bool(value) and value.isprintable()
+            and value.strip() == value and "@" not in value
+            and not re.search(r"(?i)(password|api[_-]?key|secret|token)\s*[:=]", value)
+            and not any(pattern.search(value) for pattern in SECRET_PATTERNS))
+
+
+def _assignment(entry, key, path, roles, errors):
+    config = entry.get(key)
+    if _config(config, path, roles, errors) is None:
+        return None
+    for field in HARNESS_FIELDS:
+        if field not in entry:
+            continue
+        values = entry[field]
+        parent = config if field == "harnesses" else entry.get("harnesses")
+        if not isinstance(values, dict) or not values or not isinstance(parent, dict):
+            errors.add(path, f"{field} requires a non-empty role map and matching harnesses")
+            continue
+        for role, value in values.items():
+            if (role not in parent or not _str(value, 1, 200) or not public_name(value)
+                    or (field != "harnesses" and not public_identifier(value))):
+                errors.add(path, f"invalid {field} identity or role")
+    return configuration_identity(entry, key)
+
+
+def _extensions(doc):
+    return list(HARNESS_FIELDS) if doc.get("schema_version") in (HARNESS_VERSION, TOKEN_VERSION) else []
+
+
+def _has_matrix(doc):
+    return doc.get("schema_version") in (MATRIX_VERSION, TOKEN_VERSION) or (
+        doc.get("schema_version") == HARNESS_VERSION and "matrix" in doc)
+
+
+def token_details_fit(counts, inputs, outputs):
+    """Audio can overlap the other categories. Cache lifetimes are disjoint."""
+    writes = counts.get("cache_write", 0)
+    return (counts.get("cache_write_5m", 0) + counts.get("cache_write_1h", 0) <= writes
+            and counts.get("cache_read", 0) + writes <= inputs
+            and counts.get("input_audio", 0) <= inputs
+            and max(counts.get("reasoning", 0), counts.get("output_audio", 0)) <= outputs)
+
+
+def _token_details(point, path, errors):
+    details = point["token_details"]
+    if not isinstance(details, dict) or not details:
+        errors.add(path, "expected per-model token details")
+        return
+    inputs, outputs = point.get("input_tokens"), point.get("output_tokens")
+    if not isinstance(inputs, dict) or not isinstance(outputs, dict):
+        errors.add(path, "requires per-model token totals")
+        return
+    for model, counts in details.items():
+        p = f"{path}.{model}"
+        if not _int(inputs.get(model)) or not _int(outputs.get(model)):
+            errors.add(p, "missing token totals for this model")
+            continue
+        if not isinstance(counts, dict) or not counts:
+            errors.add(p, "expected a nonempty breakdown")
+            continue
+        if any(k not in TOKEN_FIELDS or not _int(n) or n < 0 for k, n in counts.items()):
+            errors.add(p, "expected known token fields with nonnegative integer counts")
+            continue
+        if not token_details_fit(counts, inputs[model], outputs[model]):
+            errors.add(p, "token detail exceeds its parent total")
+
+
+def _reported_details(calls):
+    # Share only counters. No prompts, call identifiers, timing or raw provider fields.
+    totals = {}
+    for call in calls:
+        details = call.get("token_details") or {}
+        for key in TOKEN_FIELDS:
+            if key in details:
+                model = totals.setdefault(call["model"], {})
+                model[key] = model.get(key, 0) + details[key]
+    return totals
+
+
+def _datapoints(points, path, num_questions, errors, matrix_mode=False, *, token_version=False):
     seen = set()
     scores = []
     if not isinstance(points, list):
@@ -117,8 +362,12 @@ def _datapoints(points, path, num_questions, errors, matrix_mode=False):
         optional = ["input_tokens", "output_tokens"]
         if matrix_mode:
             optional += ["total_input_tokens", "total_output_tokens"]
+        if token_version:
+            optional.append("token_details")
         if not _keys(point, p, required, optional, errors):
             continue
+        if token_version and "token_details" in point:
+            _token_details(point, f"{p}.token_details", errors)
         cost = point.get("deployment_cost_usd")
         if cost is not None and (not _num(cost) or cost < 0):
             errors.add(p, "deployment_cost_usd must be null or a finite number >= 0")
@@ -149,12 +398,42 @@ def _datapoints(points, path, num_questions, errors, matrix_mode=False):
     return scores
 
 
+def _reconcile_receipts(row, path, errors):
+    """Validate present row summaries against the underlying 1.3 observations."""
+    points = row["datapoints"]
+    if not points or not all(isinstance(p, dict) for p in points):
+        return
+    for key in ("input_tokens", "output_tokens"):
+        if key not in row:
+            continue
+        totals = {}
+        for point in points:
+            counts = point.get(key)
+            if not isinstance(counts, dict) or not all(_int(n) for n in counts.values()):
+                errors.add(path, f"{key} requires per-model counts on every datapoint")
+                break
+            for model, count in counts.items():
+                totals[model] = totals.get(model, 0) + count
+        else:
+            if row[key] != totals:
+                errors.add(path, f"{key} does not match the sum of datapoint counts")
+    for field, key in (("cost_usd_per_sample", "deployment_cost_usd"), ("latency_seconds", "latency_seconds")):
+        if field not in row:
+            continue
+        values = [p.get(key) for p in points]
+        if all(_num(v) for v in values):
+            if not _num(row[field]) or not math.isclose(row[field], math.fsum(values) / len(values), abs_tol=1e-12):
+                errors.add(path, f"{field} does not match the datapoint mean")
+        elif row[field] is not None:
+            errors.add(path, f"{field} requires all datapoints to be measured")
+
+
 def _numerical(items, doc, errors):
     path = "numerical_results"
     benchmark, run = doc["benchmark"], doc["run"]
     roles = set(benchmark["roles"]) if isinstance(benchmark.get("roles"), list) else set()
     nq = benchmark["num_questions"] if _int(benchmark.get("num_questions")) else 1
-    matrix_mode = doc.get("schema_version") == MATRIX_VERSION
+    matrix_mode = _has_matrix(doc)
     minimum = 0 if matrix_mode else 1
     if not isinstance(items, list) or not minimum <= len(items) <= MAX_CONFIGS:
         errors.add(path, f"must be a list of 1 to {MAX_CONFIGS} configurations")
@@ -168,9 +447,9 @@ def _numerical(items, doc, errors):
     for i, item in enumerate(items):
         p = f"{path}[{i}]"
         if not _keys(item, p, ["config", "accuracy", "latency_seconds", "num_samples"],
-                     ["label", "cost_usd_per_sample", "input_tokens", "output_tokens", "is_best", "datapoints"], errors):
+                     ["label", "cost_usd_per_sample", "input_tokens", "output_tokens", "is_best", "datapoints"] + _extensions(doc), errors):
             continue
-        key = _config(item.get("config"), f"{p}.config", roles, errors)
+        key = _assignment(item, "config", f"{p}.config", roles, errors)
         if key is not None:
             if key in seen:
                 errors.add(p, "duplicate configuration")
@@ -201,7 +480,10 @@ def _numerical(items, doc, errors):
         if matrix_mode and "datapoints" not in item:
             errors.add(p, "matrix rows require datapoints")
         if "datapoints" in item:
-            scores = _datapoints(item["datapoints"], f"{p}.datapoints", nq, errors, matrix_mode)
+            scores = _datapoints(item["datapoints"], f"{p}.datapoints", nq, errors, matrix_mode,
+                                 token_version=doc.get("schema_version") == TOKEN_VERSION)
+            if doc.get("schema_version") == TOKEN_VERSION and isinstance(item["datapoints"], list):
+                _reconcile_receipts(item, p, errors)
             if isinstance(item["datapoints"], list) and _int(ns) and len(item["datapoints"]) != ns:
                 errors.add(p, "num_samples must equal the number of datapoints")
             if scores and _num(item.get("accuracy")) and abs(sum(scores) / len(scores) - item["accuracy"]) > MEAN_TOLERANCE:
@@ -241,9 +523,9 @@ def _text(items, doc, errors):
             continue
         for j, resp in enumerate(responses):
             rp = f"{p}.responses[{j}]"
-            if not _keys(resp, rp, ["config", "response"], ["score", "transcript", "workflow_trace"], errors):
+            if not _keys(resp, rp, ["config", "response"], ["score", "transcript", "workflow_trace"] + _extensions(doc), errors):
                 continue
-            _config(resp.get("config"), f"{rp}.config", roles, errors)
+            _assignment(resp, "config", f"{rp}.config", roles, errors)
             missing_final = resp.get("response") is None and bool(resp.get("workflow_trace") or resp.get("transcript") or doc.get("trace_parts"))
             if not missing_final and not _str(resp.get("response"), 0, MAX_RESPONSE_TEXT):
                 errors.add(rp, f"response must be at most {MAX_RESPONSE_TEXT} characters")
@@ -293,17 +575,24 @@ def _matrix(doc, errors):
     roles = set(doc["benchmark"]["roles"])
     for i, entry in enumerate(configs):
         path = f"matrix.configurations[{i}]"
-        if not _keys(entry, path, ["id", "roles"], [], errors):
+        if not _keys(entry, path, ["id", "roles"], _extensions(doc), errors):
             continue
         cid = entry.get("id")
         if not _str(cid, 1, 200) or cid in ids:
             errors.add(path, "expected a unique configuration ID")
         else:
             ids.add(cid)
-        key = _config(entry.get("roles"), path, roles, errors)
+        key = _assignment(entry, "roles", path, roles, errors)
         if key in assignments:
             errors.add(path, "duplicate role assignment")
         assignments.add(key)
+    if doc["schema_version"] in (HARNESS_VERSION, TOKEN_VERSION):
+        records = doc.get("questions_and_responses")
+        for question in records if isinstance(records, list) else ():
+            if isinstance(question, dict) and isinstance(question.get("responses"), list):
+                for response in question["responses"]:
+                    if isinstance(response, dict) and configuration_identity(response) not in assignments:
+                        errors.add("questions_and_responses", "configuration is outside the declared axis")
     count = 0
     rows = doc.get("numerical_results")
     if not isinstance(rows, list):
@@ -312,7 +601,7 @@ def _matrix(doc, errors):
     for row in rows:
         if not isinstance(row, dict):
             continue
-        if json.dumps(row.get("config"), sort_keys=True) not in assignments:
+        if configuration_identity(row) not in assignments:
             errors.add("numerical_results", "configuration is outside the declared axis")
         if isinstance(row.get("datapoints"), list):
             count += len(row["datapoints"])
@@ -324,12 +613,12 @@ def validate(doc):
     """Return a list of human-readable problems; an empty list means valid."""
     errors = _Errors()
     top_optional = ["trace_parts", "run_id", "agentopt_version", "numerical_results", "questions_and_responses"]
-    if isinstance(doc, dict) and doc.get("schema_version") == MATRIX_VERSION:
+    if isinstance(doc, dict) and _has_matrix(doc):
         top_optional.append("matrix")
     if not _keys(doc, "submission", ["schema_version", "submission_id", "created_at", "consent", "benchmark", "run"],
                  top_optional, errors):
         return list(errors)
-    if doc.get("schema_version") not in (SCHEMA_VERSION, MATRIX_VERSION):
+    if doc.get("schema_version") not in (SCHEMA_VERSION, MATRIX_VERSION, HARNESS_VERSION, TOKEN_VERSION):
         errors.add("schema_version", "unsupported submission version")
     sid = doc.get("submission_id")
     if not isinstance(sid, str) or not UUID_RE.fullmatch(sid):
@@ -428,7 +717,7 @@ def validate(doc):
 
     if bench_ok and run_ok and "numerical_results" in doc and consent_ok and consent.get("numerical_results") is True:
         _numerical(doc["numerical_results"], doc, errors)
-    if bench_ok and run_ok and doc.get("schema_version") == MATRIX_VERSION:
+    if bench_ok and run_ok and _has_matrix(doc):
         _matrix(doc, errors)
     if bench_ok and "questions_and_responses" in doc and consent_ok and consent.get("questions_and_responses") is True:
         _text(doc["questions_and_responses"], doc, errors)
@@ -456,6 +745,12 @@ def _cost(model_result):
     try:
         from agentopt.model_price import compute_price
     except ImportError:
+        return None
+    points = model_result.get("datapoint_results") or []
+    if points and all("deployment_cost_usd" in p for p in points):
+        costs = [p["deployment_cost_usd"] for p in points]
+        return None if None in costs else math.fsum(costs) / len(points)
+    if not model_result.get("input_tokens") and not model_result.get("output_tokens"):
         return None
     total = compute_price(model_result.get("input_tokens", {}), model_result.get("output_tokens", {}))
     n = len(model_result.get("datapoint_results") or []) or 1
@@ -502,7 +797,10 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
         },
     }
     if matrix_mode:
-        doc["matrix"] = matrix
+        doc["matrix"] = {**matrix, "configurations": [
+            {k: v for k, v in c.items() if k not in HARNESS_FIELDS or v is not None}
+            for c in matrix["configurations"]
+        ]}
     if notice_version:
         doc["consent"]["notice_version"] = notice_version
     if agentopt_version:
@@ -514,10 +812,14 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
     if results.get("objective_mode"):
         doc["run"]["objective_mode"] = results["objective_mode"]
     if share_numbers:
-        doc["run"]["selection_cost_usd"] = results.get("selection_cost")
+        doc["run"]["selection_cost_usd"] = (
+            None if results.get("unmeasured_failed_attempts") else results.get("selection_cost")
+        )
         doc["run"]["selection_wall_time_seconds"] = results.get("selection_wall_time_seconds")
         out = []
         for r, combo in configs:
+            if r["accuracy"] is None:
+                continue
             points = r.get("datapoint_results") or []
             if matrix_mode:
                 if not points:
@@ -527,13 +829,20 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
             else:
                 mean_cost = _cost(r)
             row = {
-                "config": combo, "label": r["model_name"], "accuracy": r["accuracy"],
+                "config": combo, **_metadata(r), "label": r["model_name"], "accuracy": r["accuracy"],
                 "latency_seconds": r["latency_seconds"], "cost_usd_per_sample": mean_cost,
                 "num_samples": len(r.get("datapoint_results") or []) or 1, "is_best": bool(r.get("is_best")),
             }
-            for key in ("input_tokens", "output_tokens"):
-                if key in r:
-                    row[key] = r[key]
+            if len(row["label"]) > 500:
+                del row["label"]
+            if not any(
+                (p.get("input_tokens") == {} and p.get("output_tokens") == {})
+                or any(c.get("prompt_tokens") is None for c in p.get("calls", []))
+                for p in points
+            ):
+                for key in ("input_tokens", "output_tokens"):
+                    if key in r:
+                        row[key] = r[key]
             if include_datapoints and points:
                 row["datapoints"] = []
                 for d in points:
@@ -542,7 +851,13 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
                     if matrix_mode:
                         point["deployment_cost_usd"] = d.get("deployment_cost_usd")
                         keys += ["total_input_tokens", "total_output_tokens"]
-                    point.update({k: d[k] for k in keys if k in d})
+                    if not (d.get("input_tokens") == {} and d.get("output_tokens") == {}) and not any(
+                        c.get("prompt_tokens") is None for c in d.get("calls", [])
+                    ):
+                        point.update({k: d[k] for k in keys if k in d})
+                        if matrix_mode and (details := _reported_details(d.get("calls", []))):
+                            point["token_details"] = details
+                            doc["schema_version"] = TOKEN_VERSION
                     row["datapoints"].append(point)
             out.append(row)
         doc["numerical_results"] = out
@@ -555,6 +870,11 @@ def build(results, *, name, num_questions, description=None, metric=None, share_
                 ]} for record in text_records
             ]
         doc["questions_and_responses"] = text_records
+    if (any(_metadata(row) for row in doc.get("numerical_results", []))
+            or any(_metadata(c) for c in doc.get("matrix", {}).get("configurations", []))
+            or any(_metadata(r) for q in text_records or [] for r in q["responses"])):
+        if doc["schema_version"] != TOKEN_VERSION:
+            doc["schema_version"] = HARNESS_VERSION
     return doc
 
 
@@ -585,7 +905,7 @@ def build_replay(replay):
         points = groups[config["id"]]
         if points:
             rows.append({
-                "combo": config["roles"], "model_name": config["id"], "datapoint_results": points,
+                "combo": config["roles"], **_metadata(config), "model_name": config["id"], "datapoint_results": points,
                 "accuracy": math.fsum(p["score"] for p in points) / len(points),
                 "latency_seconds": math.fsum(p["latency_seconds"] for p in points) / len(points),
             })

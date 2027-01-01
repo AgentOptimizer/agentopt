@@ -402,6 +402,24 @@ def test_atomic_result_write_keeps_existing_file_if_serialization_fails(tmp_path
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_cli_text_only_resume_without_text_skips_file_and_upload(tmp_path, mock_upstream, monkeypatch, caplog):
+    pytest.importorskip("openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "offline-placeholder")
+    monkeypatch.setenv("OPENAI_BASE_URL", mock_upstream.base_url + "/v1")
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(runner, "enqueue_submission", lambda *a, **kw: pytest.fail("Unexpected upload"))
+    monkeypatch.setattr(runner, "resume_pending", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    dataset = tmp_path / "one.jsonl"
+    dataset.write_text(json.dumps({"input": "Capital of France?", "expected": "Paris"}))
+    args = ["--dataset", str(dataset), "--models", "gpt-4o-mini", "--output", str(tmp_path / "result.json")]
+    runner.main([*args, "--no-upload"])
+    resumed = runner.main([*args, "--submission-port", "8765", "--confirm-sharing", "--share-text"])
+    assert resumed.total_evaluations == mock_upstream.request_count == 1
+    assert "Captured text for 0 of 1 completed cells" in caplog.text
+    assert not (tmp_path / "submission.json").exists()
+
+
 def test_sdk_guide_records_each_cell_once_on_reopen(tmp_path, mock_upstream, monkeypatch):
     import sqlite3
     pytest.importorskip("openai")

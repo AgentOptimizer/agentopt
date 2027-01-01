@@ -29,15 +29,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
+import sys
 import threading
+from contextlib import closing
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from mitmproxy.options import Options
+from mitmproxy.certs import CertStore
+from mitmproxy.options import CONF_BASENAME, Options
 from mitmproxy import addons
 from mitmproxy.master import Master
 from mitmproxy.addons.errorcheck import ErrorCheck, ErrorCheckHandler
 
+from ._backend import _publish_public_pem
 from ._mitm_context import session_context
+from ._session_worker import SessionJob
 from .cache import ResponseCache
 from .mitm_addon import AgentoptAddon
 from .providers import ProviderRegistry
@@ -54,6 +61,32 @@ logger = logging.getLogger(__name__)
 _STARTUP_TIMEOUT_SECONDS = 30.0
 # Time to wait for the master's loop to exit on stop().
 _SHUTDOWN_TIMEOUT_SECONDS = 5.0
+
+
+def _initialize_ca(opts: Options) -> None:
+    """Serialize mitmproxy's first CA generation across processes and threads."""
+    directory = Path(opts.confdir).expanduser()
+    public = directory / f"{CONF_BASENAME}-ca-cert.pem"
+
+    def exported():
+        try:
+            return public.stat().st_size > 0
+        except FileNotFoundError:
+            return False
+
+    if exported():
+        return
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # SQLite releases this lock even when the process dies during startup.
+    with closing(sqlite3.connect(directory / ".agentopt-ca.lock")) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        if exported():
+            return
+        store = CertStore.from_store(directory, CONF_BASENAME, opts.key_size)
+        if not exported():
+            # A crash may leave the private store intact but its separate
+            # public export missing. Re-export only the public certificate.
+            _publish_public_pem(public, store.default_ca.to_pem())
 
 
 class _StartupLogCapture:
@@ -193,7 +226,7 @@ class SessionMaster:
 
         self._addon = AgentoptAddon(session, registry, recorder, cache, router=router)
 
-        self._thread: Optional[threading.Thread] = None
+        self._thread: Optional[threading.Thread | SessionJob] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._master: Optional[DumpMaster] = None
         self._port: Optional[int] = None
@@ -217,11 +250,11 @@ class SessionMaster:
             assert self._port is not None
             return self._port
 
-        self._thread = threading.Thread(
-            target=self._run,
-            name=f"agentopt-mitm-{self._session.session_id}",
-            daemon=True,
-        )
+        name = f"agentopt-mitm-{self._session.session_id}"
+        if sys.platform == "win32":
+            self._thread = SessionJob(target=self._run, name=name)
+        else:
+            self._thread = threading.Thread(target=self._run, name=name, daemon=True)
         self._thread.start()
 
         if not self._ready.wait(timeout=_STARTUP_TIMEOUT_SECONDS):
@@ -243,8 +276,18 @@ class SessionMaster:
         self._port = self._port_holder[0]
         return self._port
 
+    def local_listener(self, origin: str) -> int:
+        """Allocate on the master thread so reverse flows share its addon and context."""
+        loop, master = self._loop, self._master
+        if self._cancelled.is_set() or loop is None or master is None or not loop.is_running():
+            raise RuntimeError("Model proxy session is no longer active")
+        future = asyncio.run_coroutine_threadsafe(
+            self._addon.routes.open(origin, master.addons.get("proxyserver")), loop,
+        )
+        return future.result(timeout=_STARTUP_TIMEOUT_SECONDS)
+
     def stop(self) -> None:
-        """Signal the master to exit and join the thread."""
+        """Signal the master to exit and wait for this session to finish."""
         self._cancelled.set()
         master = self._master
         if master is not None:
@@ -289,6 +332,7 @@ class SessionMaster:
                 # console log noise.
                 ssl_insecure=False,
             )
+            _initialize_ca(opts)
             master = DumpMaster(opts, loop=loop, errorcheck=errorcheck)
             self._master = master
             if self._cancelled.is_set():
@@ -327,6 +371,8 @@ class SessionMaster:
                         task.cancel()
                     if pending:
                         self._loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                    if self._addon.routes.ports:
+                        self._loop.run_until_complete(self._addon.routes.close())
                     self._loop.run_until_complete(self._loop.shutdown_asyncgens())
                     self._loop.run_until_complete(self._loop.shutdown_default_executor(timeout=_SHUTDOWN_TIMEOUT_SECONDS))
                     self._loop.close()

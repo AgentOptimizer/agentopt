@@ -74,11 +74,11 @@ AgentOpt caches at the HTTP level:
 
 | Property | Detail |
 |:---------|:-------|
-| **Cache key** | SHA-256 of the full URL, routed request body (including response format), and selected provider and content-negotiation headers |
+| **Cache key** | SHA-256 of the full URL, routed request body (including response format), request headers except transport and per-attempt metadata, and the harness identity when present |
 | **In-memory** | Thread-safe dict, always active |
 | **On disk** | Optional SQLite database, flushed by background thread |
 
-When the same prompt hits the same model, the cached response is returned instantly — preserving the original latency measurement for fair comparisons.
+When an eligible request matches the [cache key](caching.md), AgentOpt returns the stored response and preserves the original latency measurement for fair comparisons.
 
 !!! example "Cache savings in practice"
     If two model combinations share the same planner model, the planner call for each datapoint is identical and hits the cache. With 9 combinations and 3 planner models, you only pay for 3 unique planner calls per datapoint — not 9.

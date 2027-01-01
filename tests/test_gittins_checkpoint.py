@@ -1,19 +1,157 @@
 """Checkpoint recovery uses local agents only; no provider requests."""
 
+import asyncio
+import json
 import os
 import sqlite3
 import subprocess
 import sys
+import time
+from fractions import Fraction
 
 import pytest
 
-from agentopt.model_selection.checkpoint import EvaluationCheckpoint
+from agentopt.model_selection.checkpoint import CheckpointError, CheckpointInUseError, EvaluationCheckpoint
 from tests.test_gittins import make_selector
 
 
 def cells(result):
     return {(row.model_name, dp.datapoint_index): dp
             for row in result.results for dp in row.datapoint_results}
+
+
+@pytest.mark.parametrize("interrupt", [asyncio.CancelledError, KeyboardInterrupt])
+def test_interruption_preserves_manual_charge_and_excludes_failed_text(tmp_path, interrupt):
+    from agentopt import ModelHarnessPair, ModelSelector, SharingOptions, current_evaluation, record_trace_event
+    from agentopt.workflow_trace import existing_output_directory
+    from tests.test_gittins import RecordingTracker
+
+    path = tmp_path / "interrupt.db"
+    calls = []
+
+    class Agent:
+        def __init__(self, models):
+            pass
+
+        async def run(self, question):
+            calls.append(question)
+            current_evaluation().report_usage("call", model="m", cost_usd=.025)
+            if len(calls) == 1:
+                record_trace_event({"event": "attempt", "message": "first private attempt"})
+                raise interrupt("interrupted")
+            return "ok"
+
+    selector = ModelSelector(agent=Agent, models={"solver": [ModelHarnessPair("m", "local")]},
+                             dataset=[("q", "ok")], eval_fn=lambda *_: 1, checkpoint_path=path,
+                             checkpoint_id="interrupt", max_search_cost_usd=.1, upload=False,
+                             sharing=SharingOptions(True, True), tracker=RecordingTracker())
+    with existing_output_directory(tmp_path):
+        with pytest.raises(interrupt):
+            selector.select_best(show_ui=False, parallel=False)
+        failed = selector.failed_attempt_results().build_submission(name="Failure")
+        assert "first private attempt" in json.dumps(failed)
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT charge, unmeasured FROM failed_attempts").fetchall() == [("1/40", 0)]
+            assert "first private attempt" not in "".join(db.iterdump())
+        resumed = selector.select_best(show_ui=False, parallel=False)
+    assert len(calls) == 2 and resumed.selection_cost == pytest.approx(.05)
+    assert resumed.unmeasured_failed_attempts == 0 and resumed.total_evaluations == 1
+    assert selector.failed_attempt_results() is None
+    assert "first private attempt" not in json.dumps(resumed.build_submission(name="Resumed"))
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_cancelling_live_sync_worker_keeps_charge_as_lower_bound(tmp_path, monkeypatch, parallel):
+    from threading import Event
+
+    from agentopt import ModelHarnessPair, ModelSelector, current_evaluation
+    from agentopt.workflow_trace import existing_output_directory
+    from tests.test_gittins import RecordingTracker
+
+    path = tmp_path / "thread.db"
+    calls = []
+    cancelled = Event()
+
+    class Agent:
+        def __init__(self, models):
+            pass
+
+        def run(self, question):
+            calls.append(question)
+            current_evaluation().report_usage("call", model="m", cost_usd=.025)
+            loop.call_soon_threadsafe(owner.cancel)
+            assert cancelled.wait(5)
+            return "ok"
+
+    selector = ModelSelector(agent=Agent, models={"solver": [ModelHarnessPair("m", "local")]},
+                             dataset=[("q1", "ok"), ("q2", "ok")], eval_fn=lambda *_: 1, checkpoint_path=path,
+                             checkpoint_id="thread", max_search_cost_usd=.1, upload=False, tracker=RecordingTracker())
+    evaluate = selector._evaluate_cell
+    owner = loop = None
+
+    async def wrap(*args):
+        nonlocal owner, loop
+        owner, loop = asyncio.current_task(), asyncio.get_running_loop()
+        try:
+            return await evaluate(*args)
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr(selector, "_evaluate_cell", wrap)
+    with existing_output_directory(tmp_path):
+        with pytest.raises(asyncio.CancelledError):
+            selector.select_best(parallel=parallel, show_ui=False, warm_start_max_concurrent=2)
+        resumed = selector.select_best(parallel=parallel, show_ui=False, warm_start_max_concurrent=2)
+    assert len(calls) == 1 and resumed.selection_cost == pytest.approx(.025)
+    assert resumed.unmeasured_failed_attempts == 1 and resumed.stop_reason == "search_cost_unknown"
+
+
+def test_cancel_outer_adaptive_batch_retains_each_inflight_receipt_once(tmp_path, monkeypatch):
+    from agentopt import ModelHarnessPair, ModelSelector, current_evaluation
+    from agentopt.workflow_trace import existing_output_directory
+    from tests.test_gittins import RecordingTracker
+
+    path = tmp_path / "gather.db"
+    calls = []
+    interrupted = True
+    batch = None
+
+    class Agent:
+        def __init__(self, models):
+            pass
+
+        async def run(self, question):
+            calls.append(question)
+            current_evaluation().report_usage("call", model="m", cost_usd=.025)
+            if interrupted and len(calls) > 2:
+                if len(calls) == 4:
+                    batch.cancel()
+                await asyncio.sleep(2)
+            return "ok"
+
+    selector = ModelSelector(agent=Agent, models={"solver": [ModelHarnessPair("m", "local")]},
+                             dataset=[(str(i), "ok") for i in range(4)], eval_fn=lambda *_: 1,
+                             checkpoint_path=path, checkpoint_id="gather", batch_size=2,
+                             max_search_cost_usd=.5, upload=False, tracker=RecordingTracker())
+    pull = selector._pull
+
+    async def wrap(*args, **kwargs):
+        nonlocal batch
+        batch = asyncio.current_task()
+        return await pull(*args, **kwargs)
+
+    monkeypatch.setattr(selector, "_pull", wrap)
+    with existing_output_directory(tmp_path):
+        with pytest.raises(asyncio.CancelledError):
+            selector.select_best(parallel=True, show_ui=False)
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT COUNT(*) FROM cells").fetchone() == (2,)
+            assert db.execute("SELECT charge, unmeasured FROM failed_attempts").fetchall() == [("1/40", 0)] * 2
+        interrupted = False
+        for _ in range(2):
+            result = selector.select_best(parallel=True, show_ui=False)
+            assert len(calls) == 6 and result.total_evaluations == 4
+            assert result.selection_cost == pytest.approx(.15)
 
 
 @pytest.mark.parametrize("report_latency", [False, True])
@@ -157,6 +295,99 @@ def test_concurrent_run_is_rejected_and_lock_released(tmp_path):
                 pytest.fail("Must not acquire a second lock")
     with EvaluationCheckpoint(path, lambda *_: "identity", limits=(1, None)) as journal:
         assert journal.saved_cells == 0
+
+
+def test_killed_writer_rolls_back_only_uncommitted_attempt_and_releases_lock(tmp_path):
+    path = tmp_path / "writer.sqlite3"
+    ready = tmp_path / "lineage"
+    script = r'''
+import os, sys
+from fractions import Fraction
+from pathlib import Path
+from agentopt.model_selection.checkpoint import EvaluationCheckpoint
+with EvaluationCheckpoint(sys.argv[1], lambda *_: "identity", limits=(1, None)) as journal:
+    lineage = journal.submission_run_id()
+    journal.save_failed_attempt("committed", Fraction(1, 3), True)
+    journal.db.execute("BEGIN IMMEDIATE")
+    journal.db.execute("DELETE FROM failed_attempts")
+    journal.db.execute("DELETE FROM submission_lineage")
+    Path(sys.argv[2]).write_text(lineage)
+    if sys.stdin.buffer.read(1) == b"X":
+        os._exit(73)
+'''
+    command = [sys.executable, "-c", script, str(path), str(ready)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as worker:
+        try:
+            for _ in range(600):
+                if ready.is_file() and ready.stat().st_size == 36:
+                    break
+                assert worker.poll() is None
+                time.sleep(.1)
+            else:
+                pytest.fail("Writer did not start its transaction")
+            with pytest.raises(CheckpointInUseError):
+                with EvaluationCheckpoint(path, lambda *_: "identity", limits=(1, None)):
+                    pytest.fail("Second process acquired a busy checkpoint")
+            # A Windows venv can spawn a launcher that exits before the
+            # writer when killed. Crash the actual writer without cleanup
+            # and let the launcher wait for it to release its OS handles.
+            worker.communicate(input=b"X", timeout=10)
+            assert worker.returncode == 73
+        finally:
+            if worker.poll() is None:
+                worker.kill()
+                worker.wait(timeout=10)
+    with EvaluationCheckpoint(path, lambda *_: "identity", limits=(1, None)) as journal:
+        assert journal.submission_run_id() == ready.read_text()
+        assert journal.failed_spend == Fraction(1, 3)
+        assert journal.unmeasured_attempts == 1
+
+
+@pytest.fixture(scope="module")
+def checkpoint_with_failed_attempt(tmp_path_factory):
+    path = tmp_path_factory.mktemp("journal") / "source.sqlite3"
+    selector, _ = make_selector(count=2, checkpoint_path=path, checkpoint_id="workflow")
+    selector.select_best(show_ui=False, parallel=False, on_update=lambda _: False)
+    with EvaluationCheckpoint(path, selector._identity_for_limits, limits=(selector.cell_cap, None)) as journal:
+        journal.save_failed_attempt("retry", Fraction(1, 3), True)
+    return path.read_bytes()
+
+
+def test_legacy_decimal_failed_attempt_survives_reopen(tmp_path):
+    path = tmp_path / "decimal.sqlite3"
+    with EvaluationCheckpoint(path, lambda *_: "identity", limits=(1, None)) as journal:
+        journal.save_failed_attempt("decimal", .125, False)
+        journal.save_failed_attempt("small", 1e-7, False)
+    with EvaluationCheckpoint(path, lambda *_: "identity", limits=(1, None)) as journal:
+        assert journal.failed_spend == Fraction("0.1250001")
+        assert journal.unmeasured_attempts == 0
+
+
+@pytest.mark.parametrize("damage", [
+    "PRAGMA user_version=4",
+    "DELETE FROM failed_attempts",
+    "UPDATE failed_attempts SET charge='1e500'",
+    "UPDATE failed_attempts SET charge='1' || hex(zeroblob(200))",
+    "DELETE FROM submission_lineage",
+    "UPDATE submission_lineage SET uuid='private bad value'",
+    "INSERT INTO metadata SELECT 2, identity, cell_cap, max_spend FROM metadata",
+    """UPDATE cells SET data='{"charge":0,' || substr(data, 2) WHERE batch=1""",
+    """UPDATE cells SET data='{"shared_text":["q","a"],"workflow_trace":[{}],' || substr(data, 2) WHERE batch=1""",
+    """UPDATE cells SET data='{"shared_text":["q","a"],"workflow_trace":[{"event":"retry","x":NaN}],' || substr(data, 2) WHERE batch=1""",
+    """UPDATE cells SET data='{"datapoint":{"score":"private bad value"}}' WHERE batch=1""",
+])
+def test_damaged_checkpoint_refuses_resume_before_dispatch(tmp_path, damage, checkpoint_with_failed_attempt):
+    path = tmp_path / "broken.sqlite3"
+    options = dict(count=2, checkpoint_path=path, checkpoint_id="workflow")
+    path.write_bytes(checkpoint_with_failed_attempt)
+    with sqlite3.connect(path) as db:
+        db.execute(damage)
+    original = path.read_bytes()
+    resumed, tracker = make_selector(**options)
+    with pytest.raises(CheckpointError) as exc:
+        resumed.select_best(show_ui=False, parallel=False)
+    assert "private bad value" not in str(exc.value)
+    assert not tracker.records and path.read_bytes() == original
 
 
 def test_hard_process_exit_preserves_cell_inside_incomplete_batch(tmp_path):

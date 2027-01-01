@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .submission_format import MATRIX_VERSION
+from .submission_format import MATRIX_VERSION, HARNESS_VERSION, TOKEN_VERSION, configuration_identity
 from .submission_projection import explorer_run
 
 
@@ -18,9 +18,9 @@ def read_explorer_runs(database, *, public=False):
         records = db.execute("""
             SELECT result_json FROM submissions
             WHERE json_extract(result_json, '$.consent.numerical_results') = 1
-              AND json_extract(result_json, '$.schema_version') = ?
+              AND json_extract(result_json, '$.schema_version') IN (?, ?, ?)
             ORDER BY received_at DESC, submission_id
-        """, (MATRIX_VERSION,))
+        """, (MATRIX_VERSION, HARNESS_VERSION, TOKEN_VERSION))
         groups = {}
         hidden = set()
         runs = []
@@ -39,14 +39,16 @@ def read_explorer_runs(database, *, public=False):
             # runs measured the same cells, or whether a shared cell changed.
             axes = json.dumps([doc["benchmark"], doc["matrix"]], sort_keys=True)
             key = (lineage, axes)
-            cells = frozenset((tuple(sorted(row["config"].items())),
+            cells = frozenset((configuration_identity(row),
                                json.dumps(point, sort_keys=True))
                               for row in doc["numerical_results"] for point in row.get("datapoints", []))
             previous = groups.setdefault(key, [])
-            if any(cells <= other for other, _ in previous):
+            # Match the hosted receiver's deterministic UUID tie-break even if
+            # a bucket rebuild visits identical snapshots in a different order.
+            if any(cells < other or (cells == other and run["id"] < prior["id"]) for other, prior in previous):
                 continue
-            hidden.update(prior["id"] for other, prior in previous if other < cells)
-            previous[:] = [(other, prior) for other, prior in previous if not other < cells]
+            hidden.update(prior["id"] for other, prior in previous if other <= cells)
+            previous[:] = [(other, prior) for other, prior in previous if not other <= cells]
             previous.append((cells, run))
             runs.append(run)
         return [r for r in runs if r["id"] not in hidden]

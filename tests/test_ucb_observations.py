@@ -103,6 +103,11 @@ def test_original_question_score_and_usage(tmp_path, partial_failure):
             for d in payload["results"][0]["datapoint_results"]] == expected
     if partial_failure:
         assert result.stop_reason == "evaluation_failed"
+        # The failed attempt was billed but has no scored cell.
+        assert result.selection_cost == pytest.approx(sum(r["input_tokens"] + 2*r["output_tokens"]
+                                                          for r in requests) / 1e6)
+        assert result.results[0].input_tokens == {"metered": sum(calls[q]["input_tokens"]
+                                                                for q in expected_questions)}
 
 
 @pytest.mark.parametrize("case,count,slots,timeouts,retries,limit,expected_cells,known,unknown", [

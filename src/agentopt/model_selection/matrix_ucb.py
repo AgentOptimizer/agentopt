@@ -47,8 +47,8 @@ def _resolve_observation_budget_fraction(
             raise ValueError("sample_fraction must be in the range (0, 1].")
         return min(1.0, s)
     o = float(observation_budget_fraction)
-    if o <= 0:
-        raise ValueError("observation_budget_fraction must be positive")
+    if not math.isfinite(o) or o <= 0:
+        raise ValueError("observation_budget_fraction must be positive and finite")
     return min(1.0, o)
 
 
@@ -115,7 +115,7 @@ def _build_model_results(
     all_combos: List[Dict[str, ModelCandidate]],
     cell_data: Dict[Tuple[int, int], Tuple[float, float, Optional[float], str]],
     n_datapoints: int,
-    *, preserve_cell_indices: bool = False, allow_missing_usage: bool = False,
+    *, preserve_cell_indices: bool = False,
 ) -> List[ModelResult]:
     all_results: List[ModelResult] = []
     for combo_idx, combo in enumerate(all_combos):
@@ -138,7 +138,6 @@ def _build_model_results(
                 selector._build_combo_result(
                     combo_name, scores, latencies, dp_ids, costs=costs, combo=combo,
                     datapoint_indices=indices if preserve_cell_indices else None,
-                    allow_missing_usage=allow_missing_usage,
                 )
             )
 
@@ -251,6 +250,8 @@ class MatrixUCBModelSelector(BaseModelSelector):
             max_search_cost_usd=max_search_cost_usd, sharing=sharing,
         )
         self.a = float(a)
+        if not math.isfinite(self.a):
+            raise ValueError("a must be finite")
         self.observation_budget_fraction = _resolve_observation_budget_fraction(
             observation_budget_fraction, sample_fraction,
         )
@@ -277,7 +278,7 @@ class MatrixUCBModelSelector(BaseModelSelector):
     def _selection_cost_so_far(self) -> Optional[float]:
         # A transport error has no measured tokens. Sum the billed calls,
         # including known charges from evaluations which failed to score.
-        records = self._tracker.get_records()[self._selection_record_offset:]
+        records = self._records()[self._selection_record_offset:]
         return self._cost_of_selection_records(
             r for r in records if not getattr(r, "request_not_sent", False)
             and not self._charge_unknown(r)
@@ -311,12 +312,10 @@ class MatrixUCBModelSelector(BaseModelSelector):
 
         sem = asyncio.Semaphore(mc)
         unmeasured_attempts = 0
-        record_cursor = self._selection_record_offset
 
         def snapshot():
             return UCBSelectionResults(
-                results=_build_model_results(self, all_combos, cell_data, n_datapoints, preserve_cell_indices=True,
-                                             allow_missing_usage=self._search_cost_limit is not None),
+                results=_build_model_results(self, all_combos, cell_data, n_datapoints, preserve_cell_indices=True),
                 unmeasured_failed_attempts=unmeasured_attempts,
             )
 
@@ -363,16 +362,14 @@ class MatrixUCBModelSelector(BaseModelSelector):
                 *[_one(int(ci), int(di)) for ci, di in zip(combo_row, dp_row)],
                 return_exceptions=True,
             )
-            # Each scheduled cell occurs once per batch. Count SDK retries
-            # together, but count a fresh attempt in a later batch separately.
-            records = self._tracker.get_records()
-            new_records = records[record_cursor:]
-            unmeasured_attempts += len({r.data_id for r in new_records if self._charge_unknown(r)})
-            unmeasured_usage = {r.data_id for r in new_records if getattr(r, "usage_unavailable", False)}
-            record_cursor = len(records)
-            for res in outs:
+            # A manual cell can precede a proxy cell. The merged ledger is
+            # not append-only, so group by attempt ID instead of slicing by length.
+            records = self._records()[self._selection_record_offset:]
+            unmeasured_attempts = len(self._unmetered | {r.data_id for r in records if self._charge_unknown(r)})
+            unmeasured_usage = self._unmetered | {r.data_id for r in records if getattr(r, "usage_unavailable", False)}
+            for arm, res in zip(combo_row, outs):
                 if isinstance(res, Exception):
-                    logger.warning("Matrix UCB async cell error: %s", res)
+                    logger.warning("Matrix UCB async cell error: %s", self._failure_message(all_combos[arm], res))
                     continue
                 combo_i, dp_i, sc, lat, ids = res
                 if ids and ids[0] in unmeasured_usage and self._search_cost_limit is not None:
@@ -707,9 +704,9 @@ class MatrixUCBLRFModelSelector(BaseModelSelector):
                 *[_one(int(ci), int(di)) for ci, di in zip(combos, dps)],
                 return_exceptions=True,
             )
-            for res in outs:
+            for arm, res in zip(combos, outs):
                 if isinstance(res, Exception):
-                    logger.warning("Matrix UCB-LRF async cell error: %s", res)
+                    logger.warning("Matrix UCB-LRF async cell error: %s", self._failure_message(all_combos[arm], res))
                     continue
                 combo_i, dp_i, sc, lat, ids = res
                 costs = self._observe_combo(sc, lat, ids) if sc else []

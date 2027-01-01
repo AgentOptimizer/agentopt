@@ -15,6 +15,34 @@ def tracker():
     t.stop()
 
 
+def test_tls_without_sni_only_uses_registered_ip_and_port():
+    from types import SimpleNamespace
+    from agentopt.proxy.mitm_addon import AgentoptAddon
+    from agentopt.proxy.providers import ProviderRegistry
+
+    registry = ProviderRegistry()
+    registry.register("local", "https://127.0.0.1:9443/v1", ("/v1/messages",))
+    registry.register("v6", "https://[::1]/v1", ("/v1/messages",))
+    registry.register("plain", "http://127.0.0.2:9443", ("/v1/messages",))
+    addon = AgentoptAddon(None, registry, None)
+
+    def tunnel(address, sni=None):
+        server = SimpleNamespace(address=address, peername=("127.0.0.1", 9443))
+        data = SimpleNamespace(client_hello=SimpleNamespace(sni=sni), context=SimpleNamespace(server=server),
+                               ignore_connection=False)
+        addon.tls_clienthello(data)
+        return data.ignore_connection
+
+    assert not tunnel(("127.0.0.1", 9443))
+    assert not tunnel(("::1", 443))
+    assert tunnel(("127.0.0.1", 443))
+    assert tunnel(("127.0.0.2", 9443))
+    assert tunnel(("127.0.0.3", 9443))
+    assert tunnel(("example.invalid", 9443))
+    assert tunnel(("127.0.0.1", 9443), "example.invalid")
+    assert tunnel(None)
+
+
 def test_register_provider_adds_hostname_to_intercept_set(tracker):
     """register_provider should extend both the provider registry and
     the CONNECT intercept set."""

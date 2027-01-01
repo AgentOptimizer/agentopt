@@ -47,6 +47,7 @@ nav:
     - Overview: getting-started/index.md
     - Installation: getting-started/installation.md
     - Quick Start: getting-started/quickstart.md
+    - Model and Harness Search: getting-started/model-harness.md
     - Run Your Benchmark: getting-started/your-benchmark.md
   - Docs:
     - Overview: overview.md

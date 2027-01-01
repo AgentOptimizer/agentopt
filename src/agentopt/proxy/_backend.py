@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
+import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
@@ -68,18 +70,29 @@ def _ensure_ca_bundle() -> str:
             "Has any SessionMaster started yet?"
         )
 
-    ca_mtime = _MITMPROXY_CA_CERT.stat().st_mtime
-    if _AGENTOPT_BUNDLE.exists() and _AGENTOPT_BUNDLE.stat().st_mtime >= ca_mtime:
-        return str(_AGENTOPT_BUNDLE)
+    return _publish_ca_bundle(_AGENTOPT_BUNDLE, _MITMPROXY_CA_CERT.read_bytes())
 
-    with open(certifi.where(), "rb") as f:
-        system_pem = f.read()
-    with open(_MITMPROXY_CA_CERT, "rb") as f:
-        mitm_pem = f.read()
 
-    # Append rather than prepend so existing trust roots take precedence.
-    _AGENTOPT_BUNDLE.write_bytes(system_pem + b"\n" + mitm_pem)
-    return str(_AGENTOPT_BUNDLE)
+_bundle_lock = threading.Lock()
+
+
+def _publish_ca_bundle(dest: Path, ca_pem: bytes) -> str:
+    """Atomically publish the complete trust bundle, repairing interrupted writes."""
+    return _publish_public_pem(dest, Path(certifi.where()).read_bytes() + b"\n" + ca_pem)
+
+
+def _publish_public_pem(dest: Path, expected: bytes) -> str:
+    with _bundle_lock:
+        if dest.exists() and dest.read_bytes() == expected:
+            return str(dest)
+        temp = tempfile.NamedTemporaryFile(dir=dest.parent, prefix=f".{dest.name}.", delete=False)
+        try:
+            with temp:
+                temp.write(expected)
+            os.replace(temp.name, dest)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+    return str(dest)
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +143,7 @@ class _Backend(ABC):
         combo_id: Optional[str] = None,
         agent_id: Optional[str] = None,
         router: Optional["Router"] = None,
+        cache_scope: Optional[str] = None,
     ):
         """Return a context manager that yields a :class:`SessionInfo`.
 

@@ -1,6 +1,8 @@
 """Read visible assistant text from supported provider responses."""
 import json
 
+from .usage import sse_events
+
 
 def _blocks(value):
     if isinstance(value, str):
@@ -24,6 +26,8 @@ def model_inputs(body):
 def assistant_text(body):
     if not isinstance(body, dict):
         return ""
+    if isinstance(body.get("response"), dict):
+        body = body["response"]
     choices = body.get("choices")
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         msg = choices[0].get("message") or choices[0].get("delta") or {}
@@ -51,15 +55,16 @@ def streamed_text(raw):
     if raw.lstrip().startswith(b"["):
         try:
             chunks = json.loads(raw)
-        except (UnicodeError, ValueError):
+        except (ValueError, RecursionError):
             return ""
         return "".join(assistant_text(chunk) for chunk in chunks)
     parts = []
-    for line in raw.splitlines():
-        if line.startswith(b"data:"):
-            try:
-                chunk = json.loads(line[5:])
-            except (UnicodeError, ValueError):
-                continue
+    final = ""
+    for chunk in sse_events(raw):
+        if chunk == "[DONE]":
+            break
+        if isinstance(chunk, dict) and chunk.get("type") in ("response.completed", "response.incomplete"):
+            final = assistant_text(chunk)
+        else:
             parts.append(assistant_text(chunk))
-    return "".join(parts)
+    return "".join(parts) or final

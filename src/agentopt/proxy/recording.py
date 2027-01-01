@@ -13,12 +13,13 @@ recording semantics, not of either transport.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from datetime import datetime, timezone
 from typing import Optional, Set
-from urllib.parse import urlparse
+from urllib.parse import unquote_plus, urlparse, urlsplit
 
-from .models import CallRecord
+from .models import CallRecord, http_success
 from .output_text import streamed_text
 from .session import SessionInfo, SessionManager
 from .usage import (
@@ -26,9 +27,37 @@ from .usage import (
     UsageExtractionError,
     extract_usage,
     extract_usage_streaming,
+    provider_error_without_receipt,
 )
 
 logger = logging.getLogger(__name__)
+
+
+_CREDENTIAL_PARAMS = frozenset({
+    "key", "apikey", "xapikey", "xgoogapikey", "token", "apitoken", "accesstoken",
+    "authtoken", "refreshtoken", "xauthtoken", "xapitoken", "xaccesstoken",
+    "authorization", "clientsecret", "signature", "sig", "password",
+    "xamzcredential", "xamzsecuritytoken", "xamzsignature", "xgoogcredential", "xgoogsignature",
+})
+
+
+def _record_url(url: str) -> str:
+    """Redact credentials only on the ledger copy, preserving routing and cache keys."""
+    parts = urlsplit(url)
+
+    def scrub(query):
+        fields = []
+        for entry in query.split("&"):
+            key, sep, value = entry.partition("=")
+            name = unquote_plus(key).strip().casefold().replace("-", "").replace("_", "")
+            if value and name in _CREDENTIAL_PARAMS:
+                value = "[REDACTED]"
+            fields.append(key + sep + value)
+        return "&".join(fields)
+
+    safe = parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1],
+                          query=scrub(parts.query), fragment=scrub(parts.fragment))
+    return url if safe == parts else safe.geturl()
 
 
 class Recorder:
@@ -59,7 +88,7 @@ class Recorder:
         error: Optional[str] = None,
         request_not_sent: bool = False,
     ) -> bool:
-        """Add a call to the session and return whether its usage was measured.
+        """Add a call to the session and return whether its response can be cached.
 
         ``response_body`` is ``None`` only on the connection-failure path,
         where the caller already supplied an ``error`` message.  On any
@@ -69,19 +98,31 @@ class Recorder:
         """
         usage = None
         parse_err: Optional[str] = None
+        model = request_body_json.get("model")
+        if not isinstance(model, str) or not model.strip() or not model.isprintable():
+            # GenerateContent requests place the chosen model in the URL.
+            # modelVersion can be missing or be a dated provider snapshot.
+            match = re.search(r"/models/([\w.-]+):(?:streamGenerateContent|generateContent)/?$",
+                              urlparse(request_url).path)
+            model = match[1] if match else None
 
+        provider_failed = False
         if response_body is not None:
+            sse = is_streaming and not response_body.lstrip().startswith((b"[", b"{"))
             try:
-                if is_streaming and status_code == 200 and not response_body.lstrip().startswith(b"["):
+                if sse:
                     usage = extract_usage_streaming(
-                        response_body, request_body_json, request_url,
+                        response_body, {**request_body_json, "model": model}, request_url,
+                        interrupted=status_code == 0,
                     )
                 else:
-                    usage = extract_usage(response_body, request_model=request_body_json.get("model"))
+                    usage = extract_usage(response_body, request_model=model)
+                provider_failed = usage.provider_failed
             except UsageExtractionError as exc:
                 parse_err = str(exc)
+                if http_success(status_code):
+                    provider_failed = provider_error_without_receipt(response_body, sse=sse)
 
-        model: Optional[str] = request_body_json.get("model")
         prompt_tokens = 0
         completion_tokens = 0
         resp_body_for_record: dict = {}
@@ -91,20 +132,23 @@ class Recorder:
             completion_tokens = usage.completion_tokens
             resp_body_for_record = usage.response_body
 
-        record_error = error
+        success = http_success(status_code)
+        record_error = error or (None if success else f"HTTP {status_code}")
         # Surface token-extraction failures on otherwise-successful calls
         # loudly — silent zeros mask real proxy gaps.
-        if usage is None and status_code == 200 and not error and parse_err is not None:
-            record_error = (
-                f"agentopt proxy could not extract token usage: {parse_err}. "
-                f"URL={request_url}"
-            )
-            self._maybe_warn(request_url, parse_err, model)
+        if usage is None and success and not error:
+            parse_err = parse_err or "response body was empty"
+            host = urlparse(request_url).hostname or "<unknown>"
+            record_error = f"agentopt proxy could not extract token usage for {host}: {parse_err}"
+            self._maybe_warn(host, parse_err)
             if not model:
                 model = PARSE_FAILED_MODEL
         elif not model:
             model = "unknown"
 
+        ledger_url = _record_url(request_url)
+        if record_error and ledger_url != request_url:
+            record_error = record_error.replace(request_url, ledger_url)
         self._sm.add_record(
             session.session_id,
             CallRecord(
@@ -112,14 +156,17 @@ class Recorder:
                 combo_id=session.combo_id,
                 agent_id=session.agent_id,
                 model=model,
+                token_details=usage.token_details if usage else {},
+                usage_measured=usage is not None,
+                provider_failed=provider_failed,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 latency_seconds=latency_seconds,
-                request_url=request_url,
+                request_url=ledger_url,
                 request_body=request_body_json,
                 response_body=resp_body_for_record,
                 output_text=(streamed_text(response_body) or None)
-                if response_body and status_code == 200 and (is_streaming or response_body.lstrip().startswith(b"["))
+                if response_body and success and (is_streaming or response_body.lstrip().startswith(b"["))
                 else None,
                 timestamp=datetime.now(timezone.utc).isoformat(),
                 cached=cached,
@@ -128,18 +175,15 @@ class Recorder:
                 request_not_sent=request_not_sent,
             ),
         )
-        return usage is not None
+        return usage is not None and usage.cacheable
 
-    def _maybe_warn(self, request_url: str, reason: str, model: Optional[str],) -> None:
-        host = urlparse(request_url).hostname or request_url
+    def _maybe_warn(self, host: str, reason: str) -> None:
         with self._lock:
             if host in self._stream_warned_hosts:
                 return
             self._stream_warned_hosts.add(host)
         logger.warning(
-            "agentopt: %s call to %s succeeded but token usage could not be "
-            "extracted — %s",
-            model or "<unknown>",
-            request_url,
+            "agentopt: call to %s succeeded but token usage could not be extracted — %s",
+            host,
             reason,
         )

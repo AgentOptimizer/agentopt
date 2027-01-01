@@ -16,6 +16,10 @@
     {% endif %}
     <label class="md-header__button md-icon" for="__search" aria-label="Search">{% include ".icons/material/magnify.svg" %}</label>
     {% include "partials/search.html" %}
-    <a href="{{ config.repo_url }}" class="ao-git md-icon" aria-label="AgentOpt on GitHub">{% include ".icons/fontawesome/brands/github.svg" %}<span>GitHub</span></a>
+    {# Material populates the repository facts from GitHub and caches them for the session. #}
+    <a href="{{ config.repo_url }}" class="ao-git md-source" data-md-component="source" aria-label="AgentOpt on GitHub">
+      <span class="ao-git-icon md-icon" aria-hidden="true">{% include ".icons/fontawesome/brands/github.svg" %}</span>
+      <div class="md-source__repository"><span class="ao-git-label">GitHub</span></div>
+    </a>
   </nav>
 </header>

@@ -1,5 +1,6 @@
 ---
 date: 2026-11-30
+slug: why-your-agent-needs-a-model-combo-optimizer-not-just-a-model
 description: How to compare planner and solver combinations on your own tasks and choose a configuration within your deployment budget.
 template: project-blog-post.html
 authors:
@@ -18,7 +19,7 @@ categories:
   - Pareto Recommendation
 ---
 
-# Why Your Agent Needs a Model Combo Optimizer, Not Just a Model
+# Why Your Agent Needs a Model Combo Optimizer, Not Just a Model
 
 **Project Leads (v0.2):** Qian Xie and Yueli He
 

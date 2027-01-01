@@ -20,8 +20,15 @@ body{font-family:"Segoe UI Variable","Segoe UI",Arial,sans-serif;font-variant-nu
 .ao-links a{height:70px;color:var(--muted);font-weight:550;white-space:nowrap;border-bottom:2px solid transparent}
 .ao-links a:hover,.ao-git:hover,.ao-links [aria-current=page]{color:var(--violet)}
 .ao-links [aria-current=page]{border-color:var(--violet)}
-.ao-git{font-size:15px;line-height:1.2;font-weight:600;margin-left:12px}
+.ao-top .ao-git{display:flex;flex:none;color:var(--ink);font-size:15px;line-height:1.2;font-weight:600;margin-left:12px;white-space:nowrap}
+.ao-top .ao-git:hover{color:var(--violet)}
+.ao-top .ao-git-icon{color:inherit}
 .ao-git svg{width:20px;height:20px}
+.ao-git .md-source__repository{display:flex;align-items:center;gap:8px;margin:0;max-width:none;overflow:visible;font:inherit}
+.ao-git .md-source__facts{width:auto;margin:0;overflow:visible;opacity:1;font:inherit}
+.ao-git .md-source__fact:not(.md-source__fact--stars){display:none}
+.ao-git .md-source__fact--stars{display:flex;align-items:center;gap:4px;overflow:visible}
+.ao-git .md-source__fact--stars::before{width:16px;height:16px;margin:0}
 .md-header.ao-top .md-search__form{border-radius:9px}
 /* A filtered header confines the fixed search overlay to the height of the header. */
 [data-md-toggle=search]:checked ~ .md-header.ao-top{backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -41,9 +48,9 @@ body{font-family:"Segoe UI Variable","Segoe UI",Arial,sans-serif;font-variant-nu
 .ao-top label[for=__drawer]{display:none}
 .md-search:not(:focus-within) .md-search__form{background:var(--wash)}
 }
-@media(max-width:76.234375em){.ao-git span{display:none}.ao-links{margin-left:12px;gap:19px}}
+@media(max-width:76.234375em){.ao-git .ao-git-label{display:none}.ao-links{margin-left:12px;gap:19px}}
 @media(min-width:1024px) and (max-width:1150px){.ao-top .md-search__inner{width:9rem}.ao-links{gap:16px;margin-left:6px}.ao-top .md-header__inner{gap:6px;padding:0 14px}}
-@media(max-width:1023px){.ao-links{display:none}.ao-top .md-header__inner{min-height:60px;padding:0 10px;gap:0}.ao-logo{font-size:21px}.ao-git{margin:0 8px}.ao-top label[for=__drawer]{display:block}}
+@media(max-width:1023px){.ao-links{display:none}.ao-top .md-header__inner{min-height:60px;padding:0 10px;gap:0}.ao-logo{font-size:21px}.ao-top .ao-git{margin:0 8px}.ao-top label[for=__drawer]{display:block}}
 @media(max-width:76.23em){.md-sidebar--primary[hidden]{display:block}.md-sidebar--primary{background:var(--surface)}}
 .md-typeset .ao-intro{position:relative;text-align:center;padding:clamp(34px,4.4vw,68px) 0 clamp(26px,3vw,46px);border-bottom:1px solid var(--rule)}
 body[data-md-color-scheme=default]:has(.ao-intro){--md-default-bg-color:#faf9f7}
@@ -170,7 +177,9 @@ body[data-md-color-scheme=slate]:has(.ao-intro){--md-default-bg-color:var(--ao-b
 @media(min-width:851px){.md-typeset:has(#fr-app)>h1{font-size:42px;margin-bottom:8px}}
 @media(min-width:960px){.md-header.ao-top .md-search .md-search__form{background-color:var(--wash);border-radius:8px}}
 .md-typeset .ao-route[hidden]{display:none!important}
-@media(max-width:390px){.ao-top .ao-git{margin:0 3px}.ao-logo{font-size:20px}.ao-tabs button{font-size:14px}}
+@media(max-width:390px){.ao-top .ao-git{margin:0 3px;gap:5px}.ao-logo{font-size:20px}.ao-tabs button{font-size:14px}}
+
+@media(max-width:360px){.ao-top .md-header__inner{padding:0 5px}.ao-top .md-header__button{padding:.3rem}.ao-logo{gap:4px}.ao-logo img{width:28px;height:28px}}
 
 /* The header handles site navigation. Keep the desktop rail local to the current section. */
 @media (min-width:76.25em) {

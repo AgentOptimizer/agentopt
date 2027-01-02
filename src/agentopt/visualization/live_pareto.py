@@ -96,7 +96,7 @@ class LiveParetoPlot:
                  total_combinations: int | None = None,
                  algorithm: str | None = None, objective_mode: str = "multi",
                  show_window: bool = True, stop_event: Event | None = None,
-                 score_bounds: tuple[float, float] | None = None):
+                 score_bounds: tuple[float, float] | None = None, offline_replay: bool = False):
         try:
             import matplotlib.pyplot as plt
             from matplotlib.font_manager import fontManager
@@ -114,6 +114,7 @@ class LiveParetoPlot:
                 raise ValueError("score_bounds must be finite with upper > lower")
         self._configured_score_bounds = self._score_bounds = score_bounds
         self.scalar = objective_mode == "single"
+        self._offline_replay = offline_replay
         self._estimates_full_dataset_score = not self.scalar or warm_total is not None
         self._best = None
         self._score_history = []
@@ -188,7 +189,8 @@ class LiveParetoPlot:
         self.status_text = self.figure.text(.96, .942, "", ha="right", color=MINT, fontsize=FONT_MEDIUM,
                                             fontfamily=self.font, weight="bold")
         self.metric_values = []
-        for x, label in ((.04, "EVALUATED CELLS"), (.355, "EVALUATION SPEND"), (.67, "MEAN SCORE" if self.scalar else "PARETO RECOMMENDATIONS")):
+        spend_label = "HISTORICAL SPEND" if offline_replay else "EVALUATION SPEND"
+        for x, label in ((.04, "EVALUATED CELLS"), (.355, spend_label), (.67, "MEAN SCORE" if self.scalar else "PARETO RECOMMENDATIONS")):
             self.figure.add_artist(FancyBboxPatch((x, .759), .29, .103, transform=self.figure.transFigure,
                 boxstyle="round,pad=0.006,rounding_size=0.012", facecolor=PANEL, edgecolor=EDGE, linewidth=.8, zorder=0))
             heading = self.figure.text(x+.018, .832, label, color=MUTED, fontsize=FONT_MEDIUM, fontfamily=self.font)
@@ -214,6 +216,8 @@ class LiveParetoPlot:
         footer_y, button_height = .065, .059
         if not self.scalar:
             self.figure.text(.085, footer_y + button_height / 2,
+                             "Offline replay · No API calls or uploads\nSpend = historical cost of the tasks sampled"
+                             if offline_replay else
                              "Spend = cumulative evaluation cost\nDeployment cost = USD per 1,000 queries",
                              va="center", linespacing=1.25, color=MUTED, fontsize=FONT_MEDIUM,
                              fontfamily=self.font)
@@ -399,12 +403,12 @@ class LiveParetoPlot:
             self._scroll_to(self._legend_offset + .09 * step)
 
     def _frontier_point(self, rec):
-        """Display conservative estimates in USD per 1k queries and in the scorer's domain."""
+        """Display conservative estimates in the chart's units and the scorer's domain."""
         score = rec.conservative_accuracy
         if self._score_bounds is not None:
             low, high = self._score_bounds
             score = min(high, max(low, score))
-        return rec.conservative_cost_usd * 1000, score
+        return rec.conservative_cost_usd * (1 if self._offline_replay else 1000), score
 
     def _place_groups(self, scale, occupied):
         """Group coincident displayed points, independently of the zoom level."""
@@ -779,7 +783,8 @@ class LiveParetoPlot:
             ax.spines[side].set_color(EDGE)
         ax.tick_params(colors=MUTED, labelsize=FONT_MEDIUM, length=0, pad=8)
         ax.xaxis.set_major_formatter(FuncFormatter(_cost_tick))
-        ax.set_xlabel("Estimated deployment cost · USD / 1,000 queries", color=MUTED, fontsize=FONT_MEDIUM, labelpad=13, fontfamily=self.font)
+        unit = "task" if self._offline_replay else "1,000 queries"
+        ax.set_xlabel(f"Estimated deployment cost · USD / {unit}", color=MUTED, fontsize=FONT_MEDIUM, labelpad=13, fontfamily=self.font)
         ax.set_ylabel("Estimated quality",
                       color=MUTED, fontsize=FONT_MEDIUM, labelpad=12, fontfamily=self.font)
         for label in ax.get_xticklabels() + ax.get_yticklabels():
@@ -803,7 +808,9 @@ class LiveParetoPlot:
         ax.clear()
         ax.set(xlim=(0, 1), ylim=(0, 1))
         ax.set_axis_off()
-        ax.add_patch(FancyBboxPatch((.002, .035), .996, .963, transform=ax.transAxes,
+        # Leave room below the fourth two-line pair, including its selection outline.
+        panel_bottom = .004 if self._offline_replay else .035
+        ax.add_patch(FancyBboxPatch((.002, panel_bottom), .996, .998 - panel_bottom, transform=ax.transAxes,
             boxstyle="round,pad=0,rounding_size=0.025", facecolor=PANEL, edgecolor=EDGE))
         heading = f"{len(self._active_group)} combinations" if self._active_group else "Recommended combinations"
         ax.text(.055, .913, heading, color=TEXT, fontsize=15,
@@ -909,7 +916,8 @@ class LiveParetoPlot:
                     price = f"${cost:.3g}" if cost < .001 else f"${cost:.3f}"
                     conservative = self._estimates_full_dataset_score and recommendation.observed_samples < self.total_questions
                     label = "Estimated quality" if conservative else "Mean quality"
-                    detail = f"{label} {score:.3f}  ·  {price} / 1k  ·  {recommendation.observed_samples}/{self.total_questions} tested"
+                    unit = "task" if self._offline_replay else "1k"
+                    detail = f"{label} {score:.3f}  ·  {price} / {unit}  ·  {recommendation.observed_samples}/{self.total_questions} tested"
                 ax.text(.135, bottom+.026, detail,
                         color=detail_color, fontsize=10, fontfamily=self.font)
                 for artist in (card, *ax.texts[first_text:]):

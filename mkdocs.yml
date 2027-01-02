@@ -90,6 +90,7 @@ extra:
 extra_css:
   - stylesheets/extra.css
   - stylesheets/frontiers.css
+  - stylesheets/frontiers-local.css
   - stylesheets/site.css
 
 extra_javascript:
@@ -97,6 +98,7 @@ extra_javascript:
   - javascripts/selection.js
   - javascripts/vendor/delaunator/delaunator.js
   - javascripts/frontiers.js
+  - javascripts/frontiers-local.js
 
 markdown_extensions:
   - pymdownx.snippets:

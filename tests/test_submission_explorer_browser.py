@@ -598,3 +598,48 @@ def test_submitted_run_links_restore_selection_and_retry():
             assert page.locator('[data-sort="quality"]').get_attribute("aria-pressed") == "true"
         finally:
             browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("AGENTOPT_TEST_BROWSER") != "1", reason="requires Playwright and Chromium")
+def test_local_results_file_is_read_in_the_browser_and_bad_files_are_explained(tmp_path):
+    from playwright.sync_api import sync_playwright
+
+    root = Path(__file__).resolve().parents[1]
+    docs = root / "docs"
+    example = root / "examples/submission/submission.numbers-only.example.json"
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"a": 1}')
+    text_only = tmp_path / "text-only.json"
+    doc = json.loads(example.read_text())
+    doc["consent"]["numerical_results"] = False
+    text_only.write_text(json.dumps(doc))
+    benchmark = dict(id="demo", name="Demo", group="Benchmarks", roles=["model"], questions=1, models=["A"],
+                     metric="Quality", latency=False, frontier=[0], configs=[["1", [0], .5, 1]])
+    requests = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.environ.get("AGENTOPT_BROWSER_CHANNEL") or None)
+        try:
+            p = browser.new_page(viewport={"width": 1250, "height": 950})
+            p.set_default_timeout(5000)
+            p.on("request", lambda r: requests.append(r.url) if r.url.startswith("http") else None)
+            p.set_content('<div id="fr-local"><input type="file"><p class="fr-local-msg"></p></div>'
+                          '<div id="fr-app"></div><script id="ao-measurements" type="application/json">'
+                          + json.dumps({"benchmarks": [benchmark]}) + '</script>')
+            p.add_style_tag(path=docs / "stylesheets/frontiers.css")
+            p.add_script_tag(path=docs / "javascripts/vendor/delaunator/delaunator.js")
+            p.add_script_tag(path=docs / "javascripts/frontiers.js")
+            p.add_script_tag(path=docs / "javascripts/frontiers-local.js")
+            p.wait_for_selector("#fr-app[data-ready]")
+            message = p.locator(".fr-local-msg")
+            p.set_input_files("#fr-local input", bad)
+            message.filter(has_text="does not look like an AgentOpt submission").wait_for()
+            p.set_input_files("#fr-local input", text_only)
+            message.filter(has_text="no numerical results").wait_for()
+            p.set_input_files("#fr-local input", example)
+            message.filter(has_text="Showing submission.numbers-only.example.json").wait_for()
+            assert "Example QA benchmark" in p.locator("#dataset-picker option:checked").inner_text()
+            assert "4 assignments" in p.locator("#bmeta").inner_text()
+            assert p.locator(".fi").count() >= 1
+            assert requests == []  # the file is never sent anywhere
+        finally:
+            browser.close()

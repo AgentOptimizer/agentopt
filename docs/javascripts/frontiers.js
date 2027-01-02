@@ -1070,6 +1070,16 @@
   Promise.resolve().then(() => embedded ? JSON.parse(embedded.textContent) : loadJSON(root.dataset.src)).then(function (data) {
     if (dead) return;
     D = data; populatePicker();
+    // Runs loaded from a local file (frontiers-local.js) are added to the picker and selected.
+    root.addEventListener('ao:add-run', function (e) {
+      var run = e.detail;
+      if (dead || !validRun(run)) return showStatus('This file has incomplete chart data.');
+      addRuns({benchmarks: [run]});
+      stopRetry();
+      location.hash = slug(run.id);
+    });
+    root.dataset.ready = '1';
+    root.dispatchEvent(new Event('ao:ready'));
     root.querySelectorAll('#viewbar button').forEach(function (btn) { btn.addEventListener('click', function () { setMode(btn.dataset.mode); }); });
     root.querySelectorAll('#sortbar button').forEach(function (btn) { btn.addEventListener('click', function () { setOrder(btn.dataset.sort); }); });
     root.style.setProperty('--explorer-header', headerHeight() + 'px');

@@ -1,0 +1,116 @@
+<svg width="380" height="210" style="display:block;width:100%;height:auto" font-family="inherit" font-size="13" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="-20 0 380 210" role="img" aria-label="Quality and deployment cost per 1,000 queries for 100 configurations. The line joins the 15 true frontier configurations. Purple circles show recommendations.">
+<text transform="translate(-4 102) rotate(-90)" text-anchor="middle">Mean F1 (%)</text>
+<line x1="42.00" y1="172.00" x2="347.00" y2="172.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="176.0" text-anchor="end" class="">0</text>
+<line x1="42.00" y1="129.00" x2="347.00" y2="129.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="133.0" text-anchor="end" class="">25</text>
+<line x1="42.00" y1="86.00" x2="347.00" y2="86.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="90.0" text-anchor="end" class="">50</text>
+<line x1="42.00" y1="43.00" x2="347.00" y2="43.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="47.0" text-anchor="end" class="">75</text>
+<text x="56.38" y="189" text-anchor="middle" class="">$0.1</text>
+<text x="190.16" y="189" text-anchor="middle" class="">$1</text>
+<text x="323.93" y="189" text-anchor="middle" class="">$10</text>
+<text x="195" y="207" text-anchor="middle" class="">Cost per 1,000 queries (USD, log scale)</text>
+<polyline points="63.77,92.43 65.54,91.68 66.07,91.66 67.01,90.87 94.13,90.84 94.72,79.44 113.07,78.69 121.56,55.93 122.38,53.99 125.83,53.51 142.64,53.33 163.35,51.53 164.17,48.45 268.74,48.15 271.25,43.58" fill="none" stroke="currentColor" stroke-opacity=".65" stroke-width="1.5"/>
+<circle cx="270.02" cy="126.43" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="317.80" cy="97.11" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="248.20" cy="101.48" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="237.46" cy="101.32" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="238.47" cy="109.85" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="238.69" cy="101.19" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="239.86" cy="101.13" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="237.60" cy="100.64" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="280.13" cy="95.47" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="235.45" cy="91.62" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.80" cy="117.35" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.57" cy="117.46" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.54" cy="117.04" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.72" cy="117.16" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.75" cy="118.31" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.75" cy="118.31" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="275.98" cy="108.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="335.21" cy="51.67" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="235.85" cy="64.56" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="210.21" cy="62.00" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="212.86" cy="77.86" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="213.14" cy="61.94" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="212.36" cy="60.71" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="207.33" cy="62.35" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="271.58" cy="49.45" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="200.37" cy="57.12" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="263.17" cy="116.24" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="340.10" cy="44.26" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="205.33" cy="59.48" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="144.18" cy="60.38" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="153.79" cy="77.36" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="156.04" cy="55.08" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.96" cy="50.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="262.45" cy="126.20" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="340.26" cy="46.41" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="210.52" cy="63.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="144.90" cy="66.79" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="154.44" cy="77.72" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="154.46" cy="55.84" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="143.31" cy="57.65" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="264.80" cy="116.64" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="340.71" cy="47.99" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="206.69" cy="62.45" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="148.41" cy="65.70" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="157.55" cy="78.90" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="157.55" cy="54.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="226.91" cy="61.73" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="311.31" cy="60.90" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="183.48" cy="67.34" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="142.53" cy="62.99" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="147.83" cy="70.87" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="147.83" cy="60.32" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="151.15" cy="65.10" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="139.04" cy="65.06" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="241.36" cy="52.29" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="127.22" cy="62.48" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="205.37" cy="78.65" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="286.07" cy="75.92" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="159.12" cy="84.26" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="119.38" cy="87.44" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="119.48" cy="79.30" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="123.02" cy="82.27" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="110.15" cy="85.84" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="220.93" cy="73.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="89.97" cy="91.88" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=GPT-5.6 Luna + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="141.15" cy="91.80" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=GPT-5.6 Luna + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="75.41" cy="91.72" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=GPT-5.6 Luna + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="161.94" cy="53.84" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=Ministral 3 8B + solver=gpt-oss-120b, recommended in 1 of 20 runs</title></circle>
+<circle cx="147.10" cy="54.41" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=Qwen3 Next 80B A3B + solver=gpt-oss-20b, recommended in 1 of 20 runs</title></circle>
+<circle cx="67.12" cy="90.99" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=GPT-5.6 Luna + solver=Qwen3 Next 80B A3B, recommended in 1 of 20 runs</title></circle>
+<circle cx="67.29" cy="91.65" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=GPT-5.6 Luna + solver=gpt-oss-120b, recommended in 1 of 20 runs</title></circle>
+<circle cx="142.64" cy="53.33" r="4.4" stroke="currentColor" stroke-width="1" fill="#c0aeeb"><title>planner=Ministral 3 8B + solver=gpt-oss-20b, recommended in 6 of 20 runs</title></circle>
+<circle cx="268.74" cy="48.15" r="4.4" stroke="currentColor" stroke-width="1" fill="#c0aeeb"><title>planner=Qwen3 Next 80B A3B + solver=DeepSeek R1, recommended in 6 of 20 runs</title></circle>
+<circle cx="125.83" cy="53.51" r="4.4" stroke="currentColor" stroke-width="1" fill="#baa5e7"><title>planner=Qwen3 Next 80B A3B + solver=GPT-5.6 Luna, recommended in 7 of 20 runs</title></circle>
+<circle cx="121.56" cy="55.93" r="4.4" stroke="currentColor" stroke-width="1" fill="#b39de4"><title>planner=Ministral 3 8B + solver=GPT-5.6 Luna, recommended in 8 of 20 runs</title></circle>
+<circle cx="163.35" cy="51.53" r="4.4" stroke="currentColor" stroke-width="1" fill="#b39de4"><title>planner=Qwen3 32B + solver=gpt-oss-120b, recommended in 8 of 20 runs</title></circle>
+<circle cx="94.13" cy="90.84" r="4.4" stroke="currentColor" stroke-width="1" fill="#ad95e0"><title>planner=GPT-5.6 Luna + solver=DeepSeek R1, recommended in 9 of 20 runs</title></circle>
+<circle cx="122.38" cy="53.99" r="4.4" stroke="currentColor" stroke-width="1" fill="#a68cdd"><title>planner=Qwen3 32B + solver=GPT-5.6 Luna, recommended in 10 of 20 runs</title></circle>
+<circle cx="113.07" cy="78.69" r="4.4" stroke="currentColor" stroke-width="1" fill="#a68cdd"><title>planner=gpt-oss-20b + solver=Ministral 3 8B, recommended in 10 of 20 runs</title></circle>
+<circle cx="271.25" cy="43.58" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=Qwen3 32B + solver=DeepSeek R1, recommended in 18 of 20 runs</title></circle>
+<circle cx="164.17" cy="48.45" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=Qwen3 Next 80B A3B + solver=gpt-oss-120b, recommended in 18 of 20 runs</title></circle>
+<circle cx="94.72" cy="79.44" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=gpt-oss-20b + solver=GPT-5.6 Luna, recommended in 18 of 20 runs</title></circle>
+<circle cx="66.07" cy="91.66" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=GPT-5.6 Luna + solver=Ministral 3 8B, recommended in 18 of 20 runs</title></circle>
+<circle cx="67.01" cy="90.87" r="4.4" stroke="currentColor" stroke-width="1" fill="#6d42be"><title>planner=GPT-5.6 Luna + solver=Qwen3 32B, recommended in 19 of 20 runs</title></circle>
+<circle cx="65.54" cy="91.68" r="4.4" stroke="currentColor" stroke-width="1" fill="#6d42be"><title>planner=GPT-5.6 Luna + solver=gpt-oss-20b, recommended in 19 of 20 runs</title></circle>
+<circle cx="63.77" cy="92.43" r="4.4" stroke="currentColor" stroke-width="1" fill="#6d42be"><title>planner=GPT-5.6 Luna + solver=GPT-5.6 Luna, recommended in 19 of 20 runs</title></circle>
+</svg>

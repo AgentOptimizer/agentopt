@@ -1,0 +1,1938 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Find the right LLM models for your AI agents">
+      
+      
+      
+        <link rel="canonical" href="https://agentoptimizer.github.io/agentopt/">
+      
+      
+      
+        <link rel="next" href="benchmark-results/frontiers/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="assets/logo-icon-transparent.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Home - AgentOpt</title>
+      
+    
+    
+      <link rel="stylesheet" href="assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="stylesheets/frontiers.css">
+    
+      <link rel="stylesheet" href="stylesheets/site.css">
+    
+    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#agentopt-in-action" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      <header class="md-header ao-top" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Main">
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Menu"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></label>
+    <a href="." class="ao-logo" aria-label="AgentOpt home" data-md-component="logo"><img width="34" height="34" src="assets/logo-icon-transparent.png" alt="">AgentOpt</a>
+    <div class="ao-links">
+      
+        
+        
+        <a href="benchmark-results/frontiers/">Pareto Explorer</a>
+      
+        
+        
+        <a href="getting-started/">Getting Started</a>
+      
+        
+        
+        <a href="overview/">Docs</a>
+      
+        
+        
+        <a href="blog/2026/11/30/why-your-agent-needs-a-model-combo-optimizer-not-just-a-model/">Blog</a>
+      
+        
+        
+        <a href="research/">Resources</a>
+      
+    </div>
+    <div class="md-header__title" data-md-component="header-title"><div class="md-header__ellipsis"><div class="md-header__topic">AgentOpt</div><div class="md-header__topic">Home</div></div></div>
+    
+      <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    <label class="md-header__button md-icon" for="__search" aria-label="Search"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg></label>
+    <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    <a href="https://github.com/AgentOptimizer/agentopt" class="ao-git md-source" data-md-component="source" aria-label="AgentOpt on GitHub">
+      <span class="ao-git-icon md-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg></span>
+      <div class="md-source__repository"><span class="ao-git-label">GitHub</span></div>
+    </a>
+  </nav>
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+                
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" hidden>
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="." title="AgentOpt" class="md-nav__button md-logo" aria-label="AgentOpt" data-md-component="logo">
+      
+  <img src="assets/logo-full-text-transparent-dark-v2.png" alt="logo">
+
+    </a>
+    AgentOpt
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/AgentOptimizer/agentopt" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    AgentOptimizer/agentopt
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="." class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#agentopt-in-action" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AgentOpt in action
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#watch-the-demo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Watch the demo
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-should-agentopt-choose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How should AgentOpt choose?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How should AgentOpt choose?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#i-want-one-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        I want one configuration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#i-want-to-compare-trade-offs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        I want to compare trade-offs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="benchmark-results/frontiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pareto Explorer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="getting-started/installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="getting-started/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="getting-started/your-benchmark/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run Your Benchmark
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Docs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core Concepts
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Core Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="concepts/workflow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How It Works
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="concepts/algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model Selection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="concepts/cost-and-latency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cost and Latency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="concepts/caching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Response Caching
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="examples/openai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenAI SDK
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="examples/langchain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LangChain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="examples/crewai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CrewAI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="examples/llamaindex/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LlamaIndex
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="api/selectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ModelSelector
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="api/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="api/tracker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tracker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="api/router/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Router (under development)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Advanced
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="concepts/how-it-works/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tracking Internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="api/proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interception Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="concepts/parallelism/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parallel Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="api/benchmark-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark Settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="submission-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Submission Format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="data-sharing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data Sharing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="blog/2026/11/30/why-your-agent-needs-a-model-combo-optimizer-not-just-a-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Resources
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Resources
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="research/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="benchmark-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark Results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="demo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Demo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+                
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" hidden>
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#agentopt-in-action" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AgentOpt in action
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#watch-the-demo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Watch the demo
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-should-agentopt-choose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How should AgentOpt choose?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How should AgentOpt choose?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#i-want-one-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        I want one configuration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#i-want-to-compare-trade-offs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        I want to compare trade-offs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+  
+
+
+
+  
+  
+
+
+<section id="find-the-right-models-for-your-agents-choose-your-trade-off" class="ao-intro ao-legacy-target">
+<canvas id="ao-hero-canvas" aria-hidden="true"></canvas>
+<div class="ao-pitch">
+<p class="ao-support">AgentOpt is supported by <a href="https://daplab.cs.columbia.edu/">DAPLab at Columbia University</a>.</p>
+<h1>Choose the right models for your agent.</h1>
+<p class="ao-lede">Compare quality and cost across model combinations on your own benchmark.</p>
+<div class="ao-shortcuts">
+<a class="ao-btn" href="getting-started/">Get Started <span aria-hidden="true">→</span></a>
+<a href="benchmark-results/frontiers/">Explore Pareto Frontiers <span aria-hidden="true">↗</span></a>
+</div>
+<nav class="ao-resources" aria-label="Project resources">
+  <div class="ao-papers">
+    <span class="ao-reports">
+      <a href="https://arxiv.org/abs/2612.17228"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8zM14 3v5h5M9 12h6m-6 4h4"/></svg>Technical Report v0.2</a>
+      <span aria-hidden="true">/</span>
+      <a href="https://arxiv.org/abs/2604.06296" aria-label="Technical Report v0.1">v0.1</a>
+    </span>
+    <a href="https://arxiv.org/abs/2610.26676"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5zM6 11v6q6 4 12 0v-6M22 9v7"/></svg>Algorithm Paper</a>
+  </div>
+  <div class="ao-community">
+    <a href="#watch-the-demo"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/></svg>Watch demo</a>
+    <a href="blog/2026/11/30/why-your-agent-needs-a-model-combo-optimizer-not-just-a-model/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H4v16h16v-8M9 15l1-4 9-9 3 3-9 9z"/></svg>Blog</a>
+    <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v10q0 2-2 2h-9l-6 4v-4q-1 0-1-2V6q0-2 2-2zM8 9h8m-8 4h5"/></svg>Join Slack</a>
+  </div>
+</nav>
+</div>
+</section>
+
+<h2 id="agentopt-in-action">AgentOpt in action<a class="headerlink" href="#agentopt-in-action" title="Permanent link">&para;</a></h2>
+<figure class="ao-overview">
+<div class="ao-chart-grid">
+<section class="ao-chart-panel">
+<h3>HotpotQA search cost</h3>
+<p class="ao-chart-summary"><strong>84.1%</strong> lower evaluation spend</p>
+<svg width="380" height="210" style="display:block;width:100%;height:auto" font-family="inherit" font-size="13" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="-20 0 380 210" role="img" aria-label="Evaluation spending across 20 runs. Error bar shows two standard errors.">
+<text transform="translate(-4 102) rotate(-90)" text-anchor="middle">Evaluation cost (USD)</text>
+<line x1="39.00" y1="172.00" x2="349.00" y2="172.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="176.0" text-anchor="end" class="">0</text>
+<line x1="39.00" y1="128.00" x2="349.00" y2="128.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="132.0" text-anchor="end" class="">20</text>
+<line x1="39.00" y1="84.00" x2="349.00" y2="84.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="88.0" text-anchor="end" class="">40</text>
+<line x1="39.00" y1="40.00" x2="349.00" y2="40.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="32" y="44.0" text-anchor="end" class="">60</text>
+<rect x="84" y="34.32" width="62" height="137.68" fill="currentColor" fill-opacity=".42"/>
+<text x="115" y="26.32" text-anchor="middle" font-weight="bold">$62.58</text>
+<text x="115" y="194" text-anchor="middle" class="">Exhaustive search</text>
+<rect x="238" y="150.16" width="62" height="21.84" fill="var(--md-accent-fg-color, #9f98f0)"/>
+<line x1="269.00" y1="145.39" x2="269.00" y2="154.93" stroke="currentColor" stroke-width="1.8"/>
+<line x1="264.00" y1="145.39" x2="274.00" y2="145.39" stroke="currentColor" stroke-width="1.8"/>
+<line x1="264.00" y1="154.93" x2="274.00" y2="154.93" stroke="currentColor" stroke-width="1.8"/>
+<text x="269" y="137.39" text-anchor="middle" font-weight="bold">$9.93</text>
+<text x="269" y="194" text-anchor="middle" class="">CC-Gittins</text>
+</svg>
+
+<p class="ao-chart-note">Mean across 20 runs. Error bar shows ±2 standard errors.</p>
+</section>
+<section class="ao-chart-panel">
+<h3>Recommended configurations</h3>
+<p class="ao-chart-summary"><strong>64.33%</strong> recall · <strong>97.66%</strong> precision</p>
+<svg width="380" height="210" style="display:block;width:100%;height:auto" font-family="inherit" font-size="13" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="-20 0 380 210" role="img" aria-label="Quality and deployment cost per 1,000 queries for 100 configurations. The line joins the 15 true frontier configurations. Purple circles show recommendations.">
+<text transform="translate(-4 102) rotate(-90)" text-anchor="middle">Mean F1 (%)</text>
+<line x1="42.00" y1="172.00" x2="347.00" y2="172.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="176.0" text-anchor="end" class="">0</text>
+<line x1="42.00" y1="129.00" x2="347.00" y2="129.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="133.0" text-anchor="end" class="">25</text>
+<line x1="42.00" y1="86.00" x2="347.00" y2="86.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="90.0" text-anchor="end" class="">50</text>
+<line x1="42.00" y1="43.00" x2="347.00" y2="43.00" stroke="currentColor" stroke-opacity=".16"/>
+<text x="34" y="47.0" text-anchor="end" class="">75</text>
+<text x="56.38" y="189" text-anchor="middle" class="">$0.1</text>
+<text x="190.16" y="189" text-anchor="middle" class="">$1</text>
+<text x="323.93" y="189" text-anchor="middle" class="">$10</text>
+<text x="195" y="207" text-anchor="middle" class="">Cost per 1,000 queries (USD, log scale)</text>
+<polyline points="63.77,92.43 65.54,91.68 66.07,91.66 67.01,90.87 94.13,90.84 94.72,79.44 113.07,78.69 121.56,55.93 122.38,53.99 125.83,53.51 142.64,53.33 163.35,51.53 164.17,48.45 268.74,48.15 271.25,43.58" fill="none" stroke="currentColor" stroke-opacity=".65" stroke-width="1.5"/>
+<circle cx="270.02" cy="126.43" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="317.80" cy="97.11" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="248.20" cy="101.48" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="237.46" cy="101.32" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="238.47" cy="109.85" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="238.69" cy="101.19" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="239.86" cy="101.13" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="237.60" cy="100.64" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="280.13" cy="95.47" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="235.45" cy="91.62" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Haiku 4.5 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.80" cy="117.35" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.57" cy="117.46" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.62" cy="117.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.54" cy="117.04" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.72" cy="117.16" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.75" cy="118.31" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="324.75" cy="118.31" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Claude Opus 4.6 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="275.98" cy="108.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="335.21" cy="51.67" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="235.85" cy="64.56" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="210.21" cy="62.00" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="212.86" cy="77.86" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="213.14" cy="61.94" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="212.36" cy="60.71" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="207.33" cy="62.35" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="271.58" cy="49.45" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="200.37" cy="57.12" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Kimi K2.5 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="263.17" cy="116.24" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="340.10" cy="44.26" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="205.33" cy="59.48" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="144.18" cy="60.38" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="153.79" cy="77.36" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="156.04" cy="55.08" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.96" cy="50.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Ministral 3 8B + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="262.45" cy="126.20" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="340.26" cy="46.41" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="210.52" cy="63.03" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="144.90" cy="66.79" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="154.44" cy="77.72" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="154.46" cy="55.84" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="143.31" cy="57.65" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 32B + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="264.80" cy="116.64" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="340.71" cy="47.99" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="206.69" cy="62.45" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="148.41" cy="65.70" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="157.55" cy="78.90" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="157.55" cy="54.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=Qwen3 Next 80B A3B + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="226.91" cy="61.73" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="311.31" cy="60.90" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="183.48" cy="67.34" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="142.53" cy="62.99" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="147.83" cy="70.87" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="147.83" cy="60.32" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="151.15" cy="65.10" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="139.04" cy="65.06" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="241.36" cy="52.29" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="127.22" cy="62.48" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-120b + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="205.37" cy="78.65" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="286.07" cy="75.92" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="159.12" cy="84.26" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="119.38" cy="87.44" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="119.48" cy="79.30" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="123.02" cy="82.27" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="110.15" cy="85.84" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="220.93" cy="73.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=gpt-oss-20b + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Ministral 3 8B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Qwen3 32B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=Qwen3 Next 80B A3B, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=gpt-oss-120b, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=gpt-oss-20b, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=DeepSeek R1, recommended in 0 of 20 runs</title></circle>
+<circle cx="274.80" cy="97.78" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=DeepSeek R1 + solver=GPT-5.6 Luna, recommended in 0 of 20 runs</title></circle>
+<circle cx="89.97" cy="91.88" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=GPT-5.6 Luna + solver=Claude Haiku 4.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="141.15" cy="91.80" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=GPT-5.6 Luna + solver=Claude Opus 4.6, recommended in 0 of 20 runs</title></circle>
+<circle cx="75.41" cy="91.72" r="2.6" fill="currentColor" fill-opacity=".42"><title>planner=GPT-5.6 Luna + solver=Kimi K2.5, recommended in 0 of 20 runs</title></circle>
+<circle cx="161.94" cy="53.84" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=Ministral 3 8B + solver=gpt-oss-120b, recommended in 1 of 20 runs</title></circle>
+<circle cx="147.10" cy="54.41" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=Qwen3 Next 80B A3B + solver=gpt-oss-20b, recommended in 1 of 20 runs</title></circle>
+<circle cx="67.12" cy="90.99" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=GPT-5.6 Luna + solver=Qwen3 Next 80B A3B, recommended in 1 of 20 runs</title></circle>
+<circle cx="67.29" cy="91.65" r="4.4" stroke="currentColor" stroke-width="1" fill="#e0d7fc"><title>planner=GPT-5.6 Luna + solver=gpt-oss-120b, recommended in 1 of 20 runs</title></circle>
+<circle cx="142.64" cy="53.33" r="4.4" stroke="currentColor" stroke-width="1" fill="#c0aeeb"><title>planner=Ministral 3 8B + solver=gpt-oss-20b, recommended in 6 of 20 runs</title></circle>
+<circle cx="268.74" cy="48.15" r="4.4" stroke="currentColor" stroke-width="1" fill="#c0aeeb"><title>planner=Qwen3 Next 80B A3B + solver=DeepSeek R1, recommended in 6 of 20 runs</title></circle>
+<circle cx="125.83" cy="53.51" r="4.4" stroke="currentColor" stroke-width="1" fill="#baa5e7"><title>planner=Qwen3 Next 80B A3B + solver=GPT-5.6 Luna, recommended in 7 of 20 runs</title></circle>
+<circle cx="121.56" cy="55.93" r="4.4" stroke="currentColor" stroke-width="1" fill="#b39de4"><title>planner=Ministral 3 8B + solver=GPT-5.6 Luna, recommended in 8 of 20 runs</title></circle>
+<circle cx="163.35" cy="51.53" r="4.4" stroke="currentColor" stroke-width="1" fill="#b39de4"><title>planner=Qwen3 32B + solver=gpt-oss-120b, recommended in 8 of 20 runs</title></circle>
+<circle cx="94.13" cy="90.84" r="4.4" stroke="currentColor" stroke-width="1" fill="#ad95e0"><title>planner=GPT-5.6 Luna + solver=DeepSeek R1, recommended in 9 of 20 runs</title></circle>
+<circle cx="122.38" cy="53.99" r="4.4" stroke="currentColor" stroke-width="1" fill="#a68cdd"><title>planner=Qwen3 32B + solver=GPT-5.6 Luna, recommended in 10 of 20 runs</title></circle>
+<circle cx="113.07" cy="78.69" r="4.4" stroke="currentColor" stroke-width="1" fill="#a68cdd"><title>planner=gpt-oss-20b + solver=Ministral 3 8B, recommended in 10 of 20 runs</title></circle>
+<circle cx="271.25" cy="43.58" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=Qwen3 32B + solver=DeepSeek R1, recommended in 18 of 20 runs</title></circle>
+<circle cx="164.17" cy="48.45" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=Qwen3 Next 80B A3B + solver=gpt-oss-120b, recommended in 18 of 20 runs</title></circle>
+<circle cx="94.72" cy="79.44" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=gpt-oss-20b + solver=GPT-5.6 Luna, recommended in 18 of 20 runs</title></circle>
+<circle cx="66.07" cy="91.66" r="4.4" stroke="currentColor" stroke-width="1" fill="#744ac2"><title>planner=GPT-5.6 Luna + solver=Ministral 3 8B, recommended in 18 of 20 runs</title></circle>
+<circle cx="67.01" cy="90.87" r="4.4" stroke="currentColor" stroke-width="1" fill="#6d42be"><title>planner=GPT-5.6 Luna + solver=Qwen3 32B, recommended in 19 of 20 runs</title></circle>
+<circle cx="65.54" cy="91.68" r="4.4" stroke="currentColor" stroke-width="1" fill="#6d42be"><title>planner=GPT-5.6 Luna + solver=gpt-oss-20b, recommended in 19 of 20 runs</title></circle>
+<circle cx="63.77" cy="92.43" r="4.4" stroke="currentColor" stroke-width="1" fill="#6d42be"><title>planner=GPT-5.6 Luna + solver=GPT-5.6 Luna, recommended in 19 of 20 runs</title></circle>
+</svg>
+
+<p class="ao-chart-note">Runs recommending a configuration <span class="ao-frequency">0 <i aria-hidden="true"></i> 20</span></p>
+</section>
+</div>
+<figcaption>On HotpotQA, CC-Gittins spent $9.93 on evaluation versus $62.58 for exhaustive search. The second chart shows deployment cost per 1,000 queries. This example uses checkpoints chosen after the runs.</figcaption>
+</figure>
+
+<p class="ao-legacy-target" id="pareto-frontiers-across-benchmarks"><a href="benchmark-results/frontiers/#hotpotqa">Explore all 100 HotpotQA configurations</a> · <a href="benchmark-results/">See benchmark results</a></p>
+<section class="ao-walk">
+<h2 id="watch-the-demo">Watch the demo<a class="headerlink" href="#watch-the-demo" title="Permanent link">&para;</a></h2>
+<video aria-label="AgentOpt walkthrough with a recorded HotpotQA quality–cost recommendation run" class="ao-demo" controls="controls" playsinline="playsinline" poster="assets/video/agentopt-cover.png" preload="metadata">
+  <source src="assets/video/agentopt-demo.mp4" type="video/mp4">
+  Your browser does not support embedded video. <a href="assets/video/agentopt-demo.mp4">Open the MP4 video.</a>
+</video>
+<p><small>Video by Yueli He and Yucheng Pan.</small></p>
+<p>Watch CC-Gittins compare planners and solvers on HotpotQA. The video replays a recorded search with a custom layout. <a href="getting-started/your-benchmark/#watch-the-estimated-pareto-frontier">See the live interface</a> · <a href="demo/">Demo details</a></p>
+</section>
+<h2 id="how-should-agentopt-choose">How should AgentOpt choose?<a class="headerlink" href="#how-should-agentopt-choose" title="Permanent link">&para;</a></h2>
+<p class="ao-legacy-target" id="why-agentopt">A planner’s output shapes what the solver sees. With 10 models for each of three roles, you have 1,000 combinations. AgentOpt evaluates the whole workflow against your scoring function and uses the results to decide what to try next.</p>
+<div class="ao-decisions ao-legacy-target" id="choose-the-output-you-need">
+<section>
+<h3 id="i-want-one-configuration">I want one configuration<a class="headerlink" href="#i-want-one-configuration" title="Permanent link">&para;</a></h3>
+<p>The default single-objective search recommends one assignment when enough evidence is available. Optimize quality alone or include cost and latency penalties.</p>
+<p><a href="api/selectors/#combined-objective-optional-costlatency-weights">Choose a scoring objective</a></p>
+</section>
+<section>
+<h3 id="i-want-to-compare-trade-offs">I want to compare trade-offs<a class="headerlink" href="#i-want-to-compare-trade-offs" title="Permanent link">&para;</a></h3>
+<p>Multi-objective search estimates a quality–cost frontier. Choose the highest estimated quality within a budget or the lowest cost that meets a score target.</p>
+<p><a href="getting-started/quickstart/#step-5-use-the-results">Compare recommendations</a></p>
+</section>
+</div>
+<p class="ao-legacy-target" id="try-it-on-your-workflow"><a class="md-button md-button--primary" href="getting-started/">Run your own benchmark</a>
+<a class="md-button" href="overview/#framework-examples">Browse framework examples</a></p>
+<p><a href="api/selectors/#latency-support">Latency support by version</a> · <a href="api/tracker/">Track model calls independently</a></p>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+  
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+
+<footer class="ao-end"><div class="md-grid">
+  <a href="." class="ao-logo"><img src="assets/logo-icon-transparent.png" alt="" width="28" height="28">AgentOpt</a>
+  <a href="https://app.slack.com/t/agentopt/join/q6lqc7pVxtt">Join Slack <span aria-hidden="true">↗</span></a>
+</div></footer>
+
+
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": ".", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.code.annotate", "content.tabs.link", "search.suggest", "search.highlight", "toc.follow"], "search": "assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="javascripts/hero.js"></script>
+      
+        <script src="javascripts/selection.js"></script>
+      
+        <script src="javascripts/vendor/delaunator/delaunator.js"></script>
+      
+        <script src="javascripts/frontiers.js"></script>
+      
+    
+  </body>
+</html>

@@ -12,6 +12,16 @@ Compare model assignments on a published benchmark or a submitted run. [How to r
 
 </div>
 
+<div id="fr-local">
+<div class="fr-local-row">
+<strong>Open your own results</strong>
+<label><input type="file" accept=".json,application/json" aria-describedby="fr-local-note"><span class="fr-local-pick">Choose a file</span></label>
+<span>or drop it here</span>
+</div>
+<p class="fr-local-note" id="fr-local-note">Use the <code>submission.json</code> AgentOpt saved for your run (schema 1.0 or 1.1). It needs numerical results. The file is read in your browser and is never uploaded.</p>
+<p class="fr-local-msg" role="status"></p>
+</div>
+
 <div id="fr-app" data-src="../../assets/frontiers/data.json"></div>
 
 <noscript>The interactive frontier explorer needs JavaScript.</noscript>

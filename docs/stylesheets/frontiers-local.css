@@ -1,0 +1,19 @@
+/* Loader for your own results file, shown above the Pareto Explorer. */
+#fr-local {
+  margin: 0 0 18px; padding: 16px 18px; border: 1px dashed var(--rule, var(--md-default-fg-color--lighter));
+  border-radius: 12px; background: var(--md-default-bg-color);
+}
+#fr-local.is-over { border-color: var(--md-accent-fg-color); background: color-mix(in srgb, var(--md-accent-fg-color) 8%, transparent); }
+#fr-local .fr-local-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+#fr-local strong { font-size: 15px; }
+#fr-local .fr-local-pick {
+  display: inline-block; padding: 6px 14px; border: 1px solid var(--md-accent-fg-color); border-radius: 8px;
+  color: var(--md-accent-fg-color); font-weight: 600; font-size: 14px; cursor: pointer;
+}
+#fr-local .fr-local-pick:hover { background: color-mix(in srgb, var(--md-accent-fg-color) 10%, transparent); }
+#fr-local input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+#fr-local input[type=file]:focus-visible + .fr-local-pick { outline: 2px solid var(--md-accent-fg-color); outline-offset: 2px; }
+#fr-local .fr-local-note { margin: 8px 0 0; font-size: 13px; color: var(--muted, var(--md-default-fg-color--light)); }
+#fr-local .fr-local-msg { margin: 8px 0 0; font-size: 13px; min-height: 1.2em; }
+#fr-local .fr-local-msg.is-error { color: #b3261e; font-weight: 550; }
+[data-md-color-scheme="slate"] #fr-local .fr-local-msg.is-error { color: #ff8a80; }

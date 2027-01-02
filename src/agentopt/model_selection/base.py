@@ -37,6 +37,7 @@ from ..base_models import (
     dataset_display_name,
     validate_dataset,
 )
+from ..harness import model_of
 from ..model_price import compute_price
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,7 @@ def _role_transcript(calls, config):
     for step in calls:
         role = step["role"]
         if role is None:
-            matches = [r for r, model in config.items() if model == step["model"]]
+            matches = [r for r, model in config.items() if model_of(model) == step["model"]]
             if len(matches) == 1:
                 role = matches[0]
         steps.append({**step, "role": role})
@@ -316,7 +317,8 @@ class SelectionResults(BaseModel):
                 return model_name
             return f"{_detect_provider(model_name)}/{model_name}"
 
-        unique_models = set(best_combo.values())
+        # Only the model is configured and priced; a harness is not a model.
+        unique_models = {model_of(label) for label in best_combo.values()}
         lines = ["model_list:"]
         for model in sorted(unique_models):
             full_name = _full_model_name(model)
@@ -330,7 +332,7 @@ class SelectionResults(BaseModel):
 
         lines.append("# Optimized model mapping (from agentopt):")
         for node, model in best_combo.items():
-            lines.append(f"#   {node}: {model}")
+            lines.append(f"#   {node}: {model}")  # may be "<model> @ <harness>"
         lines.append("")
 
         with open(output_path, "w", encoding="utf-8") as f:

@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from types import CodeType, ModuleType
 
 from .base import DatapointResult
+from ..harness import ModelHarnessPair
 import sqlite3
 from pathlib import Path
 
@@ -51,6 +52,9 @@ def require_distinct_paths(paths):
 def fingerprint(payload):
     try:
         def typed(value):
+            if type(value) is ModelHarnessPair:
+                # A pair is identified by its unique "<model> @ <harness>" label.
+                value = str.__str__(value)
             if type(value) is tuple:
                 return ["tuple", [typed(x) for x in value]]
             if type(value) is list:
